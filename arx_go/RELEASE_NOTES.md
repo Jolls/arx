@@ -1,3 +1,49 @@
+Arx v0.8.122 — December 2026
+============================
+
+NEW FEATURES
+
+  Recurring Records
+  Set a repeat interval for calibration or maintenance records and see
+  what's due or overdue on the Reports dashboard.
+
+  Smarter Test Steps
+  Spec limits can now be calculated or looked up, and results update as
+  you type.
+
+  Step Preview and Warnings
+  Preview a step while editing a form, with warnings for entries that
+  won't work as expected.
+
+  Serial Number Formats
+  Give each form its own serial prefix and number padding, with
+  suggestions and matches for existing units.
+
+  File and PDF Attachments in Records
+  Attach steps accept browsed files and PDFs, not just pasted images.
+
+  Better Form History
+  Step through changes, view the form as it was at each release, and
+  see who released or unlocked it.
+
+  Wider Find Box
+  Also finds part numbers, PO numbers, suppliers, contacts and vendor
+  part numbers, ignoring upper/lower case.
+
+BUG FIXES
+
+  Pass/fail limits that refer to other steps are now checked correctly.
+  A limit that can't be calculated now leaves pass/fail blank instead of
+  passing.
+  Step text no longer shows raw placeholders such as {nom} or {269}.
+  Default values that use rounding are no longer left blank.
+  Serial-tracked parts without a BOM now get a unit when a record is saved.
+  Form history no longer shows duplicate steps or wrong values.
+  Updating a record to the latest form removes unused archived steps.
+  Attachment thumbnails now show for serial numbers with special characters.
+  Editing a part attachment no longer clears a pasted link or leaves a
+  blank row.
+
 Arx v0.8.96 — October 2026
 ========================
 
