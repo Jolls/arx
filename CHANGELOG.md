@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.123] - 2026-12-02
+### Added
+- Vendor page has a Parts Ordered detail tab listing every PO line for the vendor, with column sorting, filtering and pagination ([#496](https://github.com/Jolls/arx/issues/496))
+
 ## [0.8.122] - 2026-11-23
 ### Fixed
 - Weekly Postgres version check opens one issue per major version, so closing it after deciding not to upgrade no longer re-opens a duplicate every Monday; CONTRIBUTING.md's local test database version corrected to 18 ([#490](https://github.com/Jolls/arx/issues/490))

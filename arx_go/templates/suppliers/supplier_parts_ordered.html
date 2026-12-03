@@ -1,0 +1,47 @@
+{{define "content"}}
+<nav aria-label="breadcrumb" class="mb-3">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="/suppliers">Vendors</a></li>
+        <li class="breadcrumb-item active">{{.Supplier.Name}}</li>
+    </ol>
+</nav>
+<div class="content">
+    {{template "supplier_detail_tabs" .}}
+
+    <div class="table-wrapper">
+        <table class="table table-bordered table-hover table-sm" id="supplier-parts-ordered-table" data-rows-url="/api/supplier/{{.Supplier.ID}}/po-lines/rows" data-empty-message="No purchase order lines found for this vendor.">
+            <colgroup>
+                <col><col><col><col><col><col><col><col><col><col>
+            </colgroup>
+            <thead>
+                <tr class="table-dark">
+                    <th data-col="col-po">PO #</th>
+                    <th data-col="col-line">Line #</th>
+                    <th data-col="col-pn">Internal PN</th>
+                    <th data-col="col-vpn">Vendor PN</th>
+                    <th data-col="col-desc">Description {{template "filter_help_btn"}}</th>
+                    <th data-col="col-qty" class="text-end">Qty</th>
+                    <th data-col="col-cost" class="text-end">Unit Cost</th>
+                    <th data-col="col-ordered">Date Ordered</th>
+                    <th data-col="col-closed">Date Closed</th>
+                    <th data-col="col-status">PO Status</th>
+                </tr>
+                {{template "filter_row" (filterRow "supplier_parts_ordered")}}
+            </thead>
+            <tbody>
+                <tr><td colspan="10" class="no-results">Loading&hellip;</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <nav aria-label="Pagination" class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
+        <span class="pagination-info text-body-secondary"></span>
+        <ul class="pagination mb-0">
+            <li class="page-item"><button type="button" class="page-link page-nav prev" onclick="prevPage()">&#8592; Previous</button></li>
+            <li class="page-item"><button type="button" class="page-link page-nav next" onclick="nextPage()">Next &#8594;</button></li>
+        </ul>
+    </nav>
+    <p class="text-body-secondary text-end mt-3">
+        Total matching: <strong><span class="record-count">0</span></strong>
+    </p>
+</div>
+{{end}}

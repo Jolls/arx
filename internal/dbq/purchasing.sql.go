@@ -1383,6 +1383,68 @@ func (q *Queries) ListSupplierLinkedParts(ctx context.Context, arg ListSupplierL
 	return items, nil
 }
 
+const listSupplierPOLines = `-- name: ListSupplierPOLines :many
+SELECT po.number, COALESCE(po.status, '') AS status, po.date_ordered, po.date_closed,
+       pol.line_number, pol.part_id, COALESCE(pol.part_number_snapshot, '') AS part_number,
+       COALESCE(pol.vendor_part_number, '') AS vendor_part_number,
+       COALESCE(pol.description, '') AS description, pol.qty, pol.unit_cost
+FROM po_line pol
+JOIN purchase_order po ON pol.po_id = po.id
+WHERE po.supplier_id = $1::int
+ORDER BY po.date_ordered DESC, po.id DESC, pol.line_number
+`
+
+type ListSupplierPOLinesRow struct {
+	Number           string
+	Status           string
+	DateOrdered      *time.Time
+	DateClosed       *time.Time
+	LineNumber       int
+	PartID           *int
+	PartNumber       string
+	VendorPartNumber string
+	Description      string
+	Qty              decimal.Decimal
+	UnitCost         decimal.Decimal
+}
+
+// Every line of every PO for a supplier (RFQ quotes included), newest PO first (undated first),
+// then line number.
+func (q *Queries) ListSupplierPOLines(ctx context.Context, supplierID int) ([]ListSupplierPOLinesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSupplierPOLines, supplierID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSupplierPOLinesRow
+	for rows.Next() {
+		var i ListSupplierPOLinesRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Status,
+			&i.DateOrdered,
+			&i.DateClosed,
+			&i.LineNumber,
+			&i.PartID,
+			&i.PartNumber,
+			&i.VendorPartNumber,
+			&i.Description,
+			&i.Qty,
+			&i.UnitCost,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSupplierPOLinks = `-- name: ListSupplierPOLinks :many
 SELECT pol.part_id, po.number
 FROM po_line pol

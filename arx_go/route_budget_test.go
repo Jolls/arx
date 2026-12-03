@@ -96,6 +96,8 @@ func routeBudgets(h *Handler) []routeBudget {
 		row("part sourcing", "/part/{id}/suppliers", h.PartSourcing, "/part/3002/suppliers", "", 1),
 		row("supplier parts", "/supplier/{id}/parts", h.SupplierParts, "/supplier/1001/parts", "Acme Fasteners", 3),
 		row("supplier POs", "/supplier/{id}/pos", h.SupplierPOs, "/supplier/1001/pos", "Acme Fasteners", 2),
+		row("supplier parts ordered", "/supplier/{id}/parts-ordered", h.SupplierPartsOrdered, "/supplier/1001/parts-ordered", "Acme Fasteners", 1),
+		row("supplier PO line rows", "/api/supplier/{id}/po-lines/rows", h.SupplierPOLineRows, "/api/supplier/1001/po-lines/rows", "ACME-AL6061", 1),
 		row("supplier attachments", "/supplier/{id}/attachments", h.SupplierAttachments, "/supplier/1001/attachments", "Acme Fasteners", 2),
 		row("contact detail", "/contact/{id}", h.ContactDetail, "/contact/2001", "John Doe", 3),
 		row("form records list", "/forms/{id}/records", h.RecordsList, "/forms/6001/records", "FORM-1001", 2),

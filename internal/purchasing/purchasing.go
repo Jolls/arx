@@ -203,6 +203,32 @@ func (s *Service) ListSupplierPOs(ctx context.Context, supplierID, limit int) ([
 	return out, nil
 }
 
+// SupplierPOLine is one line of one of a supplier's POs.
+type SupplierPOLine struct {
+	Number, Status          string
+	DateOrdered, DateClosed *time.Time
+	LineNumber              int
+	PartID                  *int
+	PartNumber              string
+	VendorPartNumber        string
+	Description             string
+	Qty, UnitCost           decimal.Decimal
+}
+
+// ListSupplierPOLines returns every line of every PO for supplierID, newest PO first
+// (undated first), then line number.
+func (s *Service) ListSupplierPOLines(ctx context.Context, supplierID int) ([]SupplierPOLine, error) {
+	rows, err := s.q.ListSupplierPOLines(ctx, supplierID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SupplierPOLine, len(rows))
+	for i, r := range rows {
+		out[i] = SupplierPOLine(r)
+	}
+	return out, nil
+}
+
 // SupplierPOSummary is a supplier's open-PO tally for its hover popout (#386). Open means
 // open, sent or partially received; LastOrdered is nil when no PO has an order date.
 type SupplierPOSummary struct {

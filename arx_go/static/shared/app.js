@@ -310,6 +310,24 @@ const TR_STATUS_BADGE = {
 // Checked when an exact ROW_BUILDERS/CELL_TEXT key isn't found.
 const ROW_BUILDER_PATTERNS = [
     {
+        // /api/supplier/{id}/po-lines/rows (#496). qty/cost cell text has fixed decimals
+        // so the numeric-collation sort orders decimals correctly.
+        test: /\/api\/supplier\/\d+\/po-lines\/rows$/,
+        build: r => `<tr>
+            <td><a href="/po/${escHtml(r.po)}" class="part-number-link" data-popout-url="/popout/po/${encodeURIComponent(r.po)}">${escHtml(r.po)}</a></td>
+            <td>${r.line}</td>
+            <td>${r.partId ? `<a href="/part/${r.partId}" class="part-number-link" data-popout-url="/popout/part/${r.partId}/where-used">${escHtml(r.pn)}</a>` : escHtml(r.pn)}</td>
+            <td>${escHtml(r.vendorPn)}</td>
+            <td>${escHtml(r.desc)}</td>
+            <td class="text-end">${r.qty.toFixed(2)}</td>
+            <td class="text-end">$${r.cost.toFixed(4)}</td>
+            <td>${r.ordered || '—'}</td>
+            <td>${r.closed || '—'}</td>
+            <td>${PO_STATUS_BADGES[r.status] || `<span class="badge bg-secondary">${escHtml(r.status)}</span>`}</td>
+        </tr>`,
+        cellText: r => [r.po, String(r.line), r.pn, r.vendorPn, r.desc, r.qty.toFixed(2), r.cost.toFixed(4), r.ordered, r.closed, r.status],
+    },
+    {
         // /api/forms/{id}/records/rows — column order: select, sn, pn, desc, date, type, status, form-rev.
         // data-col attributes match records_index.html so the #386 column-visibility toggle keeps working.
         test: /\/api\/forms\/\d+\/records\/rows$/,
@@ -572,7 +590,10 @@ function renderRows(rowsToShow) {
     const start = (currentPage - 1) * ROWS_PER_PAGE;
     const end   = start + ROWS_PER_PAGE;
 
-    tbody.innerHTML = rowsToShow.slice(start, end).map(r => r._html).join('');
+    const emptyMessage = activeTable && activeTable.dataset.emptyMessage;
+    tbody.innerHTML = emptyMessage && allRows.length === 0
+        ? `<tr><td colspan="${activeTable.querySelectorAll('thead tr:first-child th').length}" class="no-results">${escHtml(emptyMessage)}</td></tr>`
+        : rowsToShow.slice(start, end).map(r => r._html).join('');
     if (colOrder) reorderRowCells(tbody);
     applyTruncationTooltips(tbody);
 
