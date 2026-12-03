@@ -576,6 +576,26 @@ func (q *Queries) GetPartBasic(ctx context.Context, arg GetPartBasicParams) (Get
 	return i, err
 }
 
+const getPartByConfigKey = `-- name: GetPartByConfigKey :one
+SELECT p.id, p.part_number
+FROM app_config ac
+JOIN part p ON p.id::text = ac.setting_value
+WHERE ac.setting_key = $1
+`
+
+type GetPartByConfigKeyRow struct {
+	ID         int
+	PartNumber string
+}
+
+// The part whose id app_config holds under setting_key (#440).
+func (q *Queries) GetPartByConfigKey(ctx context.Context, settingKey string) (GetPartByConfigKeyRow, error) {
+	row := q.db.QueryRowContext(ctx, getPartByConfigKey, settingKey)
+	var i GetPartByConfigKeyRow
+	err := row.Scan(&i.ID, &i.PartNumber)
+	return i, err
+}
+
 const getPartByNumber = `-- name: GetPartByNumber :one
 SELECT id, part_number, COALESCE(description, '') AS description FROM part WHERE part_number = $1
 `

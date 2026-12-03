@@ -49,7 +49,7 @@ func parseTemplates(fsys fs.FS) (map[string]*template.Template, error) {
 			case "shared/layout.html", "shared/partials.html", "shared/audit_log.html":
 				continue
 			case "shared/popouts.html":
-				if err := add("popouts", core, page); err != nil {
+				if err := add("popouts", core, "templates/shared/partials.html", page); err != nil {
 					return nil, err
 				}
 				continue

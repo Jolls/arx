@@ -397,6 +397,16 @@ func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// newPartFormLookups loads what the create form needs besides the part itself.
+// Both are optional on the page, so failures leave them empty.
+func (h *Handler) newPartFormLookups(ctx context.Context) (units []UnitOption, doc *parts.PartRef) {
+	_ = parallel(ctx,
+		func(ctx context.Context) error { units, _ = h.fetchUnits(ctx); return nil },
+		func(ctx context.Context) error { doc, _ = h.numberingDoc(ctx); return nil },
+	)
+	return units, doc
+}
+
 // ── PartsNew — GET /parts/new ───────────────────────────────────────────────
 
 func (h *Handler) PartsNew(w http.ResponseWriter, r *http.Request) {
@@ -407,10 +417,10 @@ func (h *Handler) PartsNew(w http.ResponseWriter, r *http.Request) {
 	if u := h.currentUser(r); u != nil {
 		p.RequestedBy = u.DisplayName
 	}
-	units, _ := h.fetchUnits(r.Context())
+	units, doc := h.newPartFormLookups(r.Context())
 	h.render(w, r, "parts/part_edit.html", map[string]any{
 		"Part": p, "IsNew": true,
-		"Units": units, "Categories": h.st().partCategories,
+		"NumberingDoc": doc, "Units": units, "Categories": h.st().partCategories,
 		"ActiveTab": "parts", "ActiveDetailTab": "edit",
 		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 	})
@@ -432,11 +442,11 @@ func (h *Handler) PartDuplicate(w http.ResponseWriter, r *http.Request) {
 	sourcePN := src.PartNumber
 	src.PartNumber = ""     // force the user to enter a new, unique number
 	src.ReleaseStatus = "U" // a fresh clone starts Under Review
-	units, _ := h.fetchUnits(r.Context())
+	units, doc := h.newPartFormLookups(r.Context())
 	h.render(w, r, "parts/part_edit.html", map[string]any{
 		"Part": src, "IsNew": true, "IsDuplicate": true,
 		"DuplicateFrom": sourcePN, "DuplicateBOMFrom": src.ID, "SourceHasBOM": src.HasBOM,
-		"Units": units, "Categories": h.st().partCategories,
+		"NumberingDoc": doc, "Units": units, "Categories": h.st().partCategories,
 		"ActiveTab": "parts", "ActiveDetailTab": "edit",
 		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 	})
@@ -447,10 +457,10 @@ func (h *Handler) PartDuplicate(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) PartsCreate(w http.ResponseWriter, r *http.Request) {
 	partNumber := fv(r, "part_number")
 	if partNumber == "" {
-		units, _ := h.fetchUnits(r.Context())
+		units, doc := h.newPartFormLookups(r.Context())
 		h.render(w, r, "parts/part_edit.html", dupContext(r, map[string]any{
 			"Part": partFromForm(r), "IsNew": true, "Error": "Part Number is required",
-			"Units": units, "Categories": h.st().partCategories,
+			"NumberingDoc": doc, "Units": units, "Categories": h.st().partCategories,
 			"ActiveTab": "parts", "ActiveDetailTab": "edit",
 			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		}))
@@ -458,10 +468,10 @@ func (h *Handler) PartsCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	newID, err := h.parts().CreatePart(r.Context(), partInput(partFromForm(r)), h.userNow(r))
 	if err != nil {
-		units, _ := h.fetchUnits(r.Context())
+		units, doc := h.newPartFormLookups(r.Context())
 		h.render(w, r, "parts/part_edit.html", dupContext(r, map[string]any{
 			"Part": partFromForm(r), "IsNew": true, "Error": "Error creating part: " + err.Error(),
-			"Units": units, "Categories": h.st().partCategories,
+			"NumberingDoc": doc, "Units": units, "Categories": h.st().partCategories,
 			"ActiveTab": "parts", "ActiveDetailTab": "edit",
 			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		}))

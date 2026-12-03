@@ -439,6 +439,12 @@
                 <input type="number" id="pn_floor" name="floor" class="form-control" style="width:80px;" min="0"
                        value="{{.PartNumbering.Floor}}">
             </div>
+            <div class="detail-row">
+                <label for="pn_doc" class="form-label">Numbering Document</label>
+                <input type="text" id="pn_doc" name="numbering_doc_part_number" class="form-control" style="width:220px;"
+                       value="{{with .NumberingDoc}}{{.PartNumber}}{{end}}"{{if .NumberingDocFailed}} disabled{{end}}>
+                <div class="form-text">Part number of the part numbering procedure, linked from the New Part form. Leave blank for none.{{if .NumberingDocFailed}} <span class="text-danger">Could not load the current value; saving will leave it unchanged.</span>{{end}}</div>
+            </div>
             <div class="form-actions mt-2">
                 <button type="submit" class="btn btn-primary">Save Part Numbering</button>
             </div>
