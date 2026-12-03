@@ -47,6 +47,10 @@ func fopts(pairs ...string) []FilterOption {
 	return out
 }
 
+// poStatusOptions are the PO statuses shared by the PO tables' status filters.
+var poStatusOptions = fopts("draft", "Draft", "open", "Open", "sent", "Sent", "partially_received", "Partially Received",
+	"closed", "Closed", "cancelled", "Cancelled")
+
 // recordStatusSelect is the WIP/Complete/Approved status filter shared by the records tables.
 func recordStatusSelect(key string) FilterCol {
 	c := fselect(key, fopts("", "All", "wip", "WIP", "complete", "Complete", "approved", "Approved")...)
@@ -74,8 +78,7 @@ var filterRows = map[string][]FilterCol{
 	"parts": {ftext("col-pn"), ftext("col-rev"), ftext("col-title"), ftext("col-detail"), ftext("col-reqby"), fdate("col-date"),
 		{Key: "col-cat", Kind: "dynselect"}, fdate("col-modified"), ftext("col-attach"), ftext("col-polines")},
 	"pos": {ftext("col-num"),
-		fselect("col-status", fopts("", "All", "draft", "Draft", "open", "Open", "sent", "Sent", "partially_received", "Partially Received",
-			"closed", "Closed", "cancelled", "Cancelled")...),
+		fselect("col-status", append(fopts("", "All"), poStatusOptions...)...),
 		ftext("col-vendor"), fdate("col-ordered"), fdate("col-closed"), ftext("col-orderer"), ftext("col-cost")},
 	"rfqs": {ftext("col-num"), fselect("col-status", fopts("", "All", "open", "Open", "awarded", "Awarded", "declined", "Declined")...),
 		ftext("col-quotes"), ftext("col-vendors"), fdate("col-requested"), ftext("col-cost")},
@@ -89,6 +92,9 @@ var filterRows = map[string][]FilterCol{
 				{Value: "approved", Label: "Approved"}, {Value: "", Label: "All"}}},
 		fnone("col-form-rev")},
 	"part_records":    scopedRecordCols("type-options"),
+	"supplier_parts_ordered": {ftext("col-po"), ftext("col-line"), ftext("col-pn"), ftext("col-vpn"), ftext("col-desc"),
+		ftext("col-qty"), ftext("col-cost"), fdate("col-ordered"), fdate("col-closed"),
+		fselect("col-status", append(fopts("", "All", "rfq", "RFQ"), poStatusOptions...)...)},
 	"part_lot_trace":  scopedRecordCols("lot-type-options"),
 	"part_unit_trace": scopedRecordCols("unit-type-options"),
 	"lots": {ftext("col-lot"), ftext("col-vendorlot"), ftext("col-lotdesc"), ftext("col-pn"), ftext("col-partdesc"), ftext("col-notes"),

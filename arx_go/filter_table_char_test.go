@@ -36,6 +36,7 @@ type filterTablePage struct {
 func filterTablePages() []filterTablePage {
 	return []filterTablePage{
 		{"suppliers", "layout:suppliers/suppliers.html", map[string]any{"ActiveTab": "suppliers"}},
+		{"supplier_parts_ordered", "layout:suppliers/supplier_parts_ordered.html", map[string]any{"ActiveTab": "suppliers", "Supplier": models.Supplier{ID: 7, Name: "V"}}},
 		{"rfqs", "layout:pos/rfqs.html", map[string]any{"ActiveTab": "pos"}},
 		{"pos", "layout:pos/pos.html", map[string]any{"ActiveTab": "pos"}},
 		{"contacts", "layout:contacts/contacts.html", map[string]any{"ActiveTab": "suppliers"}},

@@ -109,6 +109,7 @@
     <a href="/supplier/{{.Supplier.ID}}"       class="detail-tab{{if eq .ActiveDetailTab "details"}} active{{end}}">Details</a>
     <a href="/supplier/{{.Supplier.ID}}/parts"       class="detail-tab{{if eq .ActiveDetailTab "parts"}} active{{end}}">Linked Parts</a>
     <a href="/supplier/{{.Supplier.ID}}/pos"         class="detail-tab{{if eq .ActiveDetailTab "pos"}} active{{end}}">Order History</a>
+    <a href="/supplier/{{.Supplier.ID}}/parts-ordered" class="detail-tab{{if eq .ActiveDetailTab "parts-ordered"}} active{{end}}">Parts Ordered</a>
     <a href="/supplier/{{.Supplier.ID}}/attachments" class="detail-tab{{if eq .ActiveDetailTab "attachments"}} active{{end}}">Attachments</a>
     <a href="/supplier/{{.Supplier.ID}}/folder"      class="detail-tab{{if eq .ActiveDetailTab "folder"}} active{{end}}">Folder</a>
     <a href="/supplier/{{.Supplier.ID}}/edit"        class="detail-tab detail-tab-edit{{if eq .ActiveDetailTab "edit"}} active{{end}}">Edit</a>

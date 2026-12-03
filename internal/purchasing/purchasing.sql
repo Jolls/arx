@@ -69,6 +69,18 @@ WHERE supplier_id = sqlc.arg(supplier_id)::int
 ORDER BY date_ordered DESC, id DESC
 LIMIT sqlc.narg(n)::int;
 
+-- name: ListSupplierPOLines :many
+-- Every line of every PO for a supplier (RFQ quotes included), newest PO first (undated first),
+-- then line number.
+SELECT po.number, COALESCE(po.status, '') AS status, po.date_ordered, po.date_closed,
+       pol.line_number, pol.part_id, COALESCE(pol.part_number_snapshot, '') AS part_number,
+       COALESCE(pol.vendor_part_number, '') AS vendor_part_number,
+       COALESCE(pol.description, '') AS description, pol.qty, pol.unit_cost
+FROM po_line pol
+JOIN purchase_order po ON pol.po_id = po.id
+WHERE po.supplier_id = sqlc.arg(supplier_id)::int
+ORDER BY po.date_ordered DESC, po.id DESC, pol.line_number;
+
 -- name: GetSupplierPOSummary :one
 -- Open PO count/value and last order date for the supplier popout (#386).
 SELECT (COUNT(*) FILTER (WHERE status IN ('open', 'sent', 'partially_received')))::int AS open_count,

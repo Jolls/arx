@@ -18,6 +18,8 @@ import (
 	"arx/internal/attachments"
 	"arx/internal/purchasing"
 	"arx/internal/urlutil"
+
+	"github.com/shopspring/decimal"
 )
 
 // validateFolderStub ensures supplier_code is safe to use as a single filesystem
@@ -264,6 +266,59 @@ func (h *Handler) SupplierPOs(w http.ResponseWriter, r *http.Request) {
 		"ActiveTab": "suppliers", "ActiveDetailTab": "pos",
 		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
 	})
+}
+
+// SupplierPartsOrdered renders the vendor's Parts Ordered detail tab (#496); the
+// rows come from SupplierPOLineRows.
+func (h *Handler) SupplierPartsOrdered(w http.ResponseWriter, r *http.Request) {
+	s, ok := h.fetchSupplier(w, r, r.PathValue("id"))
+	if !ok {
+		return
+	}
+
+	h.setNavContext(w, r, fmt.Sprintf("/supplier/%d", s.ID), s.Name)
+	sess := h.session(r)
+	backURL, backLabel := navBack(sess)
+	h.render(w, r, "suppliers/supplier_parts_ordered.html", map[string]any{
+		"Supplier":  s,
+		"ActiveTab": "suppliers", "ActiveDetailTab": "parts-ordered",
+		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
+	})
+}
+
+func (h *Handler) SupplierPOLineRows(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	lines, err := h.purchasing().ListSupplierPOLines(r.Context(), id)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	type row struct {
+		PO       string          `json:"po"`
+		Status   string          `json:"status"`
+		Ordered  string          `json:"ordered"`
+		Closed   string          `json:"closed"`
+		Line     int             `json:"line"`
+		PartID   *int            `json:"partId"`
+		PN       string          `json:"pn"`
+		VendorPN string          `json:"vendorPn"`
+		Desc     string          `json:"desc"`
+		Qty      decimal.Decimal `json:"qty"`
+		Cost     decimal.Decimal `json:"cost"`
+	}
+	out := make([]row, len(lines))
+	for i, l := range lines {
+		out[i] = row{PO: l.Number, Status: l.Status, Ordered: isoDate(l.DateOrdered), Closed: isoDate(l.DateClosed),
+			Line: l.LineNumber, PartID: l.PartID, PN: l.PartNumber, VendorPN: l.VendorPartNumber, Desc: l.Description,
+			Qty: l.Qty, Cost: l.UnitCost}
+	}
+	writeJSON(w, out)
+	log.Printf("[rows] supplier po lines: %d rows in %v", len(out), time.Since(start))
 }
 
 func (h *Handler) SupplierAttachments(w http.ResponseWriter, r *http.Request) {
