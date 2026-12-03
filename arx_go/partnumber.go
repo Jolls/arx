@@ -2,17 +2,39 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"arx/arx_go/models"
+	"arx/internal/parts"
 )
 
 // partNumberingKey is the app_config key holding the base-number config as JSON.
 const partNumberingKey = "part_numbering"
+
+// numberingDocKey is the app_config key holding the part id of the part
+// numbering procedure document (#440); blank = none.
+const numberingDocKey = "part_numbering_doc"
+
+// numberingDoc returns the configured numbering document part, nil when none is
+// set. An error means the setting could not be read, which is not "none".
+func (h *Handler) numberingDoc(ctx context.Context) (*parts.PartRef, error) {
+	ref, err := h.parts().PartByConfigKey(ctx, numberingDocKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		log.Printf("warning: load part numbering document: %v", err)
+		return nil, err
+	}
+	return &ref, nil
+}
 
 // loadBaseNumberConfig returns the configured base-number settings, falling
 // back to the built-in default when nothing is saved or the saved JSON is
@@ -101,6 +123,25 @@ func (h *Handler) SettingsPartNumberingSave(w http.ResponseWriter, r *http.Reque
 		http.Redirect(w, r, "/settings", http.StatusFound)
 		return
 	}
+	// Resolved before any write, so an unknown part number saves nothing.
+	// The field is absent (disabled) when Settings could not load it: keep the value.
+	docID := ""
+	_ = r.FormValue("numbering_doc_part_number") // parses the form
+	_, docSent := r.PostForm["numbering_doc_part_number"]
+	if pn := strings.TrimSpace(r.FormValue("numbering_doc_part_number")); pn != "" {
+		ref, err := h.parts().GetPartByNumber(r.Context(), pn)
+		if errors.Is(err, sql.ErrNoRows) {
+			h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{
+				"Error": fmt.Sprintf("Part numbering document: part %q does not exist.", pn),
+			}))
+			return
+		}
+		if err != nil {
+			h.renderError(w, r, "Could not save part numbering settings: "+err.Error())
+			return
+		}
+		docID = strconv.Itoa(ref.ID)
+	}
 	segmentIndex, _ := strconv.Atoi(r.FormValue("segment_index"))
 	width, _ := strconv.Atoi(r.FormValue("width"))
 	floor, _ := strconv.Atoi(r.FormValue("floor"))
@@ -119,6 +160,12 @@ func (h *Handler) SettingsPartNumberingSave(w http.ResponseWriter, r *http.Reque
 	if err := h.appConfigSet(r.Context(), partNumberingKey, string(data)); err != nil {
 		h.renderError(w, r, "Could not save part numbering settings: "+err.Error())
 		return
+	}
+	if docSent {
+		if err := h.appConfigSet(r.Context(), numberingDocKey, docID); err != nil {
+			h.renderError(w, r, "Could not save part numbering settings: "+err.Error())
+			return
+		}
 	}
 	http.Redirect(w, r, "/settings", http.StatusFound)
 }

@@ -329,6 +329,7 @@ func buildRouter(h *Handler) (http.Handler, []registeredRoute) {
 	b.handle(http.MethodGet, "/popout/unit/{id}", withAuth, h.PopoutUnit)
 	b.handle(http.MethodGet, "/popout/build/{id}", withAuth, h.PopoutBuild)
 	b.handle(http.MethodGet, "/popout/part/{id}/thumb", withAuth, h.PopoutPartThumb)
+	b.handle(http.MethodGet, "/popout/part/{id}/attachments", withAuth, h.PopoutPartAttachments)
 	b.handle(http.MethodGet, "/popout/part/{id}/below-min", withAuth, h.PopoutPartBelowMin)
 	b.handle(http.MethodGet, "/popout/part/{id}/stock", withAuth, h.PopoutPartStock)
 	b.handle(http.MethodGet, "/popout/part/{id}/bom-component", withAuth, h.PopoutPartBOMComponent)

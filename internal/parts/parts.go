@@ -687,6 +687,13 @@ func (s *Service) GetPartByNumber(ctx context.Context, partNumber string) (PartR
 	return PartRef(r), err
 }
 
+// PartByConfigKey returns the part whose id app_config holds under key; sql.ErrNoRows
+// when the key is unset, blank or names no part.
+func (s *Service) PartByConfigKey(ctx context.Context, key string) (PartRef, error) {
+	r, err := s.q.GetPartByConfigKey(ctx, key)
+	return PartRef{ID: r.ID, PartNumber: r.PartNumber}, err
+}
+
 // DeleteBOMLine deletes line id of parentID; a line of another parent is left alone.
 func (s *Service) DeleteBOMLine(ctx context.Context, id, parentID int) error {
 	return s.q.DeleteBOMLine(ctx, dbq.DeleteBOMLineParams{ID: id, ParentPartID: parentID})

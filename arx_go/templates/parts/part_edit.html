@@ -29,6 +29,7 @@
                 <input type="text" id="part_number" name="part_number" class="form-control" required
                        value="{{.Part.PartNumber}}">
                 {{if .IsNew}}<div id="next-base-number-hint" class="form-text"></div>{{end}}
+                {{with .NumberingDoc}}<div class="form-text">Part numbering document: <a href="/part/{{.ID}}" target="_blank" rel="noopener" data-popout-url="/popout/part/{{.ID}}/attachments">{{.PartNumber}}</a></div>{{end}}
             </div>
             <div class="detail-row">
                 <label for="revision" class="form-label">Revision</label>

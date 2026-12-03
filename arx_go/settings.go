@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"arx/arx_go/models"
+	"arx/internal/parts"
 	"arx/internal/auth"
 	arxbase "arx/internal/config"
 	arxdb "arx/internal/db"
@@ -142,6 +143,8 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 	var poContactID, poReceiverID int
 	var attachmentCategories string
 	partNumbering := models.DefaultBaseNumberConfig()
+	var numberingDoc *parts.PartRef
+	var numberingDocErr error
 	// Signed out on a live connection (#401): the page renders only the connection
 	// form, so skip the DB reads that feed the other tabs (they also cost round
 	// trips and may error against a wrong database).
@@ -180,7 +183,11 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 		if err != nil {
 			namedQueriesError = "could not load named queries: " + err.Error()
 		}
-		partNumberingPreview, _ = h.nextBaseNumber(r.Context())
+		// Neither read is fatal to the page, so both branches return nil.
+		_ = parallel(r.Context(),
+			func(ctx context.Context) error { partNumberingPreview, _ = h.nextBaseNumber(ctx); return nil },
+			func(ctx context.Context) error { numberingDoc, numberingDocErr = h.numberingDoc(ctx); return nil },
+		)
 	}
 
 	connected := h.database() != nil
@@ -233,6 +240,8 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 		"PartCategories":        h.st().partCategories,
 		"PartNumbering":         partNumbering,
 		"PartNumberingPreview":  partNumberingPreview,
+		"NumberingDoc":          numberingDoc,
+		"NumberingDocFailed":    numberingDocErr != nil,
 		"NamedQueries":          namedQueries,
 		"NamedQueriesError":     namedQueriesError,
 		"Users":                 users,

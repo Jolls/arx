@@ -291,6 +291,13 @@ SELECT COALESCE(last_rollup_cost, 0) AS last_rollup_cost, last_rollup_at FROM pa
 -- name: GetPartByNumber :one
 SELECT id, part_number, COALESCE(description, '') AS description FROM part WHERE part_number = $1;
 
+-- name: GetPartByConfigKey :one
+-- The part whose id app_config holds under setting_key (#440).
+SELECT p.id, p.part_number
+FROM app_config ac
+JOIN part p ON p.id::text = ac.setting_value
+WHERE ac.setting_key = sqlc.arg(setting_key);
+
 -- name: DeleteBOMLine :exec
 DELETE FROM bom WHERE id = sqlc.arg(id) AND parent_part_id = sqlc.arg(parent_part_id);
 

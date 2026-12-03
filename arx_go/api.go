@@ -1114,6 +1114,21 @@ func (h *Handler) PopoutBuild(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// PopoutPartAttachments renders a part's active attachments, in the part page's order (#440).
+func (h *Handler) PopoutPartAttachments(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	rows, err := h.attachments().ListPartAttachments(r.Context(), id)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	h.renderPopout(w, "popout_part_attachments", rows)
+}
+
 // PopoutPartThumb renders the part thumbnail hover-popout fragment shown from the breadcrumb (#387).
 func (h *Handler) PopoutPartThumb(w http.ResponseWriter, r *http.Request) {
 	if _, err := strconv.Atoi(r.PathValue("id")); err != nil {

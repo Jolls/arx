@@ -151,6 +151,7 @@ func routeBudgets(h *Handler) []routeBudget {
 		row("popout unit", "/popout/unit/{id}", h.PopoutUnit, "/popout/unit/8503", "", 4),
 		row("popout build", "/popout/build/{id}", h.PopoutBuild, "/popout/build/8201", "", 3),
 		row("popout thumb", "/popout/part/{id}/thumb", h.PopoutPartThumb, "/popout/part/3002/thumb", "", 1),
+		row("popout attachments", "/popout/part/{id}/attachments", h.PopoutPartAttachments, "/popout/part/3002/attachments", "m3x8-shcs.pdf", 1),
 		row("popout below-min", "/popout/part/{id}/below-min", h.PopoutPartBelowMin, "/popout/part/3001/below-min", "", 1),
 		row("popout stock", "/popout/part/{id}/stock", h.PopoutPartStock, "/popout/part/3007/stock", "", 3),
 		row("popout bom-component", "/popout/part/{id}/bom-component", h.PopoutPartBOMComponent, "/popout/part/3002/bom-component", "", 4),
