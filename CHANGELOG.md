@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.125] - 2026-12-10
+### Added
+- Every part detail tab has a New Part button that opens the same quick-add popup as the Parts list ([#503](https://github.com/Jolls/arx/issues/503))
+
 ## [0.8.124] - 2026-12-02
 ### Added
 - Settings → Configuration → Part Numbering can set a part as the numbering procedure document; the New Part and Duplicate Part forms link to it, with a hover popup of its attachments ([#440](https://github.com/Jolls/arx/issues/440))
