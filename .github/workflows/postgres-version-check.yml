@@ -48,7 +48,7 @@ jobs:
             exit 0
           fi
 
-          body="The latest major \`postgres\` tag on Docker Hub is **$latest**; this repo is pinned to **$pinned** in \`SQL/compose.yml\` and \`.github/workflows/test.yml\`.\n\nInformational only — Dependabot ignores major-version bumps for this image (see \`.github/dependabot.yml\`) since a Postgres major upgrade needs manual review (deprecated features, pg_upgrade/initdb, extension compatibility), not a drop-in bump.\n\nClose this once evaluated, whether or not the upgrade happens now."
+          body="The latest major \`postgres\` tag on Docker Hub is **$latest**; this repo is pinned to **$pinned** in \`SQL/compose.yml\`.\n\nInformational only — Dependabot ignores major-version bumps for this image (see \`.github/dependabot.yml\`) since a Postgres major upgrade needs manual review (deprecated features, pg_upgrade/initdb, extension compatibility), not a drop-in bump.\n\nClose this once evaluated, whether or not the upgrade happens now."
 
           gh issue create \
             --title "$title" \

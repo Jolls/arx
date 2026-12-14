@@ -17,6 +17,17 @@
     </div>
     {{end}}
 
+    {{with .LocalLoadError}}
+    <div class="alert alert-warning" role="alert">
+        <strong>Settings file not loaded:</strong> {{.}}
+    </div>
+    {{end}}
+    {{with .SecretsLoadError}}
+    <div class="alert alert-warning" role="alert">
+        <strong>Per-user secrets file not loaded:</strong> {{.}}
+    </div>
+    {{end}}
+
     {{if .Error}}
     <div class="alert alert-danger" role="alert">
         <strong>Error:</strong> {{.Error}}
@@ -30,6 +41,12 @@
             <pre class="mb-0 small">{{.ConnErrDetails}}</pre>
         </details>
         {{end}}
+    </div>
+    {{end}}
+
+    {{if .SaveError}}
+    <div class="alert alert-danger" role="alert">
+        <strong>Settings file error:</strong> {{.SaveError}}
     </div>
     {{end}}
 
@@ -641,8 +658,7 @@
                         {{if .IsAdmin}}<span class="text-success">&#10003;</span>{{else}}<span class="text-muted">&#10007;</span>{{end}}
                     </td>
                     <td class="d-flex gap-1 flex-wrap">
-                        <form method="post" action="/settings/users/{{.ID}}/password" class="m-0"
-                              onsubmit="return resetPwForm(this)">
+                        <form method="post" action="/settings/users/{{.ID}}/password" class="m-0">
                             <input type="hidden" name="csrf_token" value="{{$.CsrfToken}}">
                             <input type="hidden" name="password" class="new-pw-field">
                             <button type="submit" class="btn btn-secondary btn-sm"

@@ -2,6 +2,9 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -33,8 +36,9 @@ func secretsPath() (string, error) {
 // LoadSecrets reads the per-user secrets file. When the file does not exist it
 // runs the one-time migration of secrets out of the shared config/local.json
 // (see migrateFromSharedConfig). A nil return means the secrets store is
-// unavailable (unresolvable path or unreadable file) — callers degrade
-// gracefully rather than treat it as fatal.
+// unavailable (unresolvable path or unreadable file, with an error) or the
+// migration is pending because config/local.json can't be read or is not valid
+// JSON (nil error); callers degrade gracefully rather than treat it as fatal.
 func LoadSecrets() (*SecretsConfig, error) {
 	path, err := secretsPath()
 	if err != nil {
@@ -49,7 +53,7 @@ func LoadSecrets() (*SecretsConfig, error) {
 	}
 	var sc SecretsConfig
 	if err := json.Unmarshal(data, &sc); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", path, ErrCorrupt)
 	}
 	return &sc, nil
 }
@@ -77,16 +81,22 @@ func SaveSecrets(sc *SecretsConfig) error {
 // is left untouched so nothing is lost. Scrubbing re-saves the parsed LocalConfig:
 // it no longer declares these keys, so re-marshaling drops them from disk, removing
 // the plaintext leak (and forcing every other user of a shared exe to supply their
-// own secrets into their own per-user file). Always returns a non-nil config;
-// an empty one when there is nothing to migrate (no file written in that case).
+// own secrets into their own per-user file). Returns nil when config/local.json
+// exists but cannot be read or is not valid JSON: the migration stays pending (no
+// secrets file is written, so resolveSessionSecret writes none either) and runs once
+// the file reads cleanly. Otherwise returns a non-nil config; an empty one when there
+// is nothing to migrate (no file written in that case).
 func migrateFromSharedConfig() *SecretsConfig {
 	data, err := os.ReadFile(localConfigPath)
 	if err != nil {
-		return &SecretsConfig{}
+		if errors.Is(err, fs.ErrNotExist) {
+			return &SecretsConfig{}
+		}
+		return nil // unreadable: migration stays pending
 	}
 	var shared LocalConfig
 	if json.Unmarshal(data, &shared) != nil {
-		return &SecretsConfig{}
+		return nil // corrupt: migration stays pending
 	}
 	var legacy struct {
 		DBPassword     string `json:"db_password"`
@@ -112,4 +122,16 @@ func migrateFromSharedConfig() *SecretsConfig {
 		log.Printf("warning: could not scrub secrets from shared config: %v", err)
 	}
 	return sc
+}
+
+// SaveSecretsAfterLoad is SaveLocalAfterLoad for the per-user secrets file.
+func SaveSecretsAfterLoad(sc *SecretsConfig, loadErr error) error {
+	path, err := secretsPath()
+	if err != nil {
+		return err
+	}
+	if err := setAsideCorrupt(path, loadErr); err != nil {
+		return err
+	}
+	return SaveSecrets(sc)
 }

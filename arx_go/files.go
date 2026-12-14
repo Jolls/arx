@@ -332,30 +332,35 @@ func (h *Handler) handleDirUpload(w http.ResponseWriter, r *http.Request, dir, r
 	}
 	defer file.Close()
 
-	name := sanitizeFileNamePart(filepath.Base(header.Filename))
+	if saveDirUpload(w, dir, header.Filename, file) {
+		http.Redirect(w, r, redirectURL, http.StatusFound)
+	}
+}
+
+// saveDirUpload writes src into dir under the sanitized base of filename. On failure it
+// writes the error response and returns false. A failed copy leaves no partial file
+// (copyReaderIntoDocControl), so a retry is not refused as "already exists".
+func saveDirUpload(w http.ResponseWriter, dir, filename string, src io.Reader) bool {
+	name := sanitizeFileNamePart(filepath.Base(filename))
 	dst, ok := safePath(dir, name)
-	if !ok || name == "" {
+	// filepath.IsLocal also rejects Windows device names (NUL, CON, ...), which
+	// copyReaderIntoDocControl would otherwise refuse as a server error.
+	if !ok || name == "" || !filepath.IsLocal(name) {
 		http.Error(w, "Invalid filename", http.StatusBadRequest)
-		return
+		return false
 	}
-	// O_EXCL makes the existence check and creation atomic, so two
-	// concurrent uploads of the same name can't race past a separate
-	// os.Stat check and silently clobber each other.
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	// copyReaderIntoDocControl creates with O_EXCL, so two concurrent uploads of the
+	// same name can't race past a separate existence check and clobber each other.
+	existed, err := copyReaderIntoDocControl(dir, name, src)
+	if existed {
+		http.Error(w, "A file named \""+filepath.Base(dst)+"\" already exists in this folder", http.StatusConflict)
+		return false
+	}
 	if err != nil {
-		if os.IsExist(err) {
-			http.Error(w, "A file named \""+filepath.Base(dst)+"\" already exists in this folder", http.StatusConflict)
-			return
-		}
 		serverError(w, "Error saving file", err)
-		return
+		return false
 	}
-	defer out.Close()
-	if _, err := io.Copy(out, file); err != nil {
-		serverError(w, "Error saving file", err)
-		return
-	}
-	http.Redirect(w, r, redirectURL, http.StatusFound)
+	return true
 }
 
 // ServeLocalDirUpload — POST /local-dir-upload/*

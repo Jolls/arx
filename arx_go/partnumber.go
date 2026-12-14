@@ -109,11 +109,11 @@ func suggestBaseNumber(cfg models.BaseNumberConfig, partNumbers []string) string
 // base number as JSON for the New Part form's helper text.
 func (h *Handler) PartsNextNumber(w http.ResponseWriter, r *http.Request) {
 	suggestion, err := h.nextBaseNumber(r.Context())
-	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
-		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"suggestion": suggestion})
 }
 

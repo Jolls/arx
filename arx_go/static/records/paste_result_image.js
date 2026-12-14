@@ -2,7 +2,7 @@
 // (pf_type = "attach"). One button/input per qualifying step (record_edit.html),
 // unlike the parts version which has a single page-global button. Uses the
 // shared readImageFromClipboard/postImageDataURL helpers in
-// static/clipboard_paste.js and wireImgHoverPreview in static/tr/app.js.
+// static/clipboard_paste.js and wireImgHoverPreview in static/shared/app.js.
 // Clipboard paste stays image-only (browsers only sanction image types for
 // navigator.clipboard.read(), which readImageFromClipboard uses); PDFs come
 // in via the file-browse input (uploadBrowsedResultFile) or the raw Ctrl+V

@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.126] - 2026-12-14
+### Fixed
+- Saving a part with an error on a missing or invalid part shows one error page instead of an error page followed by the edit form ([#506](https://github.com/Jolls/arx/issues/506))
+- Settings → Users: Reset password no longer throws a console error on submit ([#506](https://github.com/Jolls/arx/issues/506))
+- Image hover previews load on a part's Mfg Parts and Sourcing tabs ([#507](https://github.com/Jolls/arx/issues/507))
+- A corrupt or unreadable config/local.json or per-user secrets file is logged at startup and shown on Settings; saving Settings sets a corrupt file aside as local.bad.json and reports a file it could not save ([#507](https://github.com/Jolls/arx/issues/507))
+- A corrupt or unreadable config/local.json no longer cancels the one-time secrets migration at startup ([#507](https://github.com/Jolls/arx/issues/507))
+- A failed folder upload leaves no partial file behind, so a retry works ([#507](https://github.com/Jolls/arx/issues/507))
+- New form-definition steps are saved in the order they were added ([#507](https://github.com/Jolls/arx/issues/507))
+- `/api/parts/next-number` returns HTTP 500 on failure ([#507](https://github.com/Jolls/arx/issues/507))
+### Changed
+- The `postgres-integration` CI job starts the container from `SQL/compose.yml`; stale SQL Server, Azure and rename-history notes removed from `SQL/SCHEMA.md`, SQL comments and `.env.example` ([#506](https://github.com/Jolls/arx/issues/506))
+### Removed
+- Dead code and leftovers: unused Go helpers, template functions and model types, the SQL Server `DATABASE_DSN` parse, the two-app `local.pm.json`/`local.tr.json` config migration, `go.work.sum`, the unused records pagination script, `records/not_found.html` and `.header-app-link` ([#506](https://github.com/Jolls/arx/issues/506))
+
 ## [0.8.125] - 2026-12-10
 ### Added
 - Every part detail tab has a New Part button that opens the same quick-add popup as the Parts list ([#503](https://github.com/Jolls/arx/issues/503))

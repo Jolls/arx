@@ -558,7 +558,10 @@ func (h *Handler) PartUpdate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	partNumber := fv(r, "part_number")
 	if partNumber == "" {
-		p, backURL, backLabel, _ := h.partPageBase(w, r, id, "edit")
+		p, backURL, backLabel, ok := h.partPageBase(w, r, id, "edit")
+		if !ok {
+			return
+		}
 		pf := partFromForm(r)
 		h.applyCategoryTabs(r.Context(), &pf)
 		pf.ThumbnailURL = p.ThumbnailURL
@@ -578,7 +581,10 @@ func (h *Handler) PartUpdate(w http.ResponseWriter, r *http.Request) {
 		err = h.parts().UpdatePart(r.Context(), in, h.userNow(r))
 	}
 	if err != nil {
-		p, backURL, backLabel, _ := h.partPageBase(w, r, id, "edit")
+		p, backURL, backLabel, ok := h.partPageBase(w, r, id, "edit")
+		if !ok {
+			return
+		}
 		units, _ := h.fetchUnits(r.Context())
 		pf := partFromForm(r)
 		h.applyCategoryTabs(r.Context(), &pf)

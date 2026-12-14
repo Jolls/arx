@@ -91,21 +91,6 @@ func TestNullableDecimal(t *testing.T) {
 	}
 }
 
-func TestRowLineTotal(t *testing.T) {
-	rows := map[string]polRow{
-		"1": {Qty: "2", Cost: "10.00"}, // 20
-		"2": {Qty: "1.5", Cost: "4"},   // 6
-		"3": {Qty: "bad", Cost: "5"},   // qty unparseable -> 0
-		"4": {Qty: "3", Cost: ""},      // cost empty -> 0
-	}
-	got := rowLineTotal(rows)
-	if !got.Equal(d(26)) {
-		t.Errorf("rowLineTotal = %s, want 26", got)
-	}
-	if total := rowLineTotal(map[string]polRow{}); !total.IsZero() {
-		t.Errorf("rowLineTotal(empty) = %s, want 0", total)
-	}
-}
 
 // A symlink inside root that points outside it must be rejected (#117).
 func TestSafePath_SymlinkEscape(t *testing.T) {

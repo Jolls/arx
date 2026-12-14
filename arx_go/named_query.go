@@ -59,7 +59,7 @@ func (h *Handler) listNamedQueries(ctx context.Context) ([]NamedQueryInfo, error
 
 // parseQuerySpec parses "query:name(@param1=value1,@param2=value2)".
 // The caller is responsible for resolving {id} tokens in specNom before calling this.
-// Returns the query name and a map of param name â†' value.
+// Returns the query name and a map of param name → value.
 func parseQuerySpec(specNom string) (name string, params map[string]string) {
 	s := strings.TrimPrefix(specNom, "query:")
 	params = map[string]string{}
@@ -95,7 +95,7 @@ type QueryRow struct {
 // QueryResult holds the output of a named query execution.
 type QueryResult struct {
 	Rows       []QueryRow
-	ResultType string // 'list' or 'single' â€" drives UI behavior in data entry
+	ResultType string // 'list' or 'single' — drives UI behavior in data entry
 }
 
 // Values returns the stored values as a semicolon-joined string (for read-only display).
@@ -212,7 +212,7 @@ func (h *Handler) execQuery(ctx context.Context, sqlText, resultType string, par
 	return result, nil
 }
 
-// APINamedQuery â€" GET /api/named-query?spec=query:name(@param=value)
+// APINamedQuery — GET /api/named-query?spec=query:name(@param=value)
 // Returns JSON picker options for a named query with already-resolved parameters.
 func (h *Handler) APINamedQuery(w http.ResponseWriter, r *http.Request) {
 	spec := r.URL.Query().Get("spec")

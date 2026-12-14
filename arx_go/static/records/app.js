@@ -43,80 +43,6 @@ document.addEventListener('DOMContentLoaded', function () {
   })
 })
 
-// --- Client-side pagination for server-rendered list tables ---
-// Operates on tables marked with data-paginate; shows 30 rows per page by
-// toggling display, and re-applies after sortTable() reorders the rows.
-;(function () {
-  var ROWS_PER_PAGE = 30
-  var currentPage = 1
-
-  function dataRows(tbody) {
-    // Real rows only — skip the empty-state row (single td with colspan) and any
-    // rows hidden by the client-side column filters (data-filtered-out).
-    return Array.from(tbody.children).filter(function (tr) {
-      return !tr.querySelector('td[colspan]') && tr.dataset.filteredOut !== '1'
-    })
-  }
-
-  function render(table) {
-    var tbody = table.querySelector('tbody')
-    if (!tbody) return
-    var rows = dataRows(tbody)
-    var controls = (table.closest('.table-responsive-sm') || table).nextElementSibling
-    var hasControls = controls && controls.matches('nav[aria-label="Pagination"]')
-
-    var rc = document.querySelector('.record-count')
-    if (rc) rc.textContent = rows.length
-
-    if (rows.length <= ROWS_PER_PAGE) {
-      rows.forEach(function (tr) { tr.style.display = '' })
-      if (hasControls) controls.style.display = 'none'
-      return
-    }
-    if (hasControls) controls.style.display = ''
-
-    var totalPages = Math.ceil(rows.length / ROWS_PER_PAGE)
-    if (currentPage > totalPages) currentPage = totalPages
-    var start = (currentPage - 1) * ROWS_PER_PAGE
-    var end = start + ROWS_PER_PAGE
-    rows.forEach(function (tr, i) {
-      tr.style.display = (i >= start && i < end) ? '' : 'none'
-    })
-
-    if (hasControls) {
-      var info = controls.querySelector('.pagination-info')
-      var prev = controls.querySelector('.page-nav.prev')
-      var next = controls.querySelector('.page-nav.next')
-      if (info) info.textContent = 'Showing ' + (start + 1) + '–' + Math.min(end, rows.length) +
-        ' of ' + rows.length + ' (Page ' + currentPage + ' of ' + totalPages + ')'
-      if (prev) {
-        prev.disabled = currentPage === 1
-        prev.parentElement.classList.toggle('disabled', prev.disabled)
-      }
-      if (next) {
-        next.disabled = currentPage >= totalPages
-        next.parentElement.classList.toggle('disabled', next.disabled)
-      }
-    }
-  }
-
-  document.addEventListener('DOMContentLoaded', function () {
-    var table = document.querySelector('table[data-paginate]')
-    if (!table) return
-    var controls = (table.closest('.table-responsive-sm') || table).nextElementSibling
-    if (controls && controls.matches('nav[aria-label="Pagination"]')) {
-      var prev = controls.querySelector('.page-nav.prev')
-      var next = controls.querySelector('.page-nav.next')
-      if (prev) prev.addEventListener('click', function () {
-        if (currentPage > 1) { currentPage--; render(table) }
-      })
-      if (next) next.addEventListener('click', function () { currentPage++; render(table) })
-    }
-    window.__trRepaginate = function () { render(table) }
-    render(table)
-  })
-}())
-
 // --- Pass/fail badge computation for edit view ---
 
 var MISSING = '<span class="badge bg-warning text-dark">MISSING</span>'
@@ -854,21 +780,4 @@ document.addEventListener('DOMContentLoaded', function () {
   panel.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') { e.preventDefault(); preview() }
   })
-})
-
-// Lazy-load an image preview on first hover — avoids fetching every image on
-// page load. Shared with paste_result_image.js, which calls this for preview
-// elements created/updated after the initial page load.
-function wireImgHoverPreview(wrap) {
-  var loaded = false
-  wrap.addEventListener('mouseenter', function () {
-    if (loaded) return
-    var img = wrap.querySelector('.img-hover-preview img')
-    if (img) img.src = wrap.dataset.src
-    loaded = true
-  })
-}
-
-document.addEventListener('DOMContentLoaded', function () {
-  document.querySelectorAll('.img-hover-wrap').forEach(wireImgHoverPreview)
 })

@@ -21,7 +21,6 @@ function sortTable(th) {
         return asc ? aText.localeCompare(bText) : bText.localeCompare(aText);
     });
     rows.forEach(function(row) { tbody.appendChild(row); });
-    if (window.__trRepaginate) window.__trRepaginate();
 }
 
 // Shared "copy a server-rendered table to the clipboard as TSV" helper (PM and TR

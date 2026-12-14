@@ -80,15 +80,9 @@ type TestRecord struct {
 	LotID            *int   // lot the tested unit belongs to (#677); nil when the part is not lot-tracked or unlinked
 	BuildID          *int   // build that produced the tested unit (#677); nil when not built or unlinked
 	UnitID           *int   // the one serialized unit under test (#742, Q8); nil for whole-lot/batch records
-	UnitSerial       string // joined from unit.serial_number when UnitID is set; display only
 	NextDueDate       *time.Time // when the next record of this form is due for the unit (#447); nil = untracked
 	NextDueSuperseded bool       // a newer locked record of the same form and unit exists, so NextDueDate no longer counts
 }
-
-// IsUnitLevel reports whether this record covers one specific serialized unit
-// (unit testing) rather than a whole lot/batch (#745). Structural — a record is
-// unit-level because unit_id is set, not because of any flag (design §2/Q8).
-func (r TestRecord) IsUnitLevel() bool { return r.UnitID != nil }
 
 // OrderedTestIDs parses TestOrder into a slice of integer step IDs.
 func (r *TestRecord) OrderedTestIDs() []int {
@@ -162,13 +156,6 @@ type TestResult struct {
 	UpdatedAt     *time.Time
 }
 
-// HasSnapshot reports whether this result carries frozen definition fields (a record
-// saved after #487). Old records have empty snapshot columns and fall back to the live def.
-func (r *TestResult) HasSnapshot() bool {
-	return r != nil && (r.PFType != "" || r.SpecMin != "" || r.SpecMax != "" ||
-		r.SpecNom != "" || r.SpecUnits != "" || r.Format != "")
-}
-
 // ResultRow pairs a step definition with its recorded result for template rendering.
 type ResultRow struct {
 	Step             *TestStep
@@ -199,17 +186,6 @@ func (r ResultRow) EffectiveSpec() string {
 		return r.Step.Specification
 	}
 	return ""
-}
-
-// FormEvent is a row in the form_events table.
-// Records state changes on a Form (locked, unlocked, archived, activated, etc.).
-type FormEvent struct {
-	ID        int
-	FormID    int
-	EventType string
-	Username  string
-	EventDate *time.Time
-	Comments  string
 }
 
 // RecordEvent is a row in the record_events table.
@@ -253,13 +229,6 @@ func (s RecordResultSnapshot) PF() string {
 type SnapshotDiffRow struct {
 	RecordResultSnapshot
 	Status string
-}
-
-// EventSnapshot pairs a Complete event with its result snapshot, already diffed against
-// the previous Complete snapshot, for the record detail view.
-type EventSnapshot struct {
-	EventID int
-	Rows    []SnapshotDiffRow
 }
 
 // ComputePassFail evaluates pass/fail for a result value against a step's (resolved) spec bounds.

@@ -207,6 +207,8 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 		// just the connection fields — no file paths, debug toggle or release notes.
 		"ConnectionOnly":        connectionOnly,
 		"DBConnError":           h.st().dbConnError,
+		"LocalLoadError":        h.cfg().LocalLoadError,
+		"SecretsLoadError":      h.cfg().SecretsLoadError,
 		"DBServer":              h.cfg().DBServer,
 		"DBName":                h.cfg().DBName,
 		"TestDBServer":          h.cfg().TestDBServer,
@@ -503,11 +505,13 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 		testDBServer, testDBUser = h.cfg().TestDBServer, h.cfg().TestDBUser
 	}
 
-	local, _ := arxbase.LoadLocal()
+	// Load errors are kept per file: a corrupt file is set aside and rewritten on save,
+	// an unreadable one is left alone and reported (#507).
+	local, localLoadErr := arxbase.LoadLocal()
 	if local == nil {
 		local = &arxbase.LocalConfig{}
 	}
-	secrets, _ := arxbase.LoadSecrets()
+	secrets, secretsLoadErr := arxbase.LoadSecrets()
 	if secrets == nil {
 		secrets = &arxbase.SecretsConfig{}
 	}
@@ -648,20 +652,35 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 		h.update(func(s *runtimeState) { applyCfg(s.cfg) })
 	}
 
+	var saveErrs []string
 	if dbSwapped || !restricted {
-		if err := arxbase.SaveLocal(local); err != nil {
-			log.Printf("warning: could not save local config: %v", err)
+		localErr := arxbase.SaveLocalAfterLoad(local, localLoadErr)
+		if localErr != nil {
+			log.Printf("warning: could not save local config: %v", localErr)
+			saveErrs = append(saveErrs, "Could not save config/local.json: "+localErr.Error())
 		}
-		if err := arxbase.SaveSecrets(secrets); err != nil {
-			log.Printf("warning: could not save secrets config: %v", err)
+		secretsErr := arxbase.SaveSecretsAfterLoad(secrets, secretsLoadErr)
+		if secretsErr != nil {
+			log.Printf("warning: could not save secrets config: %v", secretsErr)
+			saveErrs = append(saveErrs, "Could not save the per-user secrets file: "+secretsErr.Error())
 		}
+		h.update(func(s *runtimeState) {
+			if localErr == nil {
+				s.cfg.LocalLoadError = ""
+			}
+			if secretsErr == nil {
+				s.cfg.SecretsLoadError = ""
+			}
+		})
 	}
+	saveErr := strings.Join(saveErrs, "; ")
 
 	if connErr != nil {
 		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{
 			"Error":          connErr.Message,
 			"ConnErrCode":    connErr.Code,
 			"ConnErrDetails": connErr.Details,
+			"SaveError":      saveErr,
 		}))
 		return
 	}
@@ -673,7 +692,7 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 		if restricted {
 			msg = "Nothing was saved: enter your database password to change the connection."
 		}
-		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": msg}))
+		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": msg, "SaveError": saveErr}))
 		return
 	}
 
@@ -681,6 +700,9 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 		msg := "Connection settings saved."
 		if testModeChanged {
 			msg = "Connection settings saved. Active database is now " + h.cfg().ActiveDBName() + "."
+		}
+		if saveErr != "" {
+			msg += " " + saveErr
 		}
 		http.Redirect(w, r, "/login?notice="+url.QueryEscape(msg), http.StatusSeeOther)
 		return
@@ -696,6 +718,9 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 		delete(sess.Values, "csrf_token")
 		sess.Save(r, w)
 		msg := "Test Mode switched the active database to " + h.cfg().ActiveDBName() + ". Please sign in again."
+		if saveErr != "" {
+			msg += " " + saveErr
+		}
 		http.Redirect(w, r, "/login?notice="+url.QueryEscape(msg), http.StatusSeeOther)
 		return
 	}
@@ -703,7 +728,12 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 	// Reaching here means authenticated == true (the unauthenticated cases
 	// already returned above), which is only possible
 	// when h.database() != nil (RequireAuthOnceConnected only stashes a user
-	// once the connection is usable) — so this is always a redirect home.
+	// once the connection is usable) — so this is always a redirect home, unless a
+	// config file could not be saved.
+	if saveErr != "" {
+		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"SaveError": saveErr}))
+		return
+	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

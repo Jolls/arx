@@ -94,30 +94,6 @@ func TestComputePassFail(t *testing.T) {
 	}
 }
 
-func TestHasSnapshot(t *testing.T) {
-	tests := []struct {
-		name   string
-		result *TestResult
-		want   bool
-	}{
-		{"nil result", nil, false},
-		{"all snapshot fields empty", &TestResult{}, false},
-		{"pf_type set", &TestResult{PFType: "range"}, true},
-		{"spec_min set", &TestResult{SpecMin: "1"}, true},
-		{"spec_max set", &TestResult{SpecMax: "10"}, true},
-		{"spec_nom set", &TestResult{SpecNom: "5"}, true},
-		{"spec_units set", &TestResult{SpecUnits: "V"}, true},
-		{"format set", &TestResult{Format: "0.00"}, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.result.HasSnapshot(); got != tt.want {
-				t.Errorf("HasSnapshot() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestEffectiveValue(t *testing.T) {
 	tests := []struct {
 		name string

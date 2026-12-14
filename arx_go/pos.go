@@ -217,16 +217,6 @@ func poFromForm(r *http.Request) purchasing.PO {
 	}
 }
 
-func rowLineTotal(rows map[string]polRow) decimal.Decimal {
-	var total decimal.Decimal
-	for _, row := range rows {
-		qty, _ := parseDecimal(row.Qty)
-		cost, _ := parseDecimal(row.Cost)
-		total = total.Add(qty.Mul(cost))
-	}
-	return total
-}
-
 func parseFormDate(s string) *time.Time {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -486,10 +476,10 @@ func (h *Handler) fetchSupplierBulkOrderOptions(r *http.Request, supplierID *int
 // ── PONew — GET /pos/new ─────────────────────────────────────────────────────
 
 // applyPODefaults populates a new PO/RFQ with the logged-in user's default
-// receiver/contact (Profile → PO defaults, issue #463), returning the contact
-// dropdown lists for the edit form. When the user has no default contact, the
+// receiver/contact (Profile → PO defaults, issue #463), returning the receiver
+// contact dropdown list for the edit form. When the user has no default contact, the
 // receiver company's own default_contact is used as a fallback.
-func (h *Handler) applyPODefaults(r *http.Request, po *models.PurchaseOrder) (supplierContacts, receiverContacts []ContactSummary, noDefaultReceiver bool) {
+func (h *Handler) applyPODefaults(r *http.Request, po *models.PurchaseOrder) (receiverContacts []ContactSummary, noDefaultReceiver bool) {
 	var receiverID, contactID int
 	if u := h.currentUser(r); u != nil {
 		receiverID = u.DefaultPOReceiverID
@@ -527,7 +517,7 @@ func (h *Handler) applyPODefaults(r *http.Request, po *models.PurchaseOrder) (su
 			}
 		}
 	}
-	return supplierContacts, receiverContacts, noDefaultReceiver
+	return receiverContacts, noDefaultReceiver
 }
 
 func (h *Handler) PONew(w http.ResponseWriter, r *http.Request) {
@@ -536,10 +526,10 @@ func (h *Handler) PONew(w http.ResponseWriter, r *http.Request) {
 	if u := h.currentUser(r); u != nil {
 		po.Orderer = u.DisplayName
 	}
-	supplierContacts, receiverContacts, noDefaultReceiver := h.applyPODefaults(r, &po)
+	receiverContacts, noDefaultReceiver := h.applyPODefaults(r, &po)
 	h.render(w, r, "pos/po_edit.html", map[string]any{
 		"PO": po, "POItems": nil, "IsNew": true,
-		"SupplierContacts": supplierContacts, "ReceiverContacts": receiverContacts,
+		"ReceiverContacts": receiverContacts,
 		"NoDefaultReceiver": noDefaultReceiver,
 		"ActiveTab": "pos", "SectionTab": "pos", "TestMode": h.cfg().TestMode,
 		"CSRFToken": h.csrfToken(w, r),
@@ -1920,10 +1910,10 @@ func (h *Handler) RFQNew(w http.ResponseWriter, r *http.Request) {
 	if u := h.currentUser(r); u != nil {
 		po.Orderer = u.DisplayName
 	}
-	supplierContacts, receiverContacts, noDefaultReceiver := h.applyPODefaults(r, &po)
+	receiverContacts, noDefaultReceiver := h.applyPODefaults(r, &po)
 	h.render(w, r, "pos/po_edit.html", map[string]any{
 		"PO": po, "POItems": nil, "IsNew": true, "IsRFQ": true,
-		"SupplierContacts": supplierContacts, "ReceiverContacts": receiverContacts,
+		"ReceiverContacts": receiverContacts,
 		"NoDefaultReceiver": noDefaultReceiver,
 		"ActiveTab": "pos", "SectionTab": "rfqs", "TestMode": h.cfg().TestMode,
 		"CSRFToken": h.csrfToken(w, r),

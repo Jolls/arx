@@ -933,6 +933,40 @@ func TestIntegration_RecordsWrites_SaveFormDef(t *testing.T) {
 	}
 }
 
+// New steps are inserted in ascending numeric row index (#507), so ids follow the order the
+// rows were added; none are in step_order, so all go through the fallback append too.
+func TestIntegration_RecordsWrites_SaveFormDefNewRowOrder(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	t.Cleanup(cleanup)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+
+	vals := url.Values{
+		"step_order":   {wOrder(f.s1, f.s2, f.s3)},
+		"record_types": {"A,B"}, "original_record_types": {"New Release,Re-Test"},
+		"instrument_types": {""}, "original_instrument_types": {""},
+	}
+	var want []string
+	for i := 0; i < 12; i++ {
+		vals.Set(fmt.Sprintf("new_row[%d][type]", i), "0")
+		vals.Set(fmt.Sprintf("new_row[%d][parameter]", i), fmt.Sprintf("N%d", i))
+		want = append(want, fmt.Sprintf("N%d", i))
+	}
+	assertStatus(t, "SaveFormDef", wPost(h.SaveFormDef, "/forms/x/def/edit", vals, f.formID), http.StatusSeeOther)
+
+	var params, ids string
+	wScan(t, h, `SELECT string_agg(parameter, ',' ORDER BY id), string_agg(id::text, ',' ORDER BY id)
+		FROM form_row WHERE form_id=$1 AND parameter ~ '^N[0-9]+$'`, []any{f.formID}, &params, &ids)
+	if params != strings.Join(want, ",") {
+		t.Errorf("new steps in id order = %s, want %s", params, strings.Join(want, ","))
+	}
+	var to string
+	wScan(t, h, `SELECT test_order FROM form WHERE id=$1`, []any{f.formID}, &to)
+	if wantTo := wOrder(f.s1, f.s2, f.s3) + "," + ids; to != wantTo {
+		t.Errorf("test_order = %s, want %s", to, wantTo)
+	}
+}
+
 // ── Named-query CRUD (#250) ─────────────────────────────────────────────────
 
 func TestIntegration_RecordsWrites_NamedQueryCRUD(t *testing.T) {
