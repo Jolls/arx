@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
-	"net/url"
 	"os"
 
 	"github.com/joho/godotenv"
@@ -27,6 +26,11 @@ type Config struct {
 	ImageRoot           string // used by Test Records; stored/displayed here so settings save round-trips it
 	DigiKeyClientID     string // loaded from app_config after DB connect (#60); never in .env or config/local.json
 	DigiKeyClientSecret string
+	// Load errors for config/local.json and the per-user secrets file (#507). A missing
+	// file is not an error. Shown on Settings; a Settings save that rewrites a file
+	// clears its error.
+	LocalLoadError   string
+	SecretsLoadError string
 }
 
 // DigiKeyEnabled reports whether a client ID/secret pair has been configured.
@@ -64,24 +68,14 @@ func Load(version string) *Config {
 		ImageRoot:         os.Getenv("IMAGE_ROOT"),
 	}
 
-	// Backward compat: parse DATABASE_DSN if new individual fields are not set.
-	if cfg.DBServer == "" {
-		if rawDSN := os.Getenv("DATABASE_DSN"); rawDSN != "" {
-			if u, err := url.Parse(rawDSN); err == nil {
-				cfg.DBServer = u.Host
-				cfg.DBName = u.Query().Get("database")
-				if u.User != nil {
-					cfg.DBUser = u.User.Username()
-					// Password deliberately NOT extracted — must come from local.json
-				}
-			}
-		}
-	}
-
 	// Apply local.json overrides (local values always win over .env).
-	// local is nil only when local.json exists but is unreadable/corrupt; a
-	// missing file yields an empty (non-nil) config.
-	local, _ := LoadLocal()
+	// local is nil only when local.json exists but is unreadable/corrupt (logged and
+	// shown on Settings); a missing file yields an empty (non-nil) config.
+	local, err := LoadLocal()
+	if err != nil {
+		log.Printf("warning: config file not loaded: %v", err)
+		cfg.LocalLoadError = err.Error()
+	}
 	if local != nil {
 		if local.DBServer != "" {
 			cfg.DBServer = local.DBServer
@@ -132,8 +126,13 @@ func Load(version string) *Config {
 
 	// Secrets (DB passwords, session secret) live in a per-user store, not the
 	// shared config/local.json, so a shared exe does not leak them (#732). A nil
-	// return means the store is unavailable — leave passwords empty (re-prompt).
-	secrets, _ := LoadSecrets()
+	// return means the store is unavailable or the migration is pending — leave
+	// passwords empty (re-prompt).
+	secrets, err := LoadSecrets()
+	if err != nil {
+		log.Printf("warning: per-user secrets file not loaded: %v", err)
+		cfg.SecretsLoadError = err.Error()
+	}
 	if secrets != nil {
 		cfg.DBPassword = secrets.DBPassword
 		cfg.TestDBPassword = secrets.TestDBPassword

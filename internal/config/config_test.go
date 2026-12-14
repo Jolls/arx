@@ -13,11 +13,11 @@ import (
 func clearConfigEnv(t *testing.T) {
 	t.Helper()
 	keys := []string{
-		"PM_PORT", "PORT", "DB_SERVER", "DB_ENGINE", "DB_NAME",
-		"TEST_DB_SERVER", "TEST_DB_ENGINE", "TEST_DB_NAME", "TEST_DB_USER",
+		"PM_PORT", "PORT", "DB_SERVER", "DB_NAME",
+		"TEST_DB_SERVER", "TEST_DB_NAME", "TEST_DB_USER",
 		"DB_USER", "DOC_CONTROL_ROOT", "TEST_MODE", "DEBUG_MODE",
 		"PO_FOLDER_ROOT", "SUPPLIER_FILES_ROOT", "IMAGE_ROOT",
-		"DATABASE_DSN", "SESSION_SECRET",
+		"SESSION_SECRET",
 	}
 	orig := make(map[string]string, len(keys))
 	origSet := make(map[string]bool, len(keys))
@@ -36,7 +36,7 @@ func clearConfigEnv(t *testing.T) {
 
 // writeLocalJSON writes config/local.json in the current (isolated) cwd.
 // Called after isolateStores(t) has already Chdir'd into a temp dir. Always
-// write this file (even "{}") so LoadLocal never falls into migrateLegacy.
+// write this file (even "{}") so LoadLocal reads the test's file, not a missing one.
 func writeLocalJSON(t *testing.T, contents string) {
 	t.Helper()
 	if err := os.MkdirAll("config", 0755); err != nil {

@@ -6,8 +6,6 @@ import (
 	"arx/arx_go/models"
 )
 
-//go:fix inline
-func boolPtr(b bool) *bool { return new(b) }
 
 // snap builds a snapshot row for tests.
 func snap(testID int, result string, pf *bool, comment string) models.RecordResultSnapshot {

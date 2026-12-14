@@ -1,4 +1,4 @@
--- Postgres port of SQL/triggers.sql (issue #625, #670).
+-- Denormalized counts and the form_row audit history (issues #625, #670).
 -- Maintains the denormalized counts on company and part, plus the
 -- form_row audit-history snapshot.
 --   company.supplier_part_count — supplier_part rows for a supplier
@@ -7,14 +7,13 @@
 --   part.po_line_count     — po_line rows for a part
 --   form_row_history       — snapshot of form_row rows on UPDATE
 --
--- Like the SQL Server set, the count triggers recompute a full COUNT(*) from live
+-- The count triggers recompute a full COUNT(*) from live
 -- data (not increment/decrement), so any drift is self-correcting on the next
 -- write to an affected row. Those columns are display-only; they are never used
 -- in WHERE clauses or business logic.
 --
 -- Postgres uses statement-level triggers with transition tables (REFERENCING
--- NEW TABLE / OLD TABLE) — the closest match to SQL Server's inserted/deleted
--- pseudo-tables: they fire once per statement over the whole affected set. A
+-- NEW TABLE / OLD TABLE): they fire once per statement over the whole affected set. A
 -- transition table is only available for the operation that produces it (NEW
 -- TABLE on INSERT/UPDATE, OLD TABLE on UPDATE/DELETE), so each count needs a
 -- separate INSERT / UPDATE / DELETE trigger sharing one function; the function

@@ -483,10 +483,7 @@ func TestIntegration_POReads_ApplyPODefaults(t *testing.T) {
 		req := getReq("/pos/new")
 		req = req.WithContext(context.WithValue(req.Context(), ctxUserKey, &User{ID: 8001, DefaultPOReceiverID: receiver, DefaultPOContactID: contact}))
 		var po models.PurchaseOrder
-		sup, recv, noDefault := h.applyPODefaults(req, &po)
-		if sup != nil {
-			t.Errorf("supplierContacts = %+v, want nil", sup)
-		}
+		recv, noDefault := h.applyPODefaults(req, &po)
 		return po, recv, noDefault
 	}
 	co := f.Co

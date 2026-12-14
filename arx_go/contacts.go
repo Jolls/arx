@@ -216,9 +216,5 @@ func contactFromForm(r *http.Request) contacts.Contact {
 		Website: fv(r, "CNWeb"),
 		Notes:   fv(r, "CNNotes"), IsActive: r.FormValue("CNActive") == "1",
 	}
-	if v := fv(r, "CNSUID"); v != "" {
-		// store as string; template will re-select the right option
-		_ = v
-	}
 	return c
 }

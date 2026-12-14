@@ -1,14 +1,17 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -132,7 +135,7 @@ func isAutoSerial(submitted, suggested string) bool {
 	return strings.TrimSpace(submitted) == strings.TrimSpace(suggested)
 }
 
-// FormsList â€" GET /
+// FormsList — GET /
 func (h *Handler) FormsList(w http.ResponseWriter, r *http.Request) {
 	h.renderRecords(w, r, "index.html", map[string]any{
 		"ActiveTab": "records",
@@ -161,7 +164,7 @@ func (h *Handler) FormsRows(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// RecordsList â€" GET /forms/{id}/records
+// RecordsList — GET /forms/{id}/records
 func (h *Handler) RecordsList(w http.ResponseWriter, r *http.Request) {
 	formID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
@@ -292,7 +295,7 @@ func (h *Handler) scopedRecordTypeOptions(ctx context.Context, scope records.Sco
 	return h.records().ListRecordTypes(ctx, scope, id)
 }
 
-// FormDef â€" GET /forms/{id}/def
+// FormDef — GET /forms/{id}/def
 // Shows all test step definitions for a form without any result data.
 // Used as a reference when creating a new test record.
 func (h *Handler) FormDef(w http.ResponseWriter, r *http.Request) {
@@ -478,7 +481,7 @@ func timelinePositions(times []time.Time, now time.Time) []float64 {
 	return pcts
 }
 
-// FormDefHistory â€" GET /api/forms/{id}/def/history?at=<YYYY-MM-DD> | ?at=<RFC3339>&since=<RFC3339|"">
+// FormDefHistory — GET /api/forms/{id}/def/history?at=<YYYY-MM-DD> | ?at=<RFC3339>&since=<RFC3339|"">
 // Returns the form definition state as JSON. A day returns the state at the end of that day, changed =
 // history within the day (#478): the day's last save wins. An instant (a release marker, #481) returns
 // the state at that instant, changed = history in [since, at); empty since = from the start. Each step also
@@ -545,7 +548,7 @@ func (h *Handler) FormDefHistory(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{"steps": steps})
 }
 
-// EditFormDef â€" GET /forms/{id}/def/edit
+// EditFormDef — GET /forms/{id}/def/edit
 func (h *Handler) EditFormDef(w http.ResponseWriter, r *http.Request) {
 	formID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
@@ -564,7 +567,7 @@ func (h *Handler) EditFormDef(w http.ResponseWriter, r *http.Request) {
 	}
 	form := testForm(hdr)
 
-	// Load raw step values â€" no substituteRefs, we want to edit the actual stored values.
+	// Load raw step values — no substituteRefs, we want to edit the actual stored values.
 	stepsMap, err := h.loadSteps(r.Context(), h.records(), formID)
 	if err != nil {
 		serverError(w, "query error", err)
@@ -599,7 +602,28 @@ func (h *Handler) EditFormDef(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// SaveFormDef â€" POST /forms/{id}/def/edit
+// sortedRowIdxs returns m's keys in ascending numeric order (the editor's new-row index),
+// so new steps are inserted in the order they were added. Non-numeric keys, which the
+// editor never sends, follow in string order.
+func sortedRowIdxs[V any](m map[string]V) []string {
+	keys := slices.Collect(maps.Keys(m))
+	slices.SortFunc(keys, func(a, b string) int {
+		ai, aErr := strconv.Atoi(a)
+		bi, bErr := strconv.Atoi(b)
+		switch {
+		case aErr == nil && bErr == nil:
+			return cmp.Compare(ai, bi)
+		case aErr == nil:
+			return -1
+		case bErr == nil:
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+	return keys
+}
+
+// SaveFormDef — POST /forms/{id}/def/edit
 func (h *Handler) SaveFormDef(w http.ResponseWriter, r *http.Request) {
 	formID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
@@ -613,8 +637,8 @@ func (h *Handler) SaveFormDef(w http.ResponseWriter, r *http.Request) {
 
 	// Change detection uses data-original values submitted by the form.
 	// This correctly handles concurrency: if person B changed a field A didn't touch,
-	// A's submitted value == A's original â†' skip â†' B's change is preserved.
-	// No SELECT needed â€" eliminates a DB round trip.
+	// A's submitted value == A's original → skip → B's change is preserved.
+	// No SELECT needed — eliminates a DB round trip.
 	sid := func(id int, field string) string {
 		return r.FormValue(fmt.Sprintf("%s_%d", field, id))
 	}
@@ -758,9 +782,11 @@ func (h *Handler) SaveFormDef(w http.ResponseWriter, r *http.Request) {
 		parsedNewRows[idx] = row
 	}
 
-	// INSERT each non-blank new row; build map of client idx → real DB id.
+	// INSERT each non-blank new row in client row order; build map of client idx → real DB id.
 	newIDMap := map[string]int{}
-	for idx, row := range parsedNewRows {
+	newIdxs := sortedRowIdxs(parsedNewRows)
+	for _, idx := range newIdxs {
+		row := parsedNewRows[idx]
 		stepType := 0
 		if t, err2 := strconv.Atoi(row.Type); err2 == nil {
 			stepType = t
@@ -821,7 +847,11 @@ func (h *Handler) SaveFormDef(w http.ResponseWriter, r *http.Request) {
 		for p := range strings.SplitSeq(stepOrder, ",") {
 			inOrder[strings.TrimSpace(p)] = true
 		}
-		for _, realID := range newIDMap {
+		for _, idx := range newIdxs {
+			realID, ok := newIDMap[idx]
+			if !ok {
+				continue // blank row, not inserted
+			}
 			if !inOrder[strconv.Itoa(realID)] {
 				if stepOrder != "" {
 					stepOrder += ","
@@ -1037,7 +1067,7 @@ func resolveReadOnlyRows(rows []models.ResultRow, res *stepResolver) {
 	}
 }
 
-// RecordDetail â€" GET /records/{id}
+// RecordDetail — GET /records/{id}
 func (h *Handler) RecordDetail(w http.ResponseWriter, r *http.Request) {
 	recordID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
@@ -1975,7 +2005,7 @@ func (h *Handler) ArchiveStep(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, fmt.Sprintf("/forms/%d/def/edit", formID), http.StatusSeeOther)
 }
 
-// SaveResults â€" POST /records/{id}/edit
+// SaveResults — POST /records/{id}/edit
 func (h *Handler) SaveResults(w http.ResponseWriter, r *http.Request) {
 	recordID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
@@ -2042,7 +2072,7 @@ func (h *Handler) SaveResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Load existing results keyed by form_row_id â€" used for change detection and UPDATE vs INSERT.
+	// Load existing results keyed by form_row_id — used for change detection and UPDATE vs INSERT.
 	// The frozen snapshot is what edits re-evaluate P/F against, not the live definition (#487).
 	existing := map[int]records.ResultRow{}
 	saved, err := svc.ListResults(r.Context(), recordID)

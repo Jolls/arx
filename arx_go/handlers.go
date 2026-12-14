@@ -1062,7 +1062,6 @@ func coreTemplateFuncs() template.FuncMap {
 			return m, nil
 		},
 		"formatDate":           formatDate,
-		"formatFileSize":       formatFileSize,
 		"fileIcon":             urlutil.FileIcon,
 		"isHTTPURL":            urlutil.IsHTTPURL,
 		"isAbsPath":            urlutil.IsAbsPath,
@@ -1150,12 +1149,6 @@ func coreTemplateFuncs() template.FuncMap {
 				return "—"
 			}
 			return t.Format("2006-01-02 15:04")
-		},
-		"fmtFloat": func(f float64) string {
-			if f == 0 {
-				return ""
-			}
-			return strconv.FormatFloat(f, 'f', -1, 64)
 		},
 		"fmtOptFloat": func(d *decimal.Decimal) string {
 			if d == nil || d.IsZero() {

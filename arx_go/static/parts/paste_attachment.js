@@ -48,16 +48,3 @@ document.addEventListener('paste', function (e) {
         }
     }
 });
-
-// Lazy-load image previews on first hover — avoids fetching every image on page load.
-document.addEventListener('DOMContentLoaded', function () {
-    document.querySelectorAll('.img-hover-wrap').forEach(function (wrap) {
-        var loaded = false;
-        wrap.addEventListener('mouseenter', function () {
-            if (loaded) return;
-            var img = wrap.querySelector('.img-hover-preview img');
-            img.src = wrap.dataset.src;
-            loaded = true;
-        });
-    });
-});

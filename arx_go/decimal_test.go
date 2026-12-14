@@ -52,14 +52,3 @@ func TestDecimalMarshalsAsJSONNumber(t *testing.T) {
 		}
 	}
 }
-
-// The float64 version of these sums drifted (0.1+0.2 = 0.30000000000000004, and a
-// qty × unit_cost of 3 × 0.1 = 0.30000000000000004); decimal arithmetic must be exact.
-func TestDecimalArithmeticIsExact(t *testing.T) {
-	if got := rowLineTotal(map[string]polRow{
-		"a": {Qty: "3", Cost: "0.1"},
-		"b": {Qty: "1", Cost: "0.2"},
-	}); !got.Equal(d(0.5)) {
-		t.Errorf("rowLineTotal = %s, want 0.5", got)
-	}
-}

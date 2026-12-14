@@ -2,7 +2,10 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 )
 
 const localConfigPath = "config/local.json"
@@ -26,23 +29,22 @@ type LocalConfig struct {
 	TestDBUser        string  `json:"test_db_user,omitempty"`
 }
 
-// LoadLocal reads config/local.json. On first run after upgrading from the two-app
-// setup, it migrates config/local.pm.json + config/local.tr.json into the new file.
+// ErrCorrupt marks a config file that exists but is not valid JSON. The JSON error
+// itself is dropped: it can quote bytes of the file, and these files hold secrets.
+var ErrCorrupt = errors.New("not valid JSON")
+
+// LoadLocal reads config/local.json. A missing file yields an empty config.
 func LoadLocal() (*LocalConfig, error) {
 	data, err := os.ReadFile(localConfigPath)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			return nil, err
 		}
-		if lc := migrateLegacy(); lc != nil {
-			_ = SaveLocal(lc)
-			return lc, nil
-		}
 		return &LocalConfig{}, nil
 	}
 	var lc LocalConfig
 	if err := json.Unmarshal(data, &lc); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", localConfigPath, ErrCorrupt)
 	}
 	return &lc, nil
 }
@@ -58,80 +60,26 @@ func SaveLocal(lc *LocalConfig) error {
 	return os.WriteFile(localConfigPath, data, 0600)
 }
 
-// migrateLegacy reads the old per-app config files and merges them.
-// PM fields win for shared values. Secrets are intentionally not carried over:
-// this pre-#422 two-app layout is effectively extinct, and secrets now live in
-// SecretsConfig (#732); the rare install still on it re-prompts for its password.
-func migrateLegacy() *LocalConfig {
-	type legacyPM struct {
-		DBServer          string `json:"db_server"`
-		DBName            string `json:"db_name"`
-		DBUser            string `json:"db_user"`
-		DocControlRoot    string `json:"doc_control_root"`
-		POFolderRoot      string `json:"po_folder_root"`
-		SupplierFilesRoot string `json:"supplier_files_root"`
-		DebugMode         bool   `json:"debug_mode"`
-		TestMode          *bool  `json:"test_mode,omitempty"`
-		TestDBName        string `json:"test_db_name,omitempty"`
+// SaveLocalAfterLoad writes lc for a Settings save, given the error LoadLocal returned.
+// A corrupt file is first renamed to local.bad.json in the same folder. Any other load
+// error is returned and nothing is written: the file exists but could not be read, so
+// overwriting it could lose its contents.
+func SaveLocalAfterLoad(lc *LocalConfig, loadErr error) error {
+	if err := setAsideCorrupt(localConfigPath, loadErr); err != nil {
+		return err
 	}
-	type legacyTR struct {
-		DBServer       string `json:"db_server"`
-		DBName         string `json:"db_name"`
-		DBUser         string `json:"db_user"`
-		ImageRoot      string `json:"image_root"`
-		DocControlRoot string `json:"doc_control_root"`
-		DebugMode      bool   `json:"debug_mode"`
-		TestMode       *bool  `json:"test_mode,omitempty"`
-		TestDBName     string `json:"test_db_name,omitempty"`
-	}
+	return SaveLocal(lc)
+}
 
-	var pm legacyPM
-	var tr legacyTR
-	var found bool
-
-	if data, err := os.ReadFile("config/local.pm.json"); err == nil {
-		if json.Unmarshal(data, &pm) == nil {
-			found = true
-		}
-	}
-	if data, err := os.ReadFile("config/local.tr.json"); err == nil {
-		if json.Unmarshal(data, &tr) == nil {
-			found = true
-		}
-	}
-	if !found {
+// setAsideCorrupt prepares path for a rewrite after a load that returned loadErr: nil
+// does nothing, ErrCorrupt renames the file to local.bad.json in its folder (replacing an
+// older one), and any other error is returned unchanged.
+func setAsideCorrupt(path string, loadErr error) error {
+	if loadErr == nil {
 		return nil
 	}
-
-	lc := &LocalConfig{
-		DBServer:          pm.DBServer,
-		DBName:            pm.DBName,
-		DBUser:            pm.DBUser,
-		DocControlRoot:    pm.DocControlRoot,
-		POFolderRoot:      pm.POFolderRoot,
-		SupplierFilesRoot: pm.SupplierFilesRoot,
-		ImageRoot:         tr.ImageRoot,
-		DebugMode:         pm.DebugMode,
-		TestMode:          pm.TestMode,
-		TestDBName:        pm.TestDBName,
+	if !errors.Is(loadErr, ErrCorrupt) {
+		return loadErr
 	}
-	if lc.DBServer == "" {
-		lc.DBServer = tr.DBServer
-	}
-	if lc.DBName == "" {
-		lc.DBName = tr.DBName
-	}
-	if lc.DBUser == "" {
-		lc.DBUser = tr.DBUser
-	}
-	if lc.DocControlRoot == "" {
-		lc.DocControlRoot = tr.DocControlRoot
-	}
-	if lc.TestMode == nil {
-		lc.TestMode = tr.TestMode
-	}
-	if lc.TestDBName == "" {
-		lc.TestDBName = tr.TestDBName
-	}
-	return lc
+	return os.Rename(path, filepath.Join(filepath.Dir(path), "local.bad.json"))
 }

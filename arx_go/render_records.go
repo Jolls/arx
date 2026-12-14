@@ -84,7 +84,6 @@ func recordsTemplateFuncs() template.FuncMap {
 		"fileBaseName": urlutil.FileBaseName,
 		"fileIcon":     urlutil.FileIcon,
 		"isPDF":        urlutil.IsPDF,
-		"imageResult":  imageResult,
 		"isAttachRow":  isAttachRow,
 		"imageURL": func(partNumber, val string) string {
 			// sanitizeFileNamePart must match the folder name APIRecordPasteResultImage
@@ -197,25 +196,10 @@ func attachRowKind(row models.ResultRow) string {
 	return "image"
 }
 
-// isImageRow returns true for a Level-0 result row that holds a pasted
-// image (not a PDF): either a pf_type="attach" step with a recorded
-// non-PDF value, or a value matching the legacy/new image filename shape
-// (for rows whose form_row predates the #587 migration to pf_type="attach").
-func isImageRow(row models.ResultRow) bool {
-	return attachRowKind(row) == "image"
-}
-
-// isAttachRow returns true for any row isImageRow or isFileRow accepts — the gate
-// for the main results table's thumbnail/link cell.
+// isAttachRow returns true for any row attachRowKind classifies as an image or file —
+// the gate for the main results table's thumbnail/link cell.
 func isAttachRow(row models.ResultRow) bool {
 	return attachRowKind(row) != ""
-}
-
-// isFileRow returns true for a Level-0 attach-step result that holds a
-// non-image attachment (currently only PDF) rather than a pasted image
-// (#446) — rendered as a plain link/file-list entry instead of a thumbnail.
-func isFileRow(row models.ResultRow) bool {
-	return attachRowKind(row) == "file"
 }
 
 // splitAttachRows partitions a record's Level-0 result rows into the image

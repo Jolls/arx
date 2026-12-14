@@ -69,8 +69,7 @@ func seedPartDetail(t *testing.T, h *Handler) (full, bare, primaryAtt int, clean
 	return full, bare, primaryAtt, cleanup
 }
 
-func intPtr(v int) *int           { return &v }
-func floatPtr(v float64) *float64 { return &v }
+func intPtr(v int) *int { return &v }
 
 // partEditFields keeps only the fields fetchPartFull fills for the edit form.
 func partEditFields(p models.Part) models.Part {

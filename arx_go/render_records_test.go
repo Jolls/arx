@@ -10,48 +10,43 @@ import (
 )
 
 // Characterization (#446): pins down today's behavior that every non-empty
-// pf_type="attach" result is treated as an image by isImageRow, regardless of
-// file type — proves the PDF carve-out added for #446 (isFileRow) is
-// additive to isImageRow's existing image-type behavior, not a regression.
-func TestIsImageRow_AttachStepAnyValueIsImage(t *testing.T) {
+// pf_type="attach" result is treated as an image by attachRowKind, regardless of
+// file type — proves the PDF carve-out added for #446 is additive to the existing
+// image-type behavior, not a regression.
+func TestAttachRowKind_AttachStepAnyValueIsImage(t *testing.T) {
 	row := models.ResultRow{
 		Step:   &models.TestStep{PFType: "attach"},
 		Result: &models.TestResult{Result: "shot.png"},
 	}
-	if !isImageRow(row) {
-		t.Errorf("isImageRow(attach step, non-PDF value) = false, want true")
+	if got := attachRowKind(row); got != "image" {
+		t.Errorf("attachRowKind(attach step, non-PDF value) = %q, want image", got)
 	}
 }
 
-// Red (#446): a PDF attach-step result must be excluded from the image
-// gallery (isImageRow) and picked up instead by isFileRow. Fails today:
-// isFileRow does not exist and isImageRow treats every attach value,
-// including a PDF, as an image.
-func TestIsFileRow_PDFAttachStepIsFileNotImage(t *testing.T) {
+// #446: a PDF attach-step result is excluded from the image gallery and
+// classified as a file instead.
+func TestAttachRowKind_PDFAttachStepIsFile(t *testing.T) {
 	row := models.ResultRow{
 		Step:   &models.TestStep{PFType: "attach"},
 		Result: &models.TestResult{Result: "cert.pdf"},
 	}
-	if isImageRow(row) {
-		t.Errorf("isImageRow(attach step, PDF value) = true, want false")
-	}
-	if !isFileRow(row) {
-		t.Errorf("isFileRow(attach step, PDF value) = false, want true")
+	if got := attachRowKind(row); got != "file" {
+		t.Errorf("attachRowKind(attach step, PDF value) = %q, want file", got)
 	}
 }
 
 // Characterization (#453): a non-attach-step row whose value matches imageResultRe (a legacy
-// pre-#587 row) still classifies as an image via attachRowKind/isImageRow — the Go-side
+// pre-#587 row) still classifies as an image via attachRowKind — the Go-side
 // precondition for acceptance criterion 2 (the legacy fallback must keep working). Unaffected
 // by #453, since that fix only changes which template func the main-cell markup calls, not the
 // classification logic itself.
-func TestIsImageRow_LegacyNonAttachRowMatchingRegexStillImage(t *testing.T) {
+func TestAttachRowKind_LegacyNonAttachRowMatchingRegexStillImage(t *testing.T) {
 	row := models.ResultRow{
 		Step:   &models.TestStep{PFType: ""},
 		Result: &models.TestResult{Result: "SN-123_rID-4_tID-5.png"},
 	}
-	if !isImageRow(row) {
-		t.Errorf("isImageRow(legacy non-attach row matching imageResultRe) = false, want true")
+	if got := attachRowKind(row); got != "image" {
+		t.Errorf("attachRowKind(legacy non-attach row matching imageResultRe) = %q, want image", got)
 	}
 }
 
