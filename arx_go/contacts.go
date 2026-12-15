@@ -15,7 +15,7 @@ import (
 
 func (h *Handler) ContactsList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "contacts/contacts.html", map[string]any{
-		"ActiveTab": "suppliers", "SectionTab": "contacts", "TestMode": h.cfg().TestMode,
+		"ActiveTab": "suppliers", "SectionTab": "contacts",
 	})
 }
 
@@ -72,7 +72,7 @@ func (h *Handler) ContactDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	h.render(w, r, "contacts/contact_detail.html", map[string]any{
 		"Contact": c, "ActiveTab": "suppliers", "SectionTab": "contacts",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
+		"NavBackURL": backURL, "NavBackLabel": backLabel,
 		"Siblings": siblings,
 		"POs":      h.contactPOs(r.Context(), c.ID),
 	})
@@ -108,7 +108,6 @@ func (h *Handler) ContactsNew(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "contacts/contact_edit.html", map[string]any{
 		"Contact": contacts.Contact{}, "IsNew": true,
 		"ActiveTab": "suppliers", "SectionTab": "contacts",
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 	})
 }
 
@@ -118,7 +117,6 @@ func (h *Handler) ContactsCreate(w http.ResponseWriter, r *http.Request) {
 		h.render(w, r, "contacts/contact_edit.html", map[string]any{
 			"Contact": contactFromForm(r), "IsNew": true,
 			"Error": "Contact name is required", "ActiveTab": "suppliers", "SectionTab": "contacts",
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		})
 		return
 	}
@@ -127,7 +125,6 @@ func (h *Handler) ContactsCreate(w http.ResponseWriter, r *http.Request) {
 		h.render(w, r, "contacts/contact_edit.html", map[string]any{
 			"Contact": contactFromForm(r), "IsNew": true,
 			"Error": "Error creating contact: " + err.Error(), "ActiveTab": "suppliers", "SectionTab": "contacts",
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		})
 		return
 	}
@@ -147,7 +144,6 @@ func (h *Handler) ContactEdit(w http.ResponseWriter, r *http.Request) {
 		"Contact": c, "IsNew": false,
 		"ActiveTab":  "suppliers", "SectionTab": "contacts",
 		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 	})
 }
 
@@ -158,7 +154,6 @@ func (h *Handler) ContactUpdate(w http.ResponseWriter, r *http.Request) {
 		h.render(w, r, "contacts/contact_edit.html", map[string]any{
 			"Contact": contactFromForm(r), "IsNew": false,
 			"Error": "Contact name is required", "ActiveTab": "suppliers", "SectionTab": "contacts",
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		})
 		return
 	}
@@ -171,7 +166,6 @@ func (h *Handler) ContactUpdate(w http.ResponseWriter, r *http.Request) {
 		h.render(w, r, "contacts/contact_edit.html", map[string]any{
 			"Contact": contactFromForm(r), "IsNew": false,
 			"Error": "Error saving contact: " + err.Error(), "ActiveTab": "suppliers", "SectionTab": "contacts",
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		})
 		return
 	}
@@ -187,12 +181,8 @@ func (h *Handler) fetchContact(w http.ResponseWriter, r *http.Request, id string
 		return contacts.Contact{}, false
 	}
 	c, err := h.contacts().Get(r.Context(), contactID)
-	if errors.Is(err, sql.ErrNoRows) {
-		h.renderError(w, r, "Contact not found")
-		return c, false
-	}
 	if err != nil {
-		h.renderError(w, r, "Error retrieving contact: "+err.Error())
+		h.renderError(w, r, loadErr("contact", err).Error())
 		return c, false
 	}
 	return c, true
@@ -249,9 +239,8 @@ func (h *Handler) APISupplierContacts(w http.ResponseWriter, r *http.Request) {
 
 // PopoutContact renders a contact's employer, phone/email and open POs (#386).
 func (h *Handler) PopoutContact(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	c, err := h.contacts().Get(r.Context(), id)

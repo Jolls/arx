@@ -686,7 +686,7 @@ func (h *Handler) AttachmentWhereUsed(w http.ResponseWriter, r *http.Request) {
 	}
 	h.render(w, r, "parts/attachment_where_used.html", map[string]any{
 		"FileLink": file, "Usages": usages,
-		"ActiveTab": "parts", "TestMode": h.cfg().TestMode,
+		"ActiveTab": "parts",
 	})
 }
 

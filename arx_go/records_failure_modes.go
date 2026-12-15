@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"net/http"
-	"strconv"
 
 	"arx/arx_go/models"
 )
@@ -30,9 +29,8 @@ func (row failureModeRow) FailureRatePct() float64 {
 // all of a form's records, ranked by failure count descending, over a
 // selectable date range (issue #245).
 func (h *Handler) RecordsFailureModes(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -69,6 +67,5 @@ func (h *Handler) RecordsFailureModes(w http.ResponseWriter, r *http.Request) {
 		"FromStr":   filters.FromStr,
 		"ToStr":     filters.ToStr,
 		"ActiveTab": "records",
-		"TestMode":  h.cfg().TestMode,
 	})
 }

@@ -40,9 +40,8 @@ type BOMPart struct {
 
 // NewRecord — GET /forms/{id}/records/new
 func (h *Handler) NewRecord(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -78,9 +77,7 @@ func (h *Handler) NewRecord(w http.ResponseWriter, r *http.Request) {
 		"BOMParts":  bomParts,
 		"NextSN":    nextSNStr,
 		"Today":     h.userNow(r).Format("2006-01-02T15:04"),
-		"CSRFToken": h.csrfToken(w, r),
 		"ActiveTab": "records",
-		"TestMode":  h.cfg().TestMode,
 	})
 }
 
@@ -88,9 +85,12 @@ func (h *Handler) NewRecord(w http.ResponseWriter, r *http.Request) {
 // the selected Unit Under Test's existing unit serials, plus the suggested next serial for that UUT
 // (what CreateRecord will allocate for an accepted default).
 func (h *Handler) NewRecordUnits(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	pnid, pnErr := strconv.Atoi(r.URL.Query().Get("bom_pnid"))
-	if err != nil || pnErr != nil {
+	formID, ok := pathIDJSON(w, r, "id")
+	if !ok {
+		return
+	}
+	pnid, err := strconv.Atoi(r.URL.Query().Get("bom_pnid"))
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -122,9 +122,8 @@ func (h *Handler) NewRecordUnits(w http.ResponseWriter, r *http.Request) {
 
 // CreateRecord — POST /forms/{id}/records/new
 func (h *Handler) CreateRecord(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -270,9 +269,8 @@ func (h *Handler) materializeRecordSteps(ctx context.Context, svc *records.Servi
 // Creates a new WIP record with the same serial number as the source, copying all result rows.
 // Redirects to the new record's edit view on success.
 func (h *Handler) DuplicateRecord(w http.ResponseWriter, r *http.Request) {
-	recordID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	recordID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -314,9 +312,8 @@ func (h *Handler) DuplicateRecord(w http.ResponseWriter, r *http.Request) {
 
 // SaveResults — POST /records/{id}/edit
 func (h *Handler) SaveResults(w http.ResponseWriter, r *http.Request) {
-	recordID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	recordID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -675,9 +672,8 @@ func (h *Handler) SaveResults(w http.ResponseWriter, r *http.Request) {
 // from the form are left untouched, preserving their historical result; an archived step with no
 // recorded value or comment is dropped from the record.
 func (h *Handler) ResyncRecord(w http.ResponseWriter, r *http.Request) {
-	recordID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	recordID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -823,20 +819,14 @@ func (h *Handler) ResyncRecord(w http.ResponseWriter, r *http.Request) {
 }
 
 // parseRecordStepPath parses the {id}/{tid} path values shared by every
-// attach-step endpoint, writing a 400 response and returning ok=false on
+// attach-step endpoint, writing a 404 JSON response and returning ok=false on
 // failure.
 func parseRecordStepPath(w http.ResponseWriter, r *http.Request) (recordID, testID int, ok bool) {
-	recordID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Invalid record id")
-		return 0, 0, false
+	if recordID, ok = pathIDJSON(w, r, "id"); !ok {
+		return
 	}
-	testID, err = strconv.Atoi(r.PathValue("tid"))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Invalid test id")
-		return 0, 0, false
-	}
-	return recordID, testID, true
+	testID, ok = pathIDJSON(w, r, "tid")
+	return
 }
 
 // loadAttachStepRecord validates a test-record step is a writable attach

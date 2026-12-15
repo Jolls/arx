@@ -50,7 +50,6 @@ func (h *Handler) UtilitiesReport(w http.ResponseWriter, r *http.Request) {
 
 	h.render(w, r, "settings/utilities.html", map[string]any{
 		"ActiveTab": "settings",
-		"TestMode":  h.cfg().TestMode,
 		"Checks":    checks,
 		"Errors":    errs,
 	})

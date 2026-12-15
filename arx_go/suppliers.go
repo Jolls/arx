@@ -41,7 +41,7 @@ func validateFolderStub(code string) error {
 
 func (h *Handler) SuppliersList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "suppliers/suppliers.html", map[string]any{
-		"ActiveTab": "suppliers", "TestMode": h.cfg().TestMode,
+		"ActiveTab": "suppliers",
 	})
 }
 
@@ -106,7 +106,7 @@ func (h *Handler) SupplierDetail(w http.ResponseWriter, r *http.Request) {
 		"Supplier": s, "PrimaryAtt": primaryAtt,
 		"RecentPOs": recentPOs, "TopParts": topParts, "OtherContacts": otherContacts,
 		"ActiveTab": "suppliers", "ActiveDetailTab": "details",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
+		"NavBackURL": backURL, "NavBackLabel": backLabel,
 	})
 }
 
@@ -114,7 +114,6 @@ func (h *Handler) SuppliersNew(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
 		"Supplier": models.Supplier{}, "IsNew": true, "Contacts": nil,
 		"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 	})
 }
 
@@ -124,7 +123,6 @@ func (h *Handler) SuppliersCreate(w http.ResponseWriter, r *http.Request) {
 		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
 			"Supplier": supplierFromForm(r), "IsNew": true, "Error": "Supplier name is required",
 			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		})
 		return
 	}
@@ -132,7 +130,6 @@ func (h *Handler) SuppliersCreate(w http.ResponseWriter, r *http.Request) {
 		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
 			"Supplier": supplierFromForm(r), "IsNew": true, "Error": err.Error(),
 			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		})
 		return
 	}
@@ -142,7 +139,6 @@ func (h *Handler) SuppliersCreate(w http.ResponseWriter, r *http.Request) {
 			"Supplier": supplierFromForm(r), "IsNew": true, "Contacts": nil,
 			"Error":     "Error creating supplier: " + err.Error(),
 			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		})
 		return
 	}
@@ -163,7 +159,6 @@ func (h *Handler) SupplierEdit(w http.ResponseWriter, r *http.Request) {
 		"Supplier": s, "IsNew": false, "Contacts": contacts,
 		"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
 		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 	})
 }
 
@@ -180,7 +175,6 @@ func (h *Handler) SupplierUpdate(w http.ResponseWriter, r *http.Request) {
 			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": contacts,
 			"Error":     "Supplier name is required",
 			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		})
 		return
 	}
@@ -189,7 +183,6 @@ func (h *Handler) SupplierUpdate(w http.ResponseWriter, r *http.Request) {
 			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": contacts,
 			"Error":     err.Error(),
 			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		})
 		return
 	}
@@ -198,7 +191,6 @@ func (h *Handler) SupplierUpdate(w http.ResponseWriter, r *http.Request) {
 			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": contacts,
 			"Error":     "Error saving supplier: " + err.Error(),
 			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		})
 		return
 	}
@@ -243,7 +235,7 @@ func (h *Handler) SupplierParts(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "suppliers/supplier_parts.html", map[string]any{
 		"Supplier": s, "Links": links,
 		"ActiveTab": "suppliers", "ActiveDetailTab": "parts",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
+		"NavBackURL": backURL, "NavBackLabel": backLabel,
 	})
 }
 
@@ -262,7 +254,7 @@ func (h *Handler) SupplierPOs(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "suppliers/supplier_pos.html", map[string]any{
 		"Supplier": s, "Orders": orders,
 		"ActiveTab": "suppliers", "ActiveDetailTab": "pos",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
+		"NavBackURL": backURL, "NavBackLabel": backLabel,
 	})
 }
 
@@ -280,15 +272,14 @@ func (h *Handler) SupplierPartsOrdered(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "suppliers/supplier_parts_ordered.html", map[string]any{
 		"Supplier":  s,
 		"ActiveTab": "suppliers", "ActiveDetailTab": "parts-ordered",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
+		"NavBackURL": backURL, "NavBackLabel": backLabel,
 	})
 }
 
 func (h *Handler) SupplierPOLineRows(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := pathIDJSON(w, r, "id")
+	if !ok {
 		return
 	}
 	lines, err := h.purchasing().ListSupplierPOLines(r.Context(), id)
@@ -371,7 +362,6 @@ func (h *Handler) renderSupplierAttachments(w http.ResponseWriter, r *http.Reque
 		"EditingAtt":  editingAtt,
 		"ActiveTab":   "suppliers", "ActiveDetailTab": "attachments",
 		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 		"NextOrderID":              nextOrderID,
 		"SupplierFilesConfigured": h.cfg().SupplierFilesRoot != "",
 	}
@@ -503,26 +493,25 @@ func (h *Handler) companyAttachmentDuplicateWarning(w http.ResponseWriter, r *ht
 }
 
 func (h *Handler) SupplierAttachmentDelete(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	supplierID, err := strconv.Atoi(id)
-	var attID int
-	if err == nil {
-		attID, err = strconv.Atoi(r.PathValue("attID"))
+	supplierID, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
 	}
-	if err == nil {
-		err = h.inTx(r.Context(), func(tx *txLogger) error {
-			s := attachments.New(tx)
-			if err := s.DeleteCompanyAttachment(r.Context(), attID, supplierID); err != nil {
-				return err
-			}
-			return s.EnsureCompanyPrimary(r.Context(), supplierID)
-		})
+	attID, ok := h.pathID(w, r, "attID")
+	if !ok {
+		return
 	}
-	if err != nil {
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		s := attachments.New(tx)
+		if err := s.DeleteCompanyAttachment(r.Context(), attID, supplierID); err != nil {
+			return err
+		}
+		return s.EnsureCompanyPrimary(r.Context(), supplierID)
+	}); err != nil {
 		h.renderError(w, r, "Error deleting attachment: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/supplier/%s/attachments", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/supplier/%d/attachments", supplierID), http.StatusFound)
 }
 
 func (h *Handler) SupplierAttachmentUpdate(w http.ResponseWriter, r *http.Request) {
@@ -596,12 +585,8 @@ func (h *Handler) SupplierAttachmentUpdate(w http.ResponseWriter, r *http.Reques
 func (h *Handler) fetchSupplier(w http.ResponseWriter, r *http.Request, id string) (models.Supplier, bool) {
 	n, _ := strconv.Atoi(id) // a non-numeric id reads as 0: not found
 	su, err := h.purchasing().GetSupplier(r.Context(), n)
-	if errors.Is(err, sql.ErrNoRows) {
-		h.renderError(w, r, "Supplier not found")
-		return models.Supplier{}, false
-	}
 	if err != nil {
-		h.renderError(w, r, "Error retrieving supplier: "+err.Error())
+		h.renderError(w, r, loadErr("supplier", err).Error())
 		return models.Supplier{}, false
 	}
 	return models.Supplier{
@@ -890,9 +875,8 @@ func (h *Handler) APISupplierSearch(w http.ResponseWriter, r *http.Request) {
 
 // PopoutSupplier renders a supplier's primary contact, open PO tally and last order date (#386).
 func (h *Handler) PopoutSupplier(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	sup, err := h.purchasing().GetSupplier(r.Context(), id)

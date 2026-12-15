@@ -241,7 +241,7 @@ func isoDate(t *time.Time) string {
 
 func (h *Handler) POList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "pos/pos.html", map[string]any{
-		"ActiveTab": "pos", "SectionTab": "pos", "TestMode": h.cfg().TestMode,
+		"ActiveTab": "pos", "SectionTab": "pos",
 	})
 }
 
@@ -275,7 +275,7 @@ func (h *Handler) PORows(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) RFQList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "pos/rfqs.html", map[string]any{
-		"ActiveTab": "pos", "SectionTab": "rfqs", "TestMode": h.cfg().TestMode,
+		"ActiveTab": "pos", "SectionTab": "rfqs",
 	})
 }
 
@@ -426,7 +426,6 @@ func (h *Handler) PODetail(w http.ResponseWriter, r *http.Request) {
 		"PO": po, "POItems": items, "LineTotal": lineTotal,
 		"ActiveTab": "pos", "SectionTab": poSectionTab(po), "ActiveDetailTab": "details",
 		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"TestMode":           h.cfg().TestMode,
 		"StatusActions":      poStatusActions(po.Status),
 		"ApprovalLabel":      poApprovalLabels[po.ApprovalStatus],
 		"ApprovalActions":    poApprovalActions(po.ApprovalStatus, canApprove),
@@ -434,18 +433,15 @@ func (h *Handler) PODetail(w http.ResponseWriter, r *http.Request) {
 		"Receipts":           receipts,
 		"Today":              h.userNow(r).Format("2006-01-02"),
 		"CanSend":            poApprovalAllowsSend(po.ApprovalStatus),
-		"CSRFToken":          h.csrfToken(w, r),
 		"BulkOrderDelimiter": bulkOrderDelimiter,
 		"BulkOrderPNSource":  bulkOrderPNSource,
 	}
 	if r.URL.Query().Get("suggest_links") == "1" {
 		if links := h.fetchSuggestLinks(r, num); len(links) > 0 {
 			tplData["SuggestLinks"] = links
-			tplData["CSRFToken"] = h.csrfToken(w, r)
 		}
 		if prices := h.fetchSuggestPrices(r, num); len(prices) > 0 {
 			tplData["SuggestPrices"] = prices
-			tplData["CSRFToken"] = h.csrfToken(w, r)
 		}
 	}
 	h.render(w, r, "pos/po_detail.html", tplData)
@@ -531,8 +527,7 @@ func (h *Handler) PONew(w http.ResponseWriter, r *http.Request) {
 		"PO": po, "POItems": nil, "IsNew": true,
 		"ReceiverContacts": receiverContacts,
 		"NoDefaultReceiver": noDefaultReceiver,
-		"ActiveTab": "pos", "SectionTab": "pos", "TestMode": h.cfg().TestMode,
-		"CSRFToken": h.csrfToken(w, r),
+		"ActiveTab": "pos", "SectionTab": "pos",
 	})
 }
 
@@ -697,7 +692,6 @@ func (h *Handler) POEdit(w http.ResponseWriter, r *http.Request) {
 		"ReceiverContacts": h.contactsForSupplier(r, recID),
 		"ActiveTab":        "pos", "SectionTab": poSectionTab(po), "ActiveDetailTab": "edit",
 		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"TestMode": h.cfg().TestMode, "CSRFToken": h.csrfToken(w, r),
 	})
 }
 
@@ -918,8 +912,7 @@ func (h *Handler) PODuplicate(w http.ResponseWriter, r *http.Request) {
 		"IsNew": true, "IsDuplicate": true, "DuplicateFrom": num,
 		"SupplierContacts": h.contactsForSupplier(r, supID),
 		"ReceiverContacts": h.contactsForSupplier(r, recID),
-		"ActiveTab":        "pos", "SectionTab": "pos", "TestMode": h.cfg().TestMode,
-		"CSRFToken": h.csrfToken(w, r),
+		"ActiveTab":        "pos", "SectionTab": "pos",
 	})
 }
 
@@ -965,8 +958,7 @@ func (h *Handler) POStartRFQ(w http.ResponseWriter, r *http.Request) {
 		"IsNew": true, "IsRFQ": true, "StartRFQFrom": num,
 		"SupplierContacts": h.contactsForSupplier(r, supID),
 		"ReceiverContacts": h.contactsForSupplier(r, recID),
-		"ActiveTab":        "pos", "SectionTab": "rfqs", "TestMode": h.cfg().TestMode,
-		"CSRFToken": h.csrfToken(w, r),
+		"ActiveTab":        "pos", "SectionTab": "rfqs",
 	})
 }
 
@@ -983,7 +975,7 @@ func (h *Handler) PONote(w http.ResponseWriter, r *http.Request) {
 	backURL, backLabel := navBack(sess)
 	h.render(w, r, "pos/po_note.html", map[string]any{
 		"PO": po, "ActiveTab": "pos", "SectionTab": poSectionTab(po), "ActiveDetailTab": "note",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
+		"NavBackURL": backURL, "NavBackLabel": backLabel,
 	})
 }
 
@@ -1890,8 +1882,7 @@ func (h *Handler) RFQNew(w http.ResponseWriter, r *http.Request) {
 		"PO": po, "POItems": nil, "IsNew": true, "IsRFQ": true,
 		"ReceiverContacts": receiverContacts,
 		"NoDefaultReceiver": noDefaultReceiver,
-		"ActiveTab": "pos", "SectionTab": "rfqs", "TestMode": h.cfg().TestMode,
-		"CSRFToken": h.csrfToken(w, r),
+		"ActiveTab": "pos", "SectionTab": "rfqs",
 	})
 }
 
@@ -1940,8 +1931,7 @@ func (h *Handler) RFQAddSupplier(w http.ResponseWriter, r *http.Request) {
 		"PO": source, "POItems": nil, "DuplicateItems": items,
 		"IsNew": true, "IsRFQ": true, "RFQGroupID": group, "RFQAddFrom": num,
 		"ReceiverContacts": h.contactsForSupplier(r, recID),
-		"ActiveTab":        "pos", "SectionTab": "rfqs", "TestMode": h.cfg().TestMode,
-		"CSRFToken": h.csrfToken(w, r),
+		"ActiveTab":        "pos", "SectionTab": "rfqs",
 	})
 }
 
@@ -2093,8 +2083,7 @@ func (h *Handler) RFQCompare(w http.ResponseWriter, r *http.Request) {
 
 	h.render(w, r, "pos/rfq_compare.html", map[string]any{
 		"Group": group, "Suppliers": suppliers, "Rows": orderedRows,
-		"ActiveTab": "pos", "SectionTab": "rfqs", "TestMode": h.cfg().TestMode,
-		"CSRFToken": h.csrfToken(w, r),
+		"ActiveTab": "pos", "SectionTab": "rfqs",
 	})
 }
 

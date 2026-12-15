@@ -72,9 +72,10 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, da
 }
 
 func (h *Handler) NotFound(w http.ResponseWriter, r *http.Request) {
+	h.csrfToken(w, r) // saves a new session's token while headers can still be set
 	w.WriteHeader(http.StatusNotFound)
 	h.render(w, r, "shared/not_found.html", map[string]any{
-		"ActiveTab": "", "TestMode": h.cfg().TestMode,
+		"ActiveTab": "",
 	})
 }
 
@@ -92,7 +93,6 @@ func sameOriginRefererPath(r *http.Request) string {
 func (h *Handler) renderError(w http.ResponseWriter, r *http.Request, msg string) {
 	h.render(w, r, "shared/error.html", map[string]any{
 		"Error":    msg,
-		"TestMode": h.cfg().TestMode,
 		"BackURL":  sameOriginRefererPath(r),
 	})
 }

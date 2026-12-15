@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-// The parts domain uses the #510 request helpers: no hand-parsed path ids, no redundant
-// TestMode keys, and the replaced part-page helpers are gone.
-func TestPartsDomain_NoLegacyRequestBoilerplate(t *testing.T) {
+// Handlers use the request helpers (#510, #531): no hand-parsed path ids, no redundant
+// TestMode/CSRFToken keys, and the replaced part-page helpers are gone.
+func TestNoLegacyRequestBoilerplate(t *testing.T) {
 	read := func(f string) string {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -18,33 +18,32 @@ func TestPartsDomain_NoLegacyRequestBoilerplate(t *testing.T) {
 		}
 		return string(b)
 	}
-	for _, f := range []string{"parts.go", "lot.go", "mfg_parts.go", "unit.go", "sourcing.go", "rfq_bom.go", "build.go", "inventory.go"} {
+	// Renderers that do not set TestMode/CSRFToken themselves: the map literal opened on the call line keeps the keys.
+	keepKeys := regexp.MustCompile(`h\.(renderLogin|renderPrint|renderPrintRecords)\(.*\{\s*$`)
+	sources, _ := filepath.Glob("*.go")
+	for _, f := range sources {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		inAllowed := false
 		for i, line := range strings.Split(read(f), "\n") {
-			if strings.Contains(line, "strconv.Atoi(r.PathValue(") {
+			switch {
+			case keepKeys.MatchString(line):
+				inAllowed = true
+			case strings.HasPrefix(strings.TrimSpace(line), "})"), strings.HasPrefix(line, "func "):
+				inAllowed = false
+			}
+			if f != "request.go" && strings.Contains(line, "strconv.Atoi(r.PathValue(") {
 				t.Errorf("%s:%d: parse path ids with pathID/pathIDJSON", f, i+1)
 			}
-			if strings.Contains(line, `"TestMode":`) {
-				t.Errorf("%s:%d: render already sets TestMode", f, i+1)
+			if !inAllowed && (strings.Contains(line, `"TestMode":`) || strings.Contains(line, `"CSRFToken":`)) {
+				t.Errorf("%s:%d: render/renderRecords already set TestMode and CSRFToken", f, i+1)
 			}
 		}
 	}
 
-	contacts := read("contacts.go")
-	start := strings.Index(contacts, "func (h *Handler) APISupplierContacts")
-	if start < 0 {
-		t.Fatal("APISupplierContacts not found in contacts.go")
-	}
-	body := contacts[start:]
-	if end := strings.Index(body[1:], "\nfunc "); end >= 0 {
-		body = body[:end+1]
-	}
-	if strings.Contains(body, "strconv.Atoi(r.PathValue(") {
-		t.Error("APISupplierContacts: parse the id with pathIDJSON")
-	}
-
 	legacy := regexp.MustCompile(`\b(partPageBase|partTabPage|partTabGate|partForMutation|requireTab|finishPartLoad)\b`)
-	files, _ := filepath.Glob("*.go")
-	for _, f := range files {
+	for _, f := range sources {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
 		}

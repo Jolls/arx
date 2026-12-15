@@ -222,7 +222,6 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 		"POFolderRoot":          h.cfg().POFolderRoot,
 		"SupplierFilesRoot":     h.cfg().SupplierFilesRoot,
 		"ImageRoot":             h.cfg().ImageRoot,
-		"TestMode":              h.cfg().TestMode,
 		"DebugMode":             h.cfg().DebugMode,
 		"PODefaultContactID":    poContactID,
 		"PODefaultReceiverID":   poReceiverID,

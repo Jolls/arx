@@ -4,21 +4,18 @@ import (
 	"database/sql"
 	"log"
 	"net/http"
-	"strconv"
 	"time"
 )
 
 // TestReport – GET /forms/{id}/tests/{testID}/report
 // Shows all recorded results for a single test step across every active record of the form.
 func (h *Handler) TestReport(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
-	testID, err := strconv.Atoi(r.PathValue("testID"))
-	if err != nil {
-		http.NotFound(w, r)
+	testID, ok := h.pathID(w, r, "testID")
+	if !ok {
 		return
 	}
 
@@ -47,7 +44,6 @@ func (h *Handler) TestReport(w http.ResponseWriter, r *http.Request) {
 		"Form":      form,
 		"Step":      step,
 		"ActiveTab": "records",
-		"TestMode":  h.cfg().TestMode,
 	})
 }
 
@@ -55,14 +51,12 @@ func (h *Handler) TestReport(w http.ResponseWriter, r *http.Request) {
 // JSON rows for the test report's shared client-side table: every active record's
 // recorded result for one test step, in the default report order.
 func (h *Handler) TestReportRows(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := pathIDJSON(w, r, "id")
+	if !ok {
 		return
 	}
-	testID, err := strconv.Atoi(r.PathValue("testID"))
-	if err != nil {
-		http.NotFound(w, r)
+	testID, ok := pathIDJSON(w, r, "testID")
+	if !ok {
 		return
 	}
 	start := time.Now()

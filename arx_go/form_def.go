@@ -23,9 +23,8 @@ import (
 // Shows all test step definitions for a form without any result data.
 // Used as a reference when creating a new test record.
 func (h *Handler) FormDef(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -101,9 +100,7 @@ func (h *Handler) FormDef(w http.ResponseWriter, r *http.Request) {
 		"HasArchived": hasArchived,
 		"HistPoints":  histPoints,
 		"Events":      events,
-		"CSRFToken":   h.csrfToken(w, r),
 		"ActiveTab":   "records",
-		"TestMode":    h.cfg().TestMode,
 	})
 }
 
@@ -211,9 +208,8 @@ func timelinePositions(times []time.Time, now time.Time) []float64 {
 // the state at that instant, changed = history in [since, at); empty since = from the start. Each step also
 // carries its archived flag at that time and whether it existed yet (#484).
 func (h *Handler) FormDefHistory(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.Error(w, "bad id", http.StatusBadRequest)
+	formID, ok := pathIDJSON(w, r, "id")
+	if !ok {
 		return
 	}
 	atStr := r.URL.Query().Get("at")
@@ -274,9 +270,8 @@ func (h *Handler) FormDefHistory(w http.ResponseWriter, r *http.Request) {
 
 // EditFormDef — GET /forms/{id}/def/edit
 func (h *Handler) EditFormDef(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -320,9 +315,7 @@ func (h *Handler) EditFormDef(w http.ResponseWriter, r *http.Request) {
 		"Steps":        steps,
 		"HasArchived":  hasArchived,
 		"NamedQueries": namedQueries,
-		"CSRFToken":    h.csrfToken(w, r),
 		"ActiveTab":    "records",
-		"TestMode":     h.cfg().TestMode,
 	})
 }
 
@@ -349,9 +342,8 @@ func sortedRowIdxs[V any](m map[string]V) []string {
 
 // SaveFormDef — POST /forms/{id}/def/edit
 func (h *Handler) SaveFormDef(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -679,14 +671,12 @@ func (h *Handler) loadSteps(ctx context.Context, svc *records.Service, formID in
 // anything else unarchives. No hard delete. Wrapped in a transaction so SetAuditUser
 // attributes the history-trigger row to the current user (same pattern as SaveFormDef).
 func (h *Handler) ArchiveStep(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
-	testID, err := strconv.Atoi(r.PathValue("testID"))
-	if err != nil {
-		http.NotFound(w, r)
+	testID, ok := h.pathID(w, r, "testID")
+	if !ok {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
