@@ -261,7 +261,7 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	// #432: read before beginTx — nothing this transaction writes affects the current
+	// #432: read before inTx — nothing this transaction writes affects the current
 	// user's PO defaults or the receiver company's contacts.
 	po := models.PurchaseOrder{}
 	if u := h.currentUser(r); u != nil {
@@ -271,40 +271,35 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 
 	type created struct{ Number, SupplierName string }
 	var made []created
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		h.renderError(w, r, "Error starting transaction: "+err.Error())
-		return
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			tx.Rollback()
-		}
-	}()
-	for _, g := range plan.Groups {
-		var lines []rfqLine
-		for _, l := range g.Lines {
-			if q, ok := qtys[l.Part.ID]; ok {
-				l.Qty = q
-				lines = append(lines, l)
+	var abort func()
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		for _, g := range plan.Groups {
+			var lines []rfqLine
+			for _, l := range g.Lines {
+				if q, ok := qtys[l.Part.ID]; ok {
+					l.Qty = q
+					lines = append(lines, l)
+				}
 			}
+			if len(lines) == 0 {
+				continue
+			}
+			number, err := h.insertBOMRFQ(r, tx, g, lines, p, po)
+			if err != nil {
+				abort = func() { h.renderError(w, r, "Error creating RFQ for "+g.SupplierName+": "+err.Error()) }
+				return errTxAbort
+			}
+			made = append(made, created{number, g.SupplierName})
 		}
-		if len(lines) == 0 {
-			continue
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			h.renderError(w, r, "Error saving RFQs: "+err.Error())
 		}
-		number, err := h.insertBOMRFQ(r, tx, g, lines, p, po)
-		if err != nil {
-			h.renderError(w, r, "Error creating RFQ for "+g.SupplierName+": "+err.Error())
-			return
-		}
-		made = append(made, created{number, g.SupplierName})
-	}
-	if err := tx.Commit(); err != nil {
-		h.renderError(w, r, "Error saving RFQs: "+err.Error())
 		return
 	}
-	committed = true
 
 	h.render(w, r, "parts/part_create_rfqs.html", map[string]any{
 		"Part": p, "ActiveTab": "parts", "ActiveDetailTab": "bom", "TestMode": h.cfg().TestMode,

@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.128] - 2026-12-14
+### Fixed
+- Debug mode no longer logs a false ROLLBACK after a successful save ([#509](https://github.com/Jolls/arx/issues/509))
+### Changed
+- Every database transaction in `arx_go` goes through one `h.inTx` helper; the hand-written commit/rollback scaffolds and `recordsTx`/`attachmentTx` are gone. A failure to start a transaction now shows the same error as a failed save ([#509](https://github.com/Jolls/arx/issues/509))
+
 ## [0.8.127] - 2026-12-14
 ### Changed
 - `arx_go` reorganised by concern with no behaviour change: `handlers.go`, `records.go`, `records_history.go` and `api.go` split into per-concern and per-domain files, service accessors gathered in `services.go`, and `buildRouter` moved to `routes.go` with a route-group helper; a golden test pins the route table ([#508](https://github.com/Jolls/arx/issues/508))

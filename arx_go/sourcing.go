@@ -109,42 +109,33 @@ func (h *Handler) SupplierPartCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		h.renderSourcingWithError(w, r, id, "Error adding supplier link: "+err.Error(), nil, supplierPartFromForm(r))
-		return
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			tx.Rollback()
+	// abort renders after inTx has rolled back (#432): renderSourcingWithError reads through the pool.
+	var abort func()
+	var pricesInserted bool
+	var photoForThumbnail []byte
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		sp := supplierPartFromForm(r)
+		sp.PartID = p.ID
+		if err := parts.New(tx).CreateSupplierPart(r.Context(), *sp); err != nil {
+			abort = func() { h.renderSourcingWithError(w, r, id, "Error adding supplier link: "+err.Error(), nil, sp) }
+			return errTxAbort
 		}
-	}()
-	// fail rolls back before rendering (#432) — renderSourcingWithError's own pool
-	// reads would otherwise need a second connection while this one is still held.
-	fail := func(msg string, draft *parts.SupplierPart) {
-		tx.Rollback()
-		h.renderSourcingWithError(w, r, id, msg, nil, draft)
-	}
 
-	sp := supplierPartFromForm(r)
-	sp.PartID = p.ID
-	if err := parts.New(tx).CreateSupplierPart(r.Context(), *sp); err != nil {
-		fail("Error adding supplier link: "+err.Error(), sp)
+		var err error
+		pricesInserted, photoForThumbnail, err = h.applyDigiKeyImportExtras(r, tx, p.ID, supplierID, preparedFiles)
+		if err != nil {
+			abort = func() { h.renderSourcingWithError(w, r, id, err.Error(), nil, supplierPartFromForm(r)) }
+			return errTxAbort
+		}
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			h.renderSourcingWithError(w, r, id, "Error adding supplier link: "+err.Error(), nil, supplierPartFromForm(r))
+		}
 		return
 	}
-
-	pricesInserted, photoForThumbnail, err := h.applyDigiKeyImportExtras(r, tx, p.ID, supplierID, preparedFiles)
-	if err != nil {
-		fail(err.Error(), supplierPartFromForm(r))
-		return
-	}
-
-	if err := tx.Commit(); err != nil {
-		h.renderSourcingWithError(w, r, id, "Error adding supplier link: "+err.Error(), nil, supplierPartFromForm(r))
-		return
-	}
-	committed = true
 	// Matches the trigger PriceCreate/PriceEdit use: fire only when a price
 	// row actually landed, not merely when the user checked "import prices".
 	if pricesInserted {
@@ -386,18 +377,8 @@ func (h *Handler) SupplierPartUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	spIDInt, spIDErr := strconv.Atoi(r.PathValue("spID"))
-	var tx *txLogger
-	committed := false
-	defer func() {
-		if tx != nil && !committed {
-			tx.Rollback()
-		}
-	}()
-	// fail rolls back (when a tx is open) before rendering (#432) — see SupplierPartCreate.
+	// fail renders the sourcing page with msg; inside the tx it runs via abort, after inTx has rolled back (#432).
 	fail := func(msg string) {
-		if tx != nil {
-			tx.Rollback()
-		}
 		draft := supplierPartFromForm(r)
 		draft.ID = spIDInt
 		h.renderSourcingWithError(w, r, id, msg, draft, nil)
@@ -425,30 +406,32 @@ func (h *Handler) SupplierPartUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err = h.beginTx(r.Context())
-	if err != nil {
-		fail("Error updating supplier link: " + err.Error())
-		return
-	}
+	var abort func()
+	var pricesInserted bool
+	var photoForThumbnail []byte
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		sp := supplierPartFromForm(r)
+		sp.ID, sp.PartID = spIDInt, p.ID
+		if err := parts.New(tx).UpdateSupplierPart(r.Context(), *sp); err != nil {
+			abort = func() { fail("Error updating supplier link: " + err.Error()) }
+			return errTxAbort
+		}
 
-	sp := supplierPartFromForm(r)
-	sp.ID, sp.PartID = spIDInt, p.ID
-	if err := parts.New(tx).UpdateSupplierPart(r.Context(), *sp); err != nil {
-		fail("Error updating supplier link: " + err.Error())
+		var err error
+		pricesInserted, photoForThumbnail, err = h.applyDigiKeyImportExtras(r, tx, p.ID, supplierID, preparedFiles)
+		if err != nil {
+			abort = func() { fail(err.Error()) }
+			return errTxAbort
+		}
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			fail("Error updating supplier link: " + err.Error())
+		}
 		return
 	}
-
-	pricesInserted, photoForThumbnail, err := h.applyDigiKeyImportExtras(r, tx, p.ID, supplierID, preparedFiles)
-	if err != nil {
-		fail(err.Error())
-		return
-	}
-
-	if err := tx.Commit(); err != nil {
-		fail("Error updating supplier link: " + err.Error())
-		return
-	}
-	committed = true
 	if pricesInserted {
 		h.ensureDefaultSupplier(r.Context(), p.ID, supplierID)
 	}

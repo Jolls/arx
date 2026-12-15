@@ -382,268 +382,269 @@ func (h *Handler) SaveFormDef(w http.ResponseWriter, r *http.Request) {
 
 	// Open a transaction so the transaction-local arx.username GUC is seen by the
 	// trg_form_row_history trigger on every UPDATE in this batch.
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		serverError(w, "could not start transaction", err)
-		return
-	}
-	defer tx.Rollback()
-	svc := records.New(tx)
+	var abort func()
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := records.New(tx)
 
-	if u := h.currentUser(r); u != nil {
-		svc.SetAuditUser(r.Context(), u.Username) // best-effort, as before: a failure only leaves history unattributed
-	}
-
-	for id := range stepIDs {
-		stepType := 0
-		if t, err := strconv.Atoi(sid(id, "type")); err == nil {
-			stepType = t
-		}
-		origType := 0
-		if t, err := strconv.Atoi(orig(id, "type")); err == nil {
-			origType = t
-		}
-		hideFormula := strings.TrimSpace(r.FormValue(fmt.Sprintf("hide_%d", id)))
-
-		// Skip if nothing changed relative to what the user saw when the page loaded.
-		if stepType == origType &&
-			sid(id, "parameter") == orig(id, "parameter") &&
-			sid(id, "specification") == orig(id, "specification") &&
-			sid(id, "spec_nom") == orig(id, "spec_nom") &&
-			sid(id, "spec_min") == orig(id, "spec_min") &&
-			sid(id, "spec_max") == orig(id, "spec_max") &&
-			sid(id, "spec_units") == orig(id, "spec_units") &&
-			sid(id, "pf_type") == orig(id, "pf_type") &&
-			sid(id, "default_result") == orig(id, "default_result") &&
-			hideFormula == orig(id, "hide") &&
-			sid(id, "category") == orig(id, "category") &&
-			sid(id, "sheet_name") == orig(id, "sheet_name") &&
-			sid(id, "instrument_types") == orig(id, "instrument_types") &&
-			sid(id, "format") == orig(id, "format") &&
-			sid(id, "comment") == orig(id, "comment") {
-			continue
+		if u := h.currentUser(r); u != nil {
+			svc.SetAuditUser(r.Context(), u.Username) // best-effort, as before: a failure only leaves history unattributed
 		}
 
-		if err := svc.UpdateStep(r.Context(), formID, id, records.StepDef{
-			Type: stepType, Parameter: sid(id, "parameter"), Specification: sid(id, "specification"),
-			SpecNom: sid(id, "spec_nom"), SpecMin: sid(id, "spec_min"), SpecMax: sid(id, "spec_max"),
-			SpecUnits: sid(id, "spec_units"), PFType: sid(id, "pf_type"), DefaultResult: sid(id, "default_result"),
-			HideFormula: hideFormula, Category: sid(id, "category"), SheetName: sid(id, "sheet_name"),
-			InstrumentTypes: sid(id, "instrument_types"), Format: sid(id, "format"), Comment: sid(id, "comment"),
-		}); err != nil {
-			serverError(w, "could not save step", err)
-			return
-		}
-	}
+		for id := range stepIDs {
+			stepType := 0
+			if t, err := strconv.Atoi(sid(id, "type")); err == nil {
+				stepType = t
+			}
+			origType := 0
+			if t, err := strconv.Atoi(orig(id, "type")); err == nil {
+				origType = t
+			}
+			hideFormula := strings.TrimSpace(r.FormValue(fmt.Sprintf("hide_%d", id)))
 
-	// Parse and INSERT new rows submitted via new_row[IDX][field] inputs.
-	type newRowData struct {
-		Type            string
-		Parameter       string
-		Specification   string
-		SpecNom         string
-		SpecMin         string
-		SpecMax         string
-		SpecUnits       string
-		PFType          string
-		DefaultResult   string
-		Hide            string
-		Category        string
-		SheetName       string
-		InstrumentTypes string
-		Format          string
-		Comment         string
-	}
-	parsedNewRows := map[string]newRowData{}
-	for key, vals := range r.Form {
-		if !strings.HasPrefix(key, "new_row[") {
-			continue
-		}
-		rest := key[len("new_row["):]
-		before, after, ok := strings.Cut(rest, "][")
-		if !ok {
-			continue
-		}
-		idx := before
-		field := strings.TrimSuffix(after, "]")
-		val := ""
-		if len(vals) > 0 {
-			val = strings.TrimSpace(vals[0])
-		}
-		row := parsedNewRows[idx]
-		switch field {
-		case "type":
-			row.Type = val
-		case "parameter":
-			row.Parameter = val
-		case "specification":
-			row.Specification = val
-		case "spec_nom":
-			row.SpecNom = val
-		case "spec_min":
-			row.SpecMin = val
-		case "spec_max":
-			row.SpecMax = val
-		case "spec_units":
-			row.SpecUnits = val
-		case "pf_type":
-			row.PFType = val
-		case "default_result":
-			row.DefaultResult = val
-		case "hide":
-			row.Hide = val
-		case "category":
-			row.Category = val
-		case "sheet_name":
-			row.SheetName = val
-		case "instrument_types":
-			row.InstrumentTypes = val
-		case "format":
-			row.Format = val
-		case "comment":
-			row.Comment = val
-		}
-		parsedNewRows[idx] = row
-	}
+			// Skip if nothing changed relative to what the user saw when the page loaded.
+			if stepType == origType &&
+				sid(id, "parameter") == orig(id, "parameter") &&
+				sid(id, "specification") == orig(id, "specification") &&
+				sid(id, "spec_nom") == orig(id, "spec_nom") &&
+				sid(id, "spec_min") == orig(id, "spec_min") &&
+				sid(id, "spec_max") == orig(id, "spec_max") &&
+				sid(id, "spec_units") == orig(id, "spec_units") &&
+				sid(id, "pf_type") == orig(id, "pf_type") &&
+				sid(id, "default_result") == orig(id, "default_result") &&
+				hideFormula == orig(id, "hide") &&
+				sid(id, "category") == orig(id, "category") &&
+				sid(id, "sheet_name") == orig(id, "sheet_name") &&
+				sid(id, "instrument_types") == orig(id, "instrument_types") &&
+				sid(id, "format") == orig(id, "format") &&
+				sid(id, "comment") == orig(id, "comment") {
+				continue
+			}
 
-	// INSERT each non-blank new row in client row order; build map of client idx → real DB id.
-	newIDMap := map[string]int{}
-	newIdxs := sortedRowIdxs(parsedNewRows)
-	for _, idx := range newIdxs {
-		row := parsedNewRows[idx]
-		stepType := 0
-		if t, err2 := strconv.Atoi(row.Type); err2 == nil {
-			stepType = t
-		}
-		// Skip blank data rows (headings are kept even with no parameter).
-		if stepType == 0 && row.Parameter == "" {
-			continue
-		}
-		newID, err2 := svc.InsertStep(r.Context(), formID, records.StepDef{
-			Type: stepType, Parameter: row.Parameter, Specification: row.Specification,
-			SpecNom: row.SpecNom, SpecMin: row.SpecMin, SpecMax: row.SpecMax, SpecUnits: row.SpecUnits,
-			PFType: row.PFType, DefaultResult: row.DefaultResult, HideFormula: row.Hide, Category: row.Category,
-			SheetName: row.SheetName, InstrumentTypes: row.InstrumentTypes, Format: row.Format, Comment: row.Comment,
-		})
-		if err2 != nil {
-			http.Error(w, "could not insert new step: "+err2.Error(), http.StatusInternalServerError)
-			return
-		}
-		newIDMap[idx] = newID
-	}
-
-	// Update Forms.test_order if the order changed or new rows were added (same tx: new steps
-	// and the order that shows them commit together).
-	normalizeOrder := func(s string) string {
-		parts := strings.Split(s, ",")
-		out := make([]string, 0, len(parts))
-		for _, p := range parts {
-			if p = strings.TrimSpace(p); p != "" {
-				out = append(out, p)
+			if err := svc.UpdateStep(r.Context(), formID, id, records.StepDef{
+				Type: stepType, Parameter: sid(id, "parameter"), Specification: sid(id, "specification"),
+				SpecNom: sid(id, "spec_nom"), SpecMin: sid(id, "spec_min"), SpecMax: sid(id, "spec_max"),
+				SpecUnits: sid(id, "spec_units"), PFType: sid(id, "pf_type"), DefaultResult: sid(id, "default_result"),
+				HideFormula: hideFormula, Category: sid(id, "category"), SheetName: sid(id, "sheet_name"),
+				InstrumentTypes: sid(id, "instrument_types"), Format: sid(id, "format"), Comment: sid(id, "comment"),
+			}); err != nil {
+				abort = func() { serverError(w, "could not save step", err) }
+				return errTxAbort
 			}
 		}
-		return strings.Join(out, ",")
-	}
 
-	stepOrder := strings.TrimSpace(r.FormValue("step_order"))
-	if stepOrder != "" || len(newIDMap) > 0 {
-		// Substitute new_X tokens with real IDs; drop tokens for skipped (blank) rows.
-		if stepOrder != "" {
-			parts := strings.Split(stepOrder, ",")
-			kept := make([]string, 0, len(parts))
-			for _, p := range parts {
-				p = strings.TrimSpace(p)
-				if after, ok := strings.CutPrefix(p, "new_"); ok {
-					idx := after
-					if realID, ok := newIDMap[idx]; ok {
-						kept = append(kept, strconv.Itoa(realID))
-					}
-					// else: blank row was skipped — omit from order
-				} else if p != "" {
-					kept = append(kept, p)
-				}
+		// Parse and INSERT new rows submitted via new_row[IDX][field] inputs.
+		type newRowData struct {
+			Type            string
+			Parameter       string
+			Specification   string
+			SpecNom         string
+			SpecMin         string
+			SpecMax         string
+			SpecUnits       string
+			PFType          string
+			DefaultResult   string
+			Hide            string
+			Category        string
+			SheetName       string
+			InstrumentTypes string
+			Format          string
+			Comment         string
+		}
+		parsedNewRows := map[string]newRowData{}
+		for key, vals := range r.Form {
+			if !strings.HasPrefix(key, "new_row[") {
+				continue
 			}
-			stepOrder = strings.Join(kept, ",")
-		}
-
-		// Append any inserted rows whose new_X token wasn't in step_order.
-		inOrder := map[string]bool{}
-		for p := range strings.SplitSeq(stepOrder, ",") {
-			inOrder[strings.TrimSpace(p)] = true
-		}
-		for _, idx := range newIdxs {
-			realID, ok := newIDMap[idx]
+			rest := key[len("new_row["):]
+			before, after, ok := strings.Cut(rest, "][")
 			if !ok {
-				continue // blank row, not inserted
+				continue
 			}
-			if !inOrder[strconv.Itoa(realID)] {
-				if stepOrder != "" {
-					stepOrder += ","
+			idx := before
+			field := strings.TrimSuffix(after, "]")
+			val := ""
+			if len(vals) > 0 {
+				val = strings.TrimSpace(vals[0])
+			}
+			row := parsedNewRows[idx]
+			switch field {
+			case "type":
+				row.Type = val
+			case "parameter":
+				row.Parameter = val
+			case "specification":
+				row.Specification = val
+			case "spec_nom":
+				row.SpecNom = val
+			case "spec_min":
+				row.SpecMin = val
+			case "spec_max":
+				row.SpecMax = val
+			case "spec_units":
+				row.SpecUnits = val
+			case "pf_type":
+				row.PFType = val
+			case "default_result":
+				row.DefaultResult = val
+			case "hide":
+				row.Hide = val
+			case "category":
+				row.Category = val
+			case "sheet_name":
+				row.SheetName = val
+			case "instrument_types":
+				row.InstrumentTypes = val
+			case "format":
+				row.Format = val
+			case "comment":
+				row.Comment = val
+			}
+			parsedNewRows[idx] = row
+		}
+
+		// INSERT each non-blank new row in client row order; build map of client idx → real DB id.
+		newIDMap := map[string]int{}
+		newIdxs := sortedRowIdxs(parsedNewRows)
+		for _, idx := range newIdxs {
+			row := parsedNewRows[idx]
+			stepType := 0
+			if t, err2 := strconv.Atoi(row.Type); err2 == nil {
+				stepType = t
+			}
+			// Skip blank data rows (headings are kept even with no parameter).
+			if stepType == 0 && row.Parameter == "" {
+				continue
+			}
+			newID, err2 := svc.InsertStep(r.Context(), formID, records.StepDef{
+				Type: stepType, Parameter: row.Parameter, Specification: row.Specification,
+				SpecNom: row.SpecNom, SpecMin: row.SpecMin, SpecMax: row.SpecMax, SpecUnits: row.SpecUnits,
+				PFType: row.PFType, DefaultResult: row.DefaultResult, HideFormula: row.Hide, Category: row.Category,
+				SheetName: row.SheetName, InstrumentTypes: row.InstrumentTypes, Format: row.Format, Comment: row.Comment,
+			})
+			if err2 != nil {
+				abort = func() { http.Error(w, "could not insert new step: "+err2.Error(), http.StatusInternalServerError) }
+				return errTxAbort
+			}
+			newIDMap[idx] = newID
+		}
+
+		// Update Forms.test_order if the order changed or new rows were added (same tx: new steps
+		// and the order that shows them commit together).
+		normalizeOrder := func(s string) string {
+			parts := strings.Split(s, ",")
+			out := make([]string, 0, len(parts))
+			for _, p := range parts {
+				if p = strings.TrimSpace(p); p != "" {
+					out = append(out, p)
 				}
-				stepOrder += strconv.Itoa(realID)
+			}
+			return strings.Join(out, ",")
+		}
+
+		stepOrder := strings.TrimSpace(r.FormValue("step_order"))
+		if stepOrder != "" || len(newIDMap) > 0 {
+			// Substitute new_X tokens with real IDs; drop tokens for skipped (blank) rows.
+			if stepOrder != "" {
+				parts := strings.Split(stepOrder, ",")
+				kept := make([]string, 0, len(parts))
+				for _, p := range parts {
+					p = strings.TrimSpace(p)
+					if after, ok := strings.CutPrefix(p, "new_"); ok {
+						idx := after
+						if realID, ok := newIDMap[idx]; ok {
+							kept = append(kept, strconv.Itoa(realID))
+						}
+						// else: blank row was skipped — omit from order
+					} else if p != "" {
+						kept = append(kept, p)
+					}
+				}
+				stepOrder = strings.Join(kept, ",")
+			}
+
+			// Append any inserted rows whose new_X token wasn't in step_order.
+			inOrder := map[string]bool{}
+			for p := range strings.SplitSeq(stepOrder, ",") {
+				inOrder[strings.TrimSpace(p)] = true
+			}
+			for _, idx := range newIdxs {
+				realID, ok := newIDMap[idx]
+				if !ok {
+					continue // blank row, not inserted
+				}
+				if !inOrder[strconv.Itoa(realID)] {
+					if stepOrder != "" {
+						stepOrder += ","
+					}
+					stepOrder += strconv.Itoa(realID)
+				}
+			}
+
+			current, err := svc.GetFormHeader(r.Context(), formID)
+			if err != nil && err != sql.ErrNoRows { // a missing form reads as an empty order
+				abort = func() { serverError(w, "could not read step order", err) }
+				return errTxAbort
+			}
+			if normalizeOrder(stepOrder) != normalizeOrder(current.TestOrder) {
+				if err := svc.SetFormTestOrder(r.Context(), formID, normalizeOrder(stepOrder)); err != nil {
+					abort = func() { serverError(w, "could not save step order", err) }
+					return errTxAbort
+				}
 			}
 		}
 
-		current, err := svc.GetFormHeader(r.Context(), formID)
-		if err != nil && err != sql.ErrNoRows { // a missing form reads as an empty order
-			serverError(w, "could not read step order", err)
-			return
-		}
-		if normalizeOrder(stepOrder) != normalizeOrder(current.TestOrder) {
-			if err := svc.SetFormTestOrder(r.Context(), formID, normalizeOrder(stepOrder)); err != nil {
-				serverError(w, "could not save step order", err)
-				return
+		// Update form-level record_types and instrument_types if changed.
+		newRecordTypes := strings.TrimSpace(r.FormValue("record_types"))
+		newInstrTypes := strings.TrimSpace(r.FormValue("instrument_types"))
+		if newRecordTypes != r.FormValue("original_record_types") ||
+			newInstrTypes != r.FormValue("original_instrument_types") {
+			if err := svc.SetFormTypes(r.Context(), formID, newRecordTypes, newInstrTypes); err != nil {
+				abort = func() { serverError(w, "could not save record types", err) }
+				return errTxAbort
 			}
 		}
-	}
 
-	// Update form-level record_types and instrument_types if changed.
-	newRecordTypes := strings.TrimSpace(r.FormValue("record_types"))
-	newInstrTypes := strings.TrimSpace(r.FormValue("instrument_types"))
-	if newRecordTypes != r.FormValue("original_record_types") ||
-		newInstrTypes != r.FormValue("original_instrument_types") {
-		if err := svc.SetFormTypes(r.Context(), formID, newRecordTypes, newInstrTypes); err != nil {
-			serverError(w, "could not save record types", err)
-			return
+		// Update the form's serial-number format if changed (#450).
+		newSerialPrefix := strings.TrimSpace(r.FormValue("serial_prefix"))
+		newSerialPad, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("serial_pad")))
+		newSerialPad = min(max(newSerialPad, 0), 20)
+		if len(newSerialPrefix) > 50 {
+			abort = func() { http.Error(w, "serial prefix must be 50 characters or fewer", http.StatusBadRequest) }
+			return errTxAbort
 		}
-	}
+		if newSerialPrefix != r.FormValue("original_serial_prefix") ||
+			strconv.Itoa(newSerialPad) != r.FormValue("original_serial_pad") {
+			if err := svc.SetFormSerialFormat(r.Context(), formID, newSerialPrefix, newSerialPad); err != nil {
+				abort = func() { serverError(w, "could not save serial format", err) }
+				return errTxAbort
+			}
+		}
 
-	// Update the form's serial-number format if changed (#450).
-	newSerialPrefix := strings.TrimSpace(r.FormValue("serial_prefix"))
-	newSerialPad, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("serial_pad")))
-	newSerialPad = min(max(newSerialPad, 0), 20)
-	if len(newSerialPrefix) > 50 {
-		http.Error(w, "serial prefix must be 50 characters or fewer", http.StatusBadRequest)
-		return
-	}
-	if newSerialPrefix != r.FormValue("original_serial_prefix") ||
-		strconv.Itoa(newSerialPad) != r.FormValue("original_serial_pad") {
-		if err := svc.SetFormSerialFormat(r.Context(), formID, newSerialPrefix, newSerialPad); err != nil {
-			serverError(w, "could not save serial format", err)
-			return
+		// Update the form's default recurrence interval if changed (#447); blank = not recurring.
+		newRecurrenceStr := strings.TrimSpace(r.FormValue("recurrence_days"))
+		var newRecurrence *int
+		if newRecurrenceStr != "" {
+			n, convErr := strconv.Atoi(newRecurrenceStr)
+			if convErr != nil || n < 1 {
+				abort = func() { http.Error(w, "recurrence must be a whole number of days, 1 or more", http.StatusBadRequest) }
+				return errTxAbort
+			}
+			newRecurrence = &n
 		}
-	}
+		if newRecurrenceStr != r.FormValue("original_recurrence_days") {
+			if err := svc.SetFormRecurrence(r.Context(), formID, newRecurrence); err != nil {
+				abort = func() { serverError(w, "could not save recurrence", err) }
+				return errTxAbort
+			}
+		}
 
-	// Update the form's default recurrence interval if changed (#447); blank = not recurring.
-	newRecurrenceStr := strings.TrimSpace(r.FormValue("recurrence_days"))
-	var newRecurrence *int
-	if newRecurrenceStr != "" {
-		n, convErr := strconv.Atoi(newRecurrenceStr)
-		if convErr != nil || n < 1 {
-			http.Error(w, "recurrence must be a whole number of days, 1 or more", http.StatusBadRequest)
-			return
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			serverError(w, "could not save steps", err)
 		}
-		newRecurrence = &n
-	}
-	if newRecurrenceStr != r.FormValue("original_recurrence_days") {
-		if err := svc.SetFormRecurrence(r.Context(), formID, newRecurrence); err != nil {
-			serverError(w, "could not save recurrence", err)
-			return
-		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		serverError(w, "could not save steps", err)
 		return
 	}
 
@@ -694,25 +695,26 @@ func (h *Handler) ArchiveStep(w http.ResponseWriter, r *http.Request) {
 	}
 	archived := r.FormValue("archived") == "1"
 
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		serverError(w, "could not start transaction", err)
-		return
-	}
-	defer tx.Rollback()
-	svc := records.New(tx)
+	var abort func()
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := records.New(tx)
 
-	if u := h.currentUser(r); u != nil {
-		svc.SetAuditUser(r.Context(), u.Username) // best-effort, as in SaveFormDef
-	}
+		if u := h.currentUser(r); u != nil {
+			svc.SetAuditUser(r.Context(), u.Username) // best-effort, as in SaveFormDef
+		}
 
-	if err := svc.SetStepArchived(r.Context(), formID, testID, archived); err != nil {
-		serverError(w, "archive error", err)
-		return
-	}
+		if err := svc.SetStepArchived(r.Context(), formID, testID, archived); err != nil {
+			abort = func() { serverError(w, "archive error", err) }
+			return errTxAbort
+		}
 
-	if err := tx.Commit(); err != nil {
-		serverError(w, "archive error", err)
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			serverError(w, "archive error", err)
+		}
 		return
 	}
 

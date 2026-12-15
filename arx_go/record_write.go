@@ -175,57 +175,59 @@ func (h *Handler) CreateRecord(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		serverError(w, "could not start transaction", err)
-		return
-	}
-	defer tx.Rollback()
-	svc := records.New(tx)
+	var abort func()
+	var newID int
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := records.New(tx)
 
-	// SN allocation is atomic when the user accepted the suggested default (#369).
-	// Re-derive the next per-form SN inside the transaction under a lock so two
-	// concurrent creates for the same form get N and N+1, not the same value.
-	// A user-typed override (serialNumber != suggestedSN) is inserted as-is.
-	if isAutoSerial(serialNumber, suggestedSN) {
-		// Serialize concurrent auto-allocations for this form: the xact-scoped
-		// advisory lock is held until tx commit/rollback, so the MAX()+1 read and
-		// the INSERT below are atomic w.r.t. other creates on the same form.
-		if err = svc.LockSerialAllocation(r.Context(), serialAllocLockNS, formID); err != nil {
-			serverError(w, "serial lock error", err)
-			return
+		// SN allocation is atomic when the user accepted the suggested default (#369).
+		// Re-derive the next per-form SN inside the transaction under a lock so two
+		// concurrent creates for the same form get N and N+1, not the same value.
+		// A user-typed override (serialNumber != suggestedSN) is inserted as-is.
+		if isAutoSerial(serialNumber, suggestedSN) {
+			// Serialize concurrent auto-allocations for this form: the xact-scoped
+			// advisory lock is held until tx commit/rollback, so the MAX()+1 read and
+			// the INSERT below are atomic w.r.t. other creates on the same form.
+			if err = svc.LockSerialAllocation(r.Context(), serialAllocLockNS, formID); err != nil {
+				abort = func() { serverError(w, "serial lock error", err) }
+				return errTxAbort
+			}
+			// Also skip past the chosen UUT's existing unit serials (#450), so the default never reuses one.
+			serialNumber, err = svc.NextSerial(r.Context(), formID, form.SerialPrefix, form.SerialPad, partNumberID)
+			if err != nil {
+				abort = func() { serverError(w, "serial number error", err) }
+				return errTxAbort
+			}
 		}
-		// Also skip past the chosen UUT's existing unit serials (#450), so the default never reuses one.
-		serialNumber, err = svc.NextSerial(r.Context(), formID, form.SerialPrefix, form.SerialPad, partNumberID)
+
+		newID, err = svc.InsertRecord(r.Context(), records.NewRecord{
+			FormID: formID, PartID: partNumberID, SerialNumber: serialNumber, SubjectPartNumber: snPN,
+			SubjectPnDescription: snDesc, RecordType: recordType, InstrumentType: instrumentType,
+			TestOrder: form.TestOrder, RecordDate: recordDate, FormRevision: form.Revision,
+		})
 		if err != nil {
-			serverError(w, "serial number error", err)
-			return
+			abort = func() { serverError(w, "insert error", err) }
+			return errTxAbort
 		}
-	}
 
-	newID, err := svc.InsertRecord(r.Context(), records.NewRecord{
-		FormID: formID, PartID: partNumberID, SerialNumber: serialNumber, SubjectPartNumber: snPN,
-		SubjectPnDescription: snDesc, RecordType: recordType, InstrumentType: instrumentType,
-		TestOrder: form.TestOrder, RecordDate: recordDate, FormRevision: form.Revision,
-	})
-	if err != nil {
-		serverError(w, "insert error", err)
-		return
-	}
+		// Freeze the record from the start: materialize a snapshot row per applicable step (#487).
+		rec := models.TestRecord{
+			ID: newID, FormID: formID, SerialNumber: serialNumber,
+			SerialNumberPN: snPN, SerialNumberDesc: snDesc, RecordType: recordType,
+			InstrumentType: instrumentType, RecordDate: &recordDate, TestOrder: form.TestOrder,
+		}
+		if err := h.materializeRecordSteps(r.Context(), svc, &rec, &form); err != nil {
+			abort = func() { serverError(w, "materialize error", err) }
+			return errTxAbort
+		}
 
-	// Freeze the record from the start: materialize a snapshot row per applicable step (#487).
-	rec := models.TestRecord{
-		ID: newID, FormID: formID, SerialNumber: serialNumber,
-		SerialNumberPN: snPN, SerialNumberDesc: snDesc, RecordType: recordType,
-		InstrumentType: instrumentType, RecordDate: &recordDate, TestOrder: form.TestOrder,
-	}
-	if err := h.materializeRecordSteps(r.Context(), svc, &rec, &form); err != nil {
-		serverError(w, "materialize error", err)
-		return
-	}
-
-	if err := tx.Commit(); err != nil {
-		serverError(w, "commit error", err)
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			serverError(w, "commit error", err)
+		}
 		return
 	}
 
@@ -274,33 +276,36 @@ func (h *Handler) DuplicateRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		serverError(w, "could not start transaction", err)
-		return
-	}
-	defer tx.Rollback()
-	svc := records.New(tx)
+	var abort func()
+	var newID int
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := records.New(tx)
 
-	// A duplicate is a fresh re-test: dated now and capturing the CURRENT form revision, not the
-	// source's frozen one (#260). unit_id is carried over unchanged: a retest points at the SAME
-	// serialized unit as the source record (#745, design §2/§5), never a new unit row.
-	newID, err := svc.DuplicateRecord(r.Context(), recordID)
-	if err == sql.ErrNoRows {
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		serverError(w, "insert error", err)
-		return
-	}
-	if err := svc.CopyResults(r.Context(), recordID, newID); err != nil {
-		serverError(w, "insert error", err)
-		return
-	}
+		// A duplicate is a fresh re-test: dated now and capturing the CURRENT form revision, not the
+		// source's frozen one (#260). unit_id is carried over unchanged: a retest points at the SAME
+		// serialized unit as the source record (#745, design §2/§5), never a new unit row.
+		var err error
+		newID, err = svc.DuplicateRecord(r.Context(), recordID)
+		if err == sql.ErrNoRows {
+			abort = func() { http.NotFound(w, r) }
+			return errTxAbort
+		}
+		if err != nil {
+			abort = func() { serverError(w, "insert error", err) }
+			return errTxAbort
+		}
+		if err := svc.CopyResults(r.Context(), recordID, newID); err != nil {
+			abort = func() { serverError(w, "insert error", err) }
+			return errTxAbort
+		}
 
-	if err := tx.Commit(); err != nil {
-		serverError(w, "commit error", err)
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			serverError(w, "commit error", err)
+		}
 		return
 	}
 
@@ -328,333 +333,334 @@ func (h *Handler) SaveResults(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// #191: every write below happens in this one transaction.
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		serverError(w, "could not start transaction", err)
-		return
-	}
-	defer tx.Rollback()
-	svc := records.New(tx)
+	var abort func()
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := records.New(tx)
 
-	// #191: claim the WIP record inside the tx. The row lock serializes against
-	// Lock/Complete; false = locked (or missing — told apart by the read below).
-	claimed, err := svc.ClaimRecord(r.Context(), recordID)
-	if err != nil {
-		serverError(w, "could not save record", err)
-		return
-	}
-
-	got, err := svc.GetRecord(r.Context(), recordID)
-	if err == sql.ErrNoRows {
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		serverError(w, "query error", err)
-		return
-	}
-	record := testRecord(got)
-	if !claimed {
-		http.Redirect(w, r, fmt.Sprintf("/records/%d", recordID), http.StatusSeeOther)
-		return
-	}
-
-	// Form context for resolving {form.X} tokens when snapshotting (#487).
-	hdr, err := svc.GetFormHeader(r.Context(), record.FormID)
-	if err != nil && err != sql.ErrNoRows {
-		serverError(w, "query error", err) // a failed statement aborts the Postgres tx
-		return
-	}
-	form := testForm(hdr)
-
-	// Load steps for pass_fail computation and INSERT snapshots.
-	steps, err := h.loadSteps(r.Context(), svc, record.FormID)
-	if err != nil {
-		serverError(w, "query error", err)
-		return
-	}
-
-	// Load existing results keyed by form_row_id — used for change detection and UPDATE vs INSERT.
-	// The frozen snapshot is what edits re-evaluate P/F against, not the live definition (#487).
-	existing := map[int]records.ResultRow{}
-	saved, err := svc.ListResults(r.Context(), recordID)
-	if err != nil {
-		serverError(w, "query error", err)
-		return
-	}
-	for _, x := range saved {
-		existing[x.FormRowID] = x
-	}
-
-	// #468: resolve every step against the full submitted value map (so a changed upstream value
-	// re-evaluates downstream P/F), with the queries run afresh before the tx (a query that failed
-	// keeps its stored value). The record type being saved is what {record.type} sees.
-	results := testResults(saved)
-	evalRec := record
-	if _, ok := r.Form["record_type"]; ok {
-		evalRec.RecordType = strings.TrimSpace(r.FormValue("record_type"))
-	}
-	sc := recordStepCtx(results, &evalRec, &form)
-	sc.queries, sc.rerunQueries = queries, true
-	submittedValues(sc.values, r.Form)
-	stepSet := recordStepSet(results, steps)
-	noSnapshot := func(x records.ResultRow) bool { return x.SpecMin == "" && x.SpecMax == "" && x.PfType == "" }
-	for id, x := range existing {
-		// A pre-#487 row with empty snapshot columns whose value changes evaluates against the live
-		// definition, as before #468.
-		changed := sc.values[id] != x.Result || strings.TrimSpace(r.FormValue(fmt.Sprintf("comment_%d", id))) != x.Comment
-		if s, ok := steps[id]; ok && noSnapshot(x) && changed && r.Form.Has(fmt.Sprintf("result_%d", id)) {
-			stepSet[id] = s
-		}
-	}
-	res := newStepResolver(stepSet, sc)
-	passFailOf := func(id int) *bool { return res.step(id).passFail(sc.values[id], stepSet[id].PFType) }
-
-	for key, vals := range r.Form {
-		if !strings.HasPrefix(key, "result_") {
-			continue
-		}
-		testID, err := strconv.Atoi(strings.TrimPrefix(key, "result_"))
+		// #191: claim the WIP record inside the tx. The row lock serializes against
+		// Lock/Complete; false = locked (or missing — told apart by the read below).
+		claimed, err := svc.ClaimRecord(r.Context(), recordID)
 		if err != nil {
-			continue
+			abort = func() { serverError(w, "could not save record", err) }
+			return errTxAbort
 		}
-		step, ok := steps[testID]
-		if !ok {
-			continue
-		}
-		result := strings.TrimSpace(vals[0])
-		comment := strings.TrimSpace(r.FormValue(fmt.Sprintf("comment_%d", testID)))
 
-		if prev, exists := existing[testID]; exists {
-			// Only UPDATE if result or comment actually changed
-			if result != prev.Result || comment != prev.Comment {
-				// #251: insert into TestResultHistory here when per-result change history is added
-				if err := svc.UpdateResultValue(r.Context(), prev.ID, result, comment, passFailOf(testID)); err != nil {
-					serverError(w, "could not save result", err)
-					return
+		got, err := svc.GetRecord(r.Context(), recordID)
+		if err == sql.ErrNoRows {
+			abort = func() { http.NotFound(w, r) }
+			return errTxAbort
+		}
+		if err != nil {
+			abort = func() { serverError(w, "query error", err) }
+			return errTxAbort
+		}
+		record := testRecord(got)
+		if !claimed {
+			abort = func() { http.Redirect(w, r, fmt.Sprintf("/records/%d", recordID), http.StatusSeeOther) }
+			return errTxAbort
+		}
+
+		// Form context for resolving {form.X} tokens when snapshotting (#487).
+		hdr, err := svc.GetFormHeader(r.Context(), record.FormID)
+		if err != nil && err != sql.ErrNoRows {
+			abort = func() { serverError(w, "query error", err) } // a failed statement aborts the Postgres tx
+			return errTxAbort
+		}
+		form := testForm(hdr)
+
+		// Load steps for pass_fail computation and INSERT snapshots.
+		steps, err := h.loadSteps(r.Context(), svc, record.FormID)
+		if err != nil {
+			abort = func() { serverError(w, "query error", err) }
+			return errTxAbort
+		}
+
+		// Load existing results keyed by form_row_id — used for change detection and UPDATE vs INSERT.
+		// The frozen snapshot is what edits re-evaluate P/F against, not the live definition (#487).
+		existing := map[int]records.ResultRow{}
+		saved, err := svc.ListResults(r.Context(), recordID)
+		if err != nil {
+			abort = func() { serverError(w, "query error", err) }
+			return errTxAbort
+		}
+		for _, x := range saved {
+			existing[x.FormRowID] = x
+		}
+
+		// #468: resolve every step against the full submitted value map (so a changed upstream value
+		// re-evaluates downstream P/F), with the queries run afresh before the tx (a query that failed
+		// keeps its stored value). The record type being saved is what {record.type} sees.
+		results := testResults(saved)
+		evalRec := record
+		if _, ok := r.Form["record_type"]; ok {
+			evalRec.RecordType = strings.TrimSpace(r.FormValue("record_type"))
+		}
+		sc := recordStepCtx(results, &evalRec, &form)
+		sc.queries, sc.rerunQueries = queries, true
+		submittedValues(sc.values, r.Form)
+		stepSet := recordStepSet(results, steps)
+		noSnapshot := func(x records.ResultRow) bool { return x.SpecMin == "" && x.SpecMax == "" && x.PfType == "" }
+		for id, x := range existing {
+			// A pre-#487 row with empty snapshot columns whose value changes evaluates against the live
+			// definition, as before #468.
+			changed := sc.values[id] != x.Result || strings.TrimSpace(r.FormValue(fmt.Sprintf("comment_%d", id))) != x.Comment
+			if s, ok := steps[id]; ok && noSnapshot(x) && changed && r.Form.Has(fmt.Sprintf("result_%d", id)) {
+				stepSet[id] = s
+			}
+		}
+		res := newStepResolver(stepSet, sc)
+		passFailOf := func(id int) *bool { return res.step(id).passFail(sc.values[id], stepSet[id].PFType) }
+
+		for key, vals := range r.Form {
+			if !strings.HasPrefix(key, "result_") {
+				continue
+			}
+			testID, err := strconv.Atoi(strings.TrimPrefix(key, "result_"))
+			if err != nil {
+				continue
+			}
+			step, ok := steps[testID]
+			if !ok {
+				continue
+			}
+			result := strings.TrimSpace(vals[0])
+			comment := strings.TrimSpace(r.FormValue(fmt.Sprintf("comment_%d", testID)))
+
+			if prev, exists := existing[testID]; exists {
+				// Only UPDATE if result or comment actually changed
+				if result != prev.Result || comment != prev.Comment {
+					// #251: insert into TestResultHistory here when per-result change history is added
+					if err := svc.UpdateResultValue(r.Context(), prev.ID, result, comment, passFailOf(testID)); err != nil {
+						abort = func() { serverError(w, "could not save result", err) }
+						return errTxAbort
+					}
+				}
+			} else if result != "" || comment != "" {
+				// Legacy path: a pre-#487 record's previously-unrecorded row gets its first value.
+				// Materialize it now as a frozen snapshot, identical in shape to creation-time
+				// materialization (the definition as-is).
+				if err := svc.InsertResult(r.Context(), recordID, testID, resultDef(step), &result, &comment, passFailOf(testID)); err != nil {
+					abort = func() { serverError(w, "could not save result", err) }
+					return errTxAbort
 				}
 			}
-		} else if result != "" || comment != "" {
-			// Legacy path: a pre-#487 record's previously-unrecorded row gets its first value.
-			// Materialize it now as a frozen snapshot, identical in shape to creation-time
-			// materialization (the definition as-is).
-			if err := svc.InsertResult(r.Context(), recordID, testID, resultDef(step), &result, &comment, passFailOf(testID)); err != nil {
-				serverError(w, "could not save result", err)
-				return
+		}
+
+		// #468: store what every existing row now evaluates to — its bounds and its P/F, which an
+		// upstream change may have moved without the row's own value changing.
+		var evals []records.ResultEvalUpdate
+		for id, x := range existing {
+			rs := res.step(id)
+			if rs == nil || (stepSet[id] != steps[id] && noSnapshot(x)) {
+				continue // an unchanged row with an empty snapshot has no bounds of its own to re-evaluate
+			}
+			ev := records.ResultEvals{Min: rs.Evals.Min, Nom: rs.Evals.Nom, Max: rs.Evals.Max}
+			pf := passFailOf(id)
+			var prevPF *bool
+			if x.PassFail.Valid {
+				prevPF = &x.PassFail.Bool
+			}
+			if ev != (records.ResultEvals{Min: x.EvalMin, Nom: x.EvalNom, Max: x.EvalMax}) || !boolPtrEqual(pf, prevPF) {
+				evals = append(evals, records.ResultEvalUpdate{ID: x.ID, ResultEvals: ev, PassFail: pf})
 			}
 		}
-	}
+		if err := svc.UpdateResultEvals(r.Context(), evals); err != nil {
+			abort = func() { serverError(w, "could not save result", err) }
+			return errTxAbort
+		}
 
-	// #468: store what every existing row now evaluates to — its bounds and its P/F, which an
-	// upstream change may have moved without the row's own value changing.
-	var evals []records.ResultEvalUpdate
-	for id, x := range existing {
-		rs := res.step(id)
-		if rs == nil || (stepSet[id] != steps[id] && noSnapshot(x)) {
-			continue // an unchanged row with an empty snapshot has no bounds of its own to re-evaluate
-		}
-		ev := records.ResultEvals{Min: rs.Evals.Min, Nom: rs.Evals.Nom, Max: rs.Evals.Max}
-		pf := passFailOf(id)
-		var prevPF *bool
-		if x.PassFail.Valid {
-			prevPF = &x.PassFail.Bool
-		}
-		if ev != (records.ResultEvals{Min: x.EvalMin, Nom: x.EvalNom, Max: x.EvalMax}) || !boolPtrEqual(pf, prevPF) {
-			evals = append(evals, records.ResultEvalUpdate{ID: x.ID, ResultEvals: ev, PassFail: pf})
-		}
-	}
-	if err := svc.UpdateResultEvals(r.Context(), evals); err != nil {
-		serverError(w, "could not save result", err)
-		return
-	}
+		recordType := strings.TrimSpace(r.FormValue("record_type"))
+		instrumentType := strings.TrimSpace(r.FormValue("instrument_type"))
+		notes := strings.TrimSpace(r.FormValue("notes")) // #870: record-level session remark
 
-	recordType := strings.TrimSpace(r.FormValue("record_type"))
-	instrumentType := strings.TrimSpace(r.FormValue("instrument_type"))
-	notes := strings.TrimSpace(r.FormValue("notes")) // #870: record-level session remark
+		// #677: lot/build linkage saves with the record's other metadata (blank clears it).
+		// invSvc is tx-backed (#432) so these reads don't need a second pool connection
+		// while this handler's own save transaction is open.
+		invSvc := inventory.New(tx)
+		lotArg, buildArg, linkErr := h.recordLinkageArgs(r, invSvc, record.PartNumberID)
+		if linkErr != nil {
+			log.Printf("invalid lot/build selection: %v", linkErr)
+			abort = func() { http.Error(w, "invalid lot or build selection", http.StatusBadRequest) }
+			return errTxAbort
+		}
 
-	// #677: lot/build linkage saves with the record's other metadata (blank clears it).
-	// invSvc is tx-backed (#432) so these reads don't need a second pool connection
-	// while this handler's own save transaction is open.
-	invSvc := inventory.New(tx)
-	lotArg, buildArg, linkErr := h.recordLinkageArgs(r, invSvc, record.PartNumberID)
-	if linkErr != nil {
-		log.Printf("invalid lot/build selection: %v", linkErr)
-		http.Error(w, "invalid lot or build selection", http.StatusBadRequest)
-		return
-	}
+		// #745: a serial/lot_serial part mints (or, on retest, re-links) the serialized
+		// unit this record refers to, with a picked build/lot as provenance — or, for a part with
+		// no BOM (#452), without one (the unit mints with both left NULL). The
+		// record then points at the unit via unit_id and leaves lot_id/build_id NULL — lot/build
+		// are read through the unit (Q8 FK-consistency invariant).
+		pt, e := svc.GetPartTracking(r.Context(), record.PartNumberID)
+		if e != nil && e != sql.ErrNoRows {
+			abort = func() { http.Error(w, "could not read part tracking mode: "+e.Error(), http.StatusInternalServerError) }
+			return errTxAbort
+		}
+		trackingMode := pt.TrackingMode
 
-	// #745: a serial/lot_serial part mints (or, on retest, re-links) the serialized
-	// unit this record refers to, with a picked build/lot as provenance — or, for a part with
-	// no BOM (#452), without one (the unit mints with both left NULL). The
-	// record then points at the unit via unit_id and leaves lot_id/build_id NULL — lot/build
-	// are read through the unit (Q8 FK-consistency invariant).
-	pt, e := svc.GetPartTracking(r.Context(), record.PartNumberID)
-	if e != nil && e != sql.ErrNoRows {
-		http.Error(w, "could not read part tracking mode: "+e.Error(), http.StatusInternalServerError)
-		return
-	}
-	trackingMode := pt.TrackingMode
-
-	var rd *time.Time
-	if rdStr := r.FormValue("record_date"); rdStr != "" {
-		if t, e := time.Parse("2006-01-02T15:04", rdStr); e == nil {
-			rd = &t
-		} else if t, e := time.Parse("2006-01-02", rdStr); e == nil {
-			rd = &t
-		}
-	}
-
-	// #447: next due date saves with the record; blank clears it.
-	var nextDue *time.Time
-	if ndStr := strings.TrimSpace(r.FormValue("next_due_date")); ndStr != "" {
-		t, e := time.Parse("2006-01-02", ndStr)
-		if e != nil {
-			http.Error(w, "invalid next due date", http.StatusBadRequest)
-			return
-		}
-		nextDue = &t
-	}
-
-	// #747: build-at-test-time. When the inline build panel was submitted, build this
-	// part in the same transaction and use the new build (and its output lot) as the
-	// record's provenance below. Both build workflows converge on the same end state:
-	// the standalone Build tab (build-first) and this test-time build.
-	// #867: a serial/lot_serial record IS the one unit under test, so it always builds
-	// qty=1. A lot/none record has no single unit (Q8: whole-lot/batch testing
-	// enumerates no individual units) — it builds a user-entered qty instead.
-	if fv(r, "build_panel") == "1" {
-		// Don't re-build a record already linked to a build/unit — a second build would
-		// silently re-consume stock and orphan itself (the unit upsert reuses the
-		// existing unit by serial and would not reference the new build).
-		if record.UnitID != nil || record.BuildID != nil {
-			http.Error(w, "This record is already linked to a build.", http.StatusBadRequest)
-			return
-		}
-		qty := decimal.NewFromInt(1)
-		if models.TracksSerials(trackingMode) {
-			// A serial/lot_serial part must carry a serial before building — otherwise
-			// the unit can't be minted and the build would consume stock for a unit
-			// that never exists, landing lot/build straight on the record (violating Q8).
-			if record.SerialNumber == "" {
-				http.Error(w, "Enter a serial number before building this unit.", http.StatusBadRequest)
-				return
-			}
-		} else {
-			parsedQty, qerr := parseBuildQty(r)
-			if qerr != nil {
-				log.Printf("invalid build quantity: %v", qerr)
-				http.Error(w, "Invalid quantity", http.StatusBadRequest)
-				return
-			}
-			qty = parsedQty
-		}
-		outputLotTracked := models.TracksLots(trackingMode)
-		lines, lerr := h.loadBuildLines(r.Context(), invSvc, record.PartNumberID)
-		if lerr != nil {
-			serverError(w, "could not load BOM", lerr)
-			return
-		}
-		if len(lines) == 0 {
-			http.Error(w, "This part has no BOM, so there is nothing to build.", http.StatusBadRequest)
-			return
-		}
-		lotPicks, pickErr := h.collectLotPicks(r, lines)
-		if pickErr != "" {
-			http.Error(w, pickErr, http.StatusBadRequest)
-			return
-		}
-		buildDate := h.userNow(r)
-		if rd != nil {
-			buildDate = *rd
-		}
-		bID, outLot, berr := h.performBuild(r, tx, record.PartNumberID, outputLotTracked, qty, buildDate, "", lines, lotPicks)
-		if berr != nil {
-			serverError(w, "could not build", berr)
-			return
-		}
-		buildArg = &bID // the new build is this unit's provenance, overriding any dropdown pick
-		if outputLotTracked {
-			lotArg = &outLot
-		}
-	}
-
-	// #872: the lot-note box on this page contributes an append-only delta — only the new
-	// text is posted and appendLotNote concatenates server-side, so two testers with this
-	// page open for a whole session both land their line instead of one overwriting the
-	// other's page-load copy. Placed here so a note can follow a lot the build above just
-	// created, and while lotArg still holds the lot — the Q8 reset below nils it out.
-	if lotNote := strings.TrimSpace(r.FormValue("lot_note")); lotNote != "" {
-		if lotArg != nil {
-			username := ""
-			if u := h.currentUser(r); u != nil {
-				username = u.Username
-			}
-			if err := h.appendLotNote(r.Context(), tx, *lotArg, lotNote, username); err != nil {
-				serverError(w, "could not save lot note", err)
-				return
+		var rd *time.Time
+		if rdStr := r.FormValue("record_date"); rdStr != "" {
+			if t, e := time.Parse("2006-01-02T15:04", rdStr); e == nil {
+				rd = &t
+			} else if t, e := time.Parse("2006-01-02", rdStr); e == nil {
+				rd = &t
 			}
 		}
-	}
 
-	var unitArg *int
-	if record.UnitID != nil {
-		// Already linked to a unit — reuse it rather than re-deriving from
-		// serial_number. A unit's serial can be edited after the fact (#799, Part →
-		// Units), which would otherwise desync it from record.SerialNumber; re-deriving
-		// by serial on every save would then silently mint a duplicate unit and orphan
-		// the original (#876). There is no UI to change a record's serial_number after
-		// creation, so the record<->unit link, once set, is authoritative.
-		unitArg = record.UnitID
-	} else if models.TracksSerials(trackingMode) && record.SerialNumber != "" {
-		// Find or lazily create the unit for (part, serial) (#745, Q5): a retest re-links the
-		// existing unit, filling only a NULL lot/build (#422). With a picked build/lot the unit
-		// is minted/filled via UpsertTestUnit. With neither, only a part with no BOM (#452 — it
-		// can never offer provenance) mints a provenance-less source='test' unit; a part that
-		// has a BOM keeps the lookup-only behavior, so a forgotten build/lot pick stays visible
-		// instead of silently minting an untraceable unit.
-		inv := inventory.New(tx)
-		if buildArg != nil || lotArg != nil {
-			uid, uerr := inv.UpsertTestUnit(r.Context(), record.PartNumberID, record.SerialNumber, buildArg, lotArg)
-			if uerr != nil {
-				serverError(w, "could not record unit", uerr)
-				return
+		// #447: next due date saves with the record; blank clears it.
+		var nextDue *time.Time
+		if ndStr := strings.TrimSpace(r.FormValue("next_due_date")); ndStr != "" {
+			t, e := time.Parse("2006-01-02", ndStr)
+			if e != nil {
+				abort = func() { http.Error(w, "invalid next due date", http.StatusBadRequest) }
+				return errTxAbort
 			}
-			unitArg = &uid
-		} else {
-			bomLines, berr := inv.ListBuildLines(r.Context(), record.PartNumberID)
+			nextDue = &t
+		}
+
+		// #747: build-at-test-time. When the inline build panel was submitted, build this
+		// part in the same transaction and use the new build (and its output lot) as the
+		// record's provenance below. Both build workflows converge on the same end state:
+		// the standalone Build tab (build-first) and this test-time build.
+		// #867: a serial/lot_serial record IS the one unit under test, so it always builds
+		// qty=1. A lot/none record has no single unit (Q8: whole-lot/batch testing
+		// enumerates no individual units) — it builds a user-entered qty instead.
+		if fv(r, "build_panel") == "1" {
+			// Don't re-build a record already linked to a build/unit — a second build would
+			// silently re-consume stock and orphan itself (the unit upsert reuses the
+			// existing unit by serial and would not reference the new build).
+			if record.UnitID != nil || record.BuildID != nil {
+				abort = func() { http.Error(w, "This record is already linked to a build.", http.StatusBadRequest) }
+				return errTxAbort
+			}
+			qty := decimal.NewFromInt(1)
+			if models.TracksSerials(trackingMode) {
+				// A serial/lot_serial part must carry a serial before building — otherwise
+				// the unit can't be minted and the build would consume stock for a unit
+				// that never exists, landing lot/build straight on the record (violating Q8).
+				if record.SerialNumber == "" {
+					abort = func() { http.Error(w, "Enter a serial number before building this unit.", http.StatusBadRequest) }
+					return errTxAbort
+				}
+			} else {
+				parsedQty, qerr := parseBuildQty(r)
+				if qerr != nil {
+					log.Printf("invalid build quantity: %v", qerr)
+					abort = func() { http.Error(w, "Invalid quantity", http.StatusBadRequest) }
+					return errTxAbort
+				}
+				qty = parsedQty
+			}
+			outputLotTracked := models.TracksLots(trackingMode)
+			lines, lerr := h.loadBuildLines(r.Context(), invSvc, record.PartNumberID)
+			if lerr != nil {
+				abort = func() { serverError(w, "could not load BOM", lerr) }
+				return errTxAbort
+			}
+			if len(lines) == 0 {
+				abort = func() { http.Error(w, "This part has no BOM, so there is nothing to build.", http.StatusBadRequest) }
+				return errTxAbort
+			}
+			lotPicks, pickErr := h.collectLotPicks(r, lines)
+			if pickErr != "" {
+				abort = func() { http.Error(w, pickErr, http.StatusBadRequest) }
+				return errTxAbort
+			}
+			buildDate := h.userNow(r)
+			if rd != nil {
+				buildDate = *rd
+			}
+			bID, outLot, berr := h.performBuild(r, tx, record.PartNumberID, outputLotTracked, qty, buildDate, "", lines, lotPicks)
 			if berr != nil {
-				serverError(w, "could not load BOM", berr)
-				return
+				abort = func() { serverError(w, "could not build", berr) }
+				return errTxAbort
 			}
-			if len(bomLines) == 0 {
-				uid, uerr := inv.FindOrCreateTestUnit(r.Context(), record.PartNumberID, record.SerialNumber)
+			buildArg = &bID // the new build is this unit's provenance, overriding any dropdown pick
+			if outputLotTracked {
+				lotArg = &outLot
+			}
+		}
+
+		// #872: the lot-note box on this page contributes an append-only delta — only the new
+		// text is posted and appendLotNote concatenates server-side, so two testers with this
+		// page open for a whole session both land their line instead of one overwriting the
+		// other's page-load copy. Placed here so a note can follow a lot the build above just
+		// created, and while lotArg still holds the lot — the Q8 reset below nils it out.
+		if lotNote := strings.TrimSpace(r.FormValue("lot_note")); lotNote != "" {
+			if lotArg != nil {
+				username := ""
+				if u := h.currentUser(r); u != nil {
+					username = u.Username
+				}
+				if err := h.appendLotNote(r.Context(), tx, *lotArg, lotNote, username); err != nil {
+					abort = func() { serverError(w, "could not save lot note", err) }
+					return errTxAbort
+				}
+			}
+		}
+
+		var unitArg *int
+		if record.UnitID != nil {
+			// Already linked to a unit — reuse it rather than re-deriving from
+			// serial_number. A unit's serial can be edited after the fact (#799, Part →
+			// Units), which would otherwise desync it from record.SerialNumber; re-deriving
+			// by serial on every save would then silently mint a duplicate unit and orphan
+			// the original (#876). There is no UI to change a record's serial_number after
+			// creation, so the record<->unit link, once set, is authoritative.
+			unitArg = record.UnitID
+		} else if models.TracksSerials(trackingMode) && record.SerialNumber != "" {
+			// Find or lazily create the unit for (part, serial) (#745, Q5): a retest re-links the
+			// existing unit, filling only a NULL lot/build (#422). With a picked build/lot the unit
+			// is minted/filled via UpsertTestUnit. With neither, only a part with no BOM (#452 — it
+			// can never offer provenance) mints a provenance-less source='test' unit; a part that
+			// has a BOM keeps the lookup-only behavior, so a forgotten build/lot pick stays visible
+			// instead of silently minting an untraceable unit.
+			inv := inventory.New(tx)
+			if buildArg != nil || lotArg != nil {
+				uid, uerr := inv.UpsertTestUnit(r.Context(), record.PartNumberID, record.SerialNumber, buildArg, lotArg)
 				if uerr != nil {
-					serverError(w, "could not record unit", uerr)
-					return
+					abort = func() { serverError(w, "could not record unit", uerr) }
+					return errTxAbort
 				}
 				unitArg = &uid
 			} else {
-				uid, uerr := inv.FindUnitIDBySerial(r.Context(), record.PartNumberID, record.SerialNumber)
-				if uerr != nil {
-					serverError(w, "could not look up unit", uerr)
-					return
+				bomLines, berr := inv.ListBuildLines(r.Context(), record.PartNumberID)
+				if berr != nil {
+					abort = func() { serverError(w, "could not load BOM", berr) }
+					return errTxAbort
 				}
-				unitArg = uid
+				if len(bomLines) == 0 {
+					uid, uerr := inv.FindOrCreateTestUnit(r.Context(), record.PartNumberID, record.SerialNumber)
+					if uerr != nil {
+						abort = func() { serverError(w, "could not record unit", uerr) }
+						return errTxAbort
+					}
+					unitArg = &uid
+				} else {
+					uid, uerr := inv.FindUnitIDBySerial(r.Context(), record.PartNumberID, record.SerialNumber)
+					if uerr != nil {
+						abort = func() { serverError(w, "could not look up unit", uerr) }
+						return errTxAbort
+					}
+					unitArg = uid
+				}
 			}
 		}
-	}
-	if unitArg != nil {
-		lotArg, buildArg = nil, nil // Q8: provenance lives on the unit, not the record
-	}
-	if err := svc.UpdateRecordAfterSave(r.Context(), recordID, records.RecordSave{
-		RecordDate: rd, RecordType: recordType, Notes: notes, InstrumentType: instrumentType,
-		LotID: lotArg, BuildID: buildArg, UnitID: unitArg, NextDueDate: nextDue,
+		if unitArg != nil {
+			lotArg, buildArg = nil, nil // Q8: provenance lives on the unit, not the record
+		}
+		if err := svc.UpdateRecordAfterSave(r.Context(), recordID, records.RecordSave{
+			RecordDate: rd, RecordType: recordType, Notes: notes, InstrumentType: instrumentType,
+			LotID: lotArg, BuildID: buildArg, UnitID: unitArg, NextDueDate: nextDue,
+		}); err != nil {
+			abort = func() { serverError(w, "could not save record", err) }
+			return errTxAbort
+		}
+		return nil
 	}); err != nil {
-		serverError(w, "could not save record", err)
-		return
-	}
-	if err := tx.Commit(); err != nil {
-		serverError(w, "commit error", err)
+		if abort != nil {
+			abort()
+		} else {
+			serverError(w, "commit error", err)
+		}
 		return
 	}
 
@@ -675,140 +681,141 @@ func (h *Handler) ResyncRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		serverError(w, "could not start transaction", err)
-		return
-	}
-	defer tx.Rollback()
-	svc := records.New(tx)
+	var abort func()
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := records.New(tx)
 
-	// Claim the WIP record first, like SaveResults (#191): the row lock serializes against
-	// Lock/Complete and a concurrent save, so the reads below can't go stale before the writes.
-	claimed, err := svc.ClaimRecord(r.Context(), recordID)
-	if err != nil {
-		serverError(w, "resync error", err)
-		return
-	}
-	got, err := svc.GetRecord(r.Context(), recordID)
-	if err == sql.ErrNoRows {
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		serverError(w, "query error", err)
-		return
-	}
-	if !claimed {
-		http.Redirect(w, r, fmt.Sprintf("/records/%d", recordID), http.StatusSeeOther)
-		return
-	}
-	record := testRecord(got)
-
-	hdr, err := svc.GetFormHeader(r.Context(), record.FormID)
-	if err != nil {
-		serverError(w, "query error", err)
-		return
-	}
-	form := testForm(hdr)
-
-	// Live definition (full) and the record's existing snapshot rows.
-	steps, err := h.loadSteps(r.Context(), svc, record.FormID)
-	if err != nil {
-		serverError(w, "query error", err)
-		return
-	}
-	existing := map[int]int{} // form_row_id -> result row id
-	saved, err := svc.ListResults(r.Context(), recordID)
-	if err != nil {
-		serverError(w, "query error", err)
-		return
-	}
-	emptyRows := map[int]int{} // form_row_id -> result row id, for rows with no recorded value or comment
-	for _, x := range saved {
-		existing[x.FormRowID] = x.ID
-		if x.Result == "" && x.Comment == "" {
-			emptyRows[x.FormRowID] = x.ID
+		// Claim the WIP record first, like SaveResults (#191): the row lock serializes against
+		// Lock/Complete and a concurrent save, so the reads below can't go stale before the writes.
+		claimed, err := svc.ClaimRecord(r.Context(), recordID)
+		if err != nil {
+			abort = func() { serverError(w, "resync error", err) }
+			return errTxAbort
 		}
-	}
-
-	// Walk the form's CURRENT order so newly added steps are materialized too.
-	results := testResults(saved)
-	stepSet := recordStepSet(results, steps)
-	var refresh []int
-	for _, tid := range form.OrderedTestIDs() {
-		step, ok := steps[tid]
-		if !ok {
-			continue
+		got, err := svc.GetRecord(r.Context(), recordID)
+		if err == sql.ErrNoRows {
+			abort = func() { http.NotFound(w, r) }
+			return errTxAbort
 		}
-		if step.Archived {
-			// Keep an archived step only if it recorded a value; drop its empty row so it leaves the record.
-			if rowID, ok := emptyRows[tid]; ok {
-				if err := svc.DeleteResult(r.Context(), rowID); err != nil {
-					serverError(w, "resync error", err)
-					return
+		if err != nil {
+			abort = func() { serverError(w, "query error", err) }
+			return errTxAbort
+		}
+		if !claimed {
+			abort = func() { http.Redirect(w, r, fmt.Sprintf("/records/%d", recordID), http.StatusSeeOther) }
+			return errTxAbort
+		}
+		record := testRecord(got)
+
+		hdr, err := svc.GetFormHeader(r.Context(), record.FormID)
+		if err != nil {
+			abort = func() { serverError(w, "query error", err) }
+			return errTxAbort
+		}
+		form := testForm(hdr)
+
+		// Live definition (full) and the record's existing snapshot rows.
+		steps, err := h.loadSteps(r.Context(), svc, record.FormID)
+		if err != nil {
+			abort = func() { serverError(w, "query error", err) }
+			return errTxAbort
+		}
+		existing := map[int]int{} // form_row_id -> result row id
+		saved, err := svc.ListResults(r.Context(), recordID)
+		if err != nil {
+			abort = func() { serverError(w, "query error", err) }
+			return errTxAbort
+		}
+		emptyRows := map[int]int{} // form_row_id -> result row id, for rows with no recorded value or comment
+		for _, x := range saved {
+			existing[x.FormRowID] = x.ID
+			if x.Result == "" && x.Comment == "" {
+				emptyRows[x.FormRowID] = x.ID
+			}
+		}
+
+		// Walk the form's CURRENT order so newly added steps are materialized too.
+		results := testResults(saved)
+		stepSet := recordStepSet(results, steps)
+		var refresh []int
+		for _, tid := range form.OrderedTestIDs() {
+			step, ok := steps[tid]
+			if !ok {
+				continue
+			}
+			if step.Archived {
+				// Keep an archived step only if it recorded a value; drop its empty row so it leaves the record.
+				if rowID, ok := emptyRows[tid]; ok {
+					if err := svc.DeleteResult(r.Context(), rowID); err != nil {
+						abort = func() { serverError(w, "resync error", err) }
+						return errTxAbort
+					}
+				}
+				continue
+			}
+			if step.Type == 0 && !stepAppliesToRecord(step.InstrumentTypes, record.InstrumentType) {
+				continue
+			}
+			stepSet[tid] = step // resolve against the definition this row is refreshed to
+			refresh = append(refresh, tid)
+		}
+
+		// #468: re-evaluate bounds and P/F against the refreshed definition and the record's own results. No
+		// query runs here: a query-derived value keeps what the last save stored until the next edit + save —
+		// unless that field's definition changed, when the stored value belongs to the old query.
+		rc := recordStepCtx(results, &record, &form)
+		for _, tid := range refresh {
+			old, step := results[tid], steps[tid]
+			if old == nil {
+				continue
+			}
+			ev := rc.stored[tid]
+			if old.SpecMin != step.SpecMin {
+				ev.Min = ""
+			}
+			if old.SpecNom != step.SpecNom {
+				ev.Nom = ""
+			}
+			if old.SpecMax != step.SpecMax {
+				ev.Max = ""
+			}
+			rc.stored[tid] = ev
+		}
+		res := newStepResolver(stepSet, rc)
+		for _, tid := range refresh {
+			step := steps[tid]
+			rs := res.step(tid)
+			if rowID, ok := existing[tid]; ok {
+				ev := records.ResultEvals{Min: rs.Evals.Min, Nom: rs.Evals.Nom, Max: rs.Evals.Max}
+				passFail := rs.passFail(results[tid].Result, step.PFType)
+				if err := svc.RefreshResult(r.Context(), rowID, resultDef(step), ev, passFail); err != nil {
+					abort = func() { serverError(w, "resync error", err) }
+					return errTxAbort
+				}
+			} else {
+				// Step added to the form since this record was created — materialize an empty row.
+				if err := svc.InsertResult(r.Context(), recordID, tid, resultDef(step), nil, nil, nil); err != nil {
+					abort = func() { serverError(w, "resync error", err) }
+					return errTxAbort
 				}
 			}
-			continue
 		}
-		if step.Type == 0 && !stepAppliesToRecord(step.InstrumentTypes, record.InstrumentType) {
-			continue
-		}
-		stepSet[tid] = step // resolve against the definition this row is refreshed to
-		refresh = append(refresh, tid)
-	}
 
-	// #468: re-evaluate bounds and P/F against the refreshed definition and the record's own results. No
-	// query runs here: a query-derived value keeps what the last save stored until the next edit + save —
-	// unless that field's definition changed, when the stored value belongs to the old query.
-	rc := recordStepCtx(results, &record, &form)
-	for _, tid := range refresh {
-		old, step := results[tid], steps[tid]
-		if old == nil {
-			continue
+		// Refresh the record's step-order snapshot so newly added steps appear on edit/view.
+		// Re-pulling the live definition also re-captures the form's current revision (#260):
+		// the snapshot now represents that revision.
+		if err := svc.ResyncRecordHeader(r.Context(), recordID, form.TestOrder, form.Revision); err != nil {
+			abort = func() { serverError(w, "resync error", err) }
+			return errTxAbort
 		}
-		ev := rc.stored[tid]
-		if old.SpecMin != step.SpecMin {
-			ev.Min = ""
-		}
-		if old.SpecNom != step.SpecNom {
-			ev.Nom = ""
-		}
-		if old.SpecMax != step.SpecMax {
-			ev.Max = ""
-		}
-		rc.stored[tid] = ev
-	}
-	res := newStepResolver(stepSet, rc)
-	for _, tid := range refresh {
-		step := steps[tid]
-		rs := res.step(tid)
-		if rowID, ok := existing[tid]; ok {
-			ev := records.ResultEvals{Min: rs.Evals.Min, Nom: rs.Evals.Nom, Max: rs.Evals.Max}
-			passFail := rs.passFail(results[tid].Result, step.PFType)
-			if err := svc.RefreshResult(r.Context(), rowID, resultDef(step), ev, passFail); err != nil {
-				serverError(w, "resync error", err)
-				return
-			}
+
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
 		} else {
-			// Step added to the form since this record was created — materialize an empty row.
-			if err := svc.InsertResult(r.Context(), recordID, tid, resultDef(step), nil, nil, nil); err != nil {
-				serverError(w, "resync error", err)
-				return
-			}
+			serverError(w, "resync error", err)
 		}
-	}
-
-	// Refresh the record's step-order snapshot so newly added steps appear on edit/view.
-	// Re-pulling the live definition also re-captures the form's current revision (#260):
-	// the snapshot now represents that revision.
-	if err := svc.ResyncRecordHeader(r.Context(), recordID, form.TestOrder, form.Revision); err != nil {
-		serverError(w, "resync error", err)
-		return
-	}
-
-	if err := tx.Commit(); err != nil {
-		serverError(w, "resync error", err)
 		return
 	}
 

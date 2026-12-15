@@ -55,7 +55,8 @@ func (h *Handler) LockForm(w http.ResponseWriter, r *http.Request) {
 		username = u.Username
 	}
 
-	if err := h.recordsTx(r.Context(), func(svc *records.Service) error {
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := records.New(tx)
 		locked, err := svc.LockForm(r.Context(), formID)
 		if err != nil || !locked {
 			return err
@@ -93,7 +94,8 @@ func (h *Handler) UnlockForm(w http.ResponseWriter, r *http.Request) {
 		username = u.Username
 	}
 
-	if err := h.recordsTx(r.Context(), func(svc *records.Service) error {
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := records.New(tx)
 		unlocked, err := svc.UnlockForm(r.Context(), formID)
 		if err != nil || !unlocked {
 			return err
@@ -204,31 +206,33 @@ func (h *Handler) CreateForm(w http.ResponseWriter, r *http.Request) {
 
 	sourceID, _ := strconv.Atoi(r.FormValue("source_id")) // 0 = blank form
 
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		serverError(w, "tx error", err)
-		return
-	}
-	svc := records.New(tx)
+	var abort func()
+	var newID int
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := records.New(tx)
 
-	// If copying from a source, carry over form-level settings.
-	newID, err := svc.InsertForm(r.Context(), pnid, sourceID)
-	if err != nil {
-		tx.Rollback()
-		serverError(w, "create error", err)
-		return
-	}
-
-	if sourceID > 0 {
-		if err := h.copyFormSteps(r.Context(), svc, sourceID, newID); err != nil {
-			tx.Rollback()
-			serverError(w, "copy error", err)
-			return
+		// If copying from a source, carry over form-level settings.
+		var err error
+		newID, err = svc.InsertForm(r.Context(), pnid, sourceID)
+		if err != nil {
+			abort = func() { serverError(w, "create error", err) }
+			return errTxAbort
 		}
-	}
 
-	if err := tx.Commit(); err != nil {
-		serverError(w, "commit error", err)
+		if sourceID > 0 {
+			if err := h.copyFormSteps(r.Context(), svc, sourceID, newID); err != nil {
+				abort = func() { serverError(w, "copy error", err) }
+				return errTxAbort
+			}
+		}
+
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			serverError(w, "commit error", err)
+		}
 		return
 	}
 
@@ -297,29 +301,31 @@ func (h *Handler) CreateDuplicate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		serverError(w, "tx error", err)
-		return
-	}
-	svc := records.New(tx)
+	var abort func()
+	var newFormID int
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := records.New(tx)
 
-	// Carry over form-level settings from the source form.
-	newFormID, err := svc.InsertForm(r.Context(), pnid, sourceID)
-	if err != nil {
-		tx.Rollback()
-		serverError(w, "insert error", err)
-		return
-	}
+		// Carry over form-level settings from the source form.
+		var err error
+		newFormID, err = svc.InsertForm(r.Context(), pnid, sourceID)
+		if err != nil {
+			abort = func() { serverError(w, "insert error", err) }
+			return errTxAbort
+		}
 
-	if err := h.copyFormSteps(r.Context(), svc, sourceID, newFormID); err != nil {
-		tx.Rollback()
-		serverError(w, "copy error", err)
-		return
-	}
+		if err := h.copyFormSteps(r.Context(), svc, sourceID, newFormID); err != nil {
+			abort = func() { serverError(w, "copy error", err) }
+			return errTxAbort
+		}
 
-	if err := tx.Commit(); err != nil {
-		serverError(w, "commit error", err)
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			serverError(w, "commit error", err)
+		}
 		return
 	}
 

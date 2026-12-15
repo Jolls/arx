@@ -539,21 +539,6 @@ func replaceDocControlData(root, name string, data []byte) error {
 	return nil
 }
 
-// attachmentTx runs fn against an attachments service bound to one transaction.
-// Attachment INSERTs and soft-deletes go through here with the Ensure*Primary that
-// follows them, so a failure can't leave the write done but the primary stale (#121).
-func (h *Handler) attachmentTx(ctx context.Context, fn func(*attachments.Service) error) error {
-	tx, err := h.beginTx(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := fn(attachments.New(tx)); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 // deleteAttachmentFileIfUnshared removes root/<strippedName> unless inUse (the
 // Handler.partFileInUse / companyFileInUse) reports another active row still has
 // fullFileName (e.g. via the "Link to existing file" import flow), in which case

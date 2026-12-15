@@ -328,62 +328,57 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		h.renderError(w, r, "Error starting transaction: "+err.Error())
-		return
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			tx.Rollback()
-		}
-	}()
+	var abort func()
+	var linkedRecord int
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 
-	// #191: lock the return record before performBuild locks part rows — the same
-	// order SaveResults uses (record, then parts), so the two can't deadlock.
-	if recID, convErr := strconv.Atoi(fv(r, "return_record")); convErr == nil {
-		if err := inventory.New(tx).LockRecord(r.Context(), recID); err != nil {
-			h.renderError(w, r, "Error locking test record: "+err.Error())
-			return
-		}
-	}
-
-	buildID, outputLotID, err := h.performBuild(r, tx, partID, outputLotTracked, qty, *buildDate, note, lines, lotPicks)
-	if err != nil {
-		h.renderError(w, r, "Error recording build: "+err.Error())
-		return
-	}
-
-	// #677: when this build was launched from a test record ("Build this unit"),
-	// link the record to the build (and its output lot, if any) in the same tx so
-	// the tested unit traces back to what it consumed. A stale/forged/locked
-	// return_record (or one whose part doesn't match) is skipped silently — it must
-	// never block a build.
-	linkedRecord := 0
-	if rr := fv(r, "return_record"); rr != "" {
-		if recID, convErr := strconv.Atoi(rr); convErr == nil {
-			var lotArg *int
-			if outputLotTracked {
-				lotArg = &outputLotID
-			}
-			// #191: one conditional write, so a lock landing mid-build is honored.
-			linked, err := inventory.New(tx).LinkRecordToBuild(r.Context(), recID, partID, lotArg, buildID)
-			if err != nil {
-				h.renderError(w, r, "Error linking build to test record: "+err.Error())
-				return
-			}
-			if linked {
-				linkedRecord = recID
+		// #191: lock the return record before performBuild locks part rows — the same
+		// order SaveResults uses (record, then parts), so the two can't deadlock.
+		if recID, convErr := strconv.Atoi(fv(r, "return_record")); convErr == nil {
+			if err := inventory.New(tx).LockRecord(r.Context(), recID); err != nil {
+				abort = func() { h.renderError(w, r, "Error locking test record: "+err.Error()) }
+				return errTxAbort
 			}
 		}
-	}
 
-	if err := tx.Commit(); err != nil {
-		h.renderError(w, r, "Error saving build: "+err.Error())
+		buildID, outputLotID, err := h.performBuild(r, tx, partID, outputLotTracked, qty, *buildDate, note, lines, lotPicks)
+		if err != nil {
+			abort = func() { h.renderError(w, r, "Error recording build: "+err.Error()) }
+			return errTxAbort
+		}
+
+		// #677: when this build was launched from a test record ("Build this unit"),
+		// link the record to the build (and its output lot, if any) in the same tx so
+		// the tested unit traces back to what it consumed. A stale/forged/locked
+		// return_record (or one whose part doesn't match) is skipped silently — it must
+		// never block a build.
+		if rr := fv(r, "return_record"); rr != "" {
+			if recID, convErr := strconv.Atoi(rr); convErr == nil {
+				var lotArg *int
+				if outputLotTracked {
+					lotArg = &outputLotID
+				}
+				// #191: one conditional write, so a lock landing mid-build is honored.
+				linked, err := inventory.New(tx).LinkRecordToBuild(r.Context(), recID, partID, lotArg, buildID)
+				if err != nil {
+					abort = func() { h.renderError(w, r, "Error linking build to test record: "+err.Error()) }
+					return errTxAbort
+				}
+				if linked {
+					linkedRecord = recID
+				}
+			}
+		}
+
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			h.renderError(w, r, "Error saving build: "+err.Error())
+		}
 		return
 	}
-	committed = true
 	if linkedRecord != 0 {
 		// ?built=1 tells the record editor this is the return leg of "Build this unit"
 		// so it can auto-restore the in-progress draft instead of prompting (#677).
