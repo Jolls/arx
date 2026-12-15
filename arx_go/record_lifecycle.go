@@ -14,20 +14,6 @@ import (
 	"arx/internal/records"
 )
 
-// recordsTx runs fn against a records service bound to one transaction, so a state change and the
-// audit event that records it commit or roll back together.
-func (h *Handler) recordsTx(ctx context.Context, fn func(*records.Service) error) error {
-	tx, err := h.beginTx(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := fn(records.New(tx)); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 // LockRecord — POST /records/{id}/lock
 // Sets locked=1 on the record and writes a 'locked' event to record_events.
 func (h *Handler) LockRecord(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +57,8 @@ func (h *Handler) ApproveRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.recordsTx(r.Context(), func(svc *records.Service) error {
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := records.New(tx)
 		approved, err := svc.ApproveRecord(r.Context(), recordID)
 		if err != nil || !approved {
 			return err
@@ -129,7 +116,8 @@ func (h *Handler) UnlockRecord(w http.ResponseWriter, r *http.Request) {
 		username = u.Username
 	}
 
-	if err := h.recordsTx(r.Context(), func(svc *records.Service) error {
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := records.New(tx)
 		unlocked, err := svc.UnlockRecord(r.Context(), recordID, reviewer)
 		if err != nil || !unlocked {
 			return err
@@ -284,36 +272,26 @@ func (h *Handler) loadEventSnapshots(ctx context.Context, recordID int) (map[int
 // captures the result snapshot (#251) — all in a single tx. When formID > 0 the UPDATE is
 // scoped to that form (bulk complete). Returns true if the record was newly completed.
 func (h *Handler) completeRecordTx(ctx context.Context, recordID, formID int, username string) (bool, error) {
-	tx, err := h.beginTx(ctx)
-	if err != nil {
-		return false, err
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			tx.Rollback()
-		}
-	}()
+	var completed bool
+	if err := h.inTx(ctx, func(tx *txLogger) error {
+		// #677/#687 — the lot-tracked-needs-a-lot gate is disabled for 0.6.0: the lot/build
+		// picker UI is hidden (unfinished, deferred to v0.7.0 #702), so there's no way for a
+		// user to satisfy this check. Re-enable alongside the picker. See
+		// docs/plans/677-hide-testrecord-lot-linkage.md
 
-	// #677/#687 — the lot-tracked-needs-a-lot gate is disabled for 0.6.0: the lot/build
-	// picker UI is hidden (unfinished, deferred to v0.7.0 #702), so there's no way for a
-	// user to satisfy this check. Re-enable alongside the picker. See
-	// docs/plans/677-hide-testrecord-lot-linkage.md
-
-	svc := records.New(tx)
-	completed, err := svc.CompleteRecord(ctx, recordID, formID)
-	if err != nil {
-		return false, err
-	}
-	if completed {
-		if err := h.logCompletionSnapshot(ctx, svc, recordID, username); err != nil {
-			return false, err
+		svc := records.New(tx)
+		var err error
+		completed, err = svc.CompleteRecord(ctx, recordID, formID)
+		if err != nil {
+			return err
 		}
-	}
-	if err := tx.Commit(); err != nil {
+		if completed {
+			return h.logCompletionSnapshot(ctx, svc, recordID, username)
+		}
+		return nil
+	}); err != nil {
 		return false, err
 	}
-	committed = true
 	return completed, nil
 }
 

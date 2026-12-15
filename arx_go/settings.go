@@ -304,15 +304,9 @@ func (h *Handler) loadAttachmentCategories(ctx context.Context) []string {
 // saveAttachmentCategories replaces the attachment_category rows with cats, in
 // order, keeping the first of any repeated name.
 func (h *Handler) saveAttachmentCategories(ctx context.Context, cats []string) error {
-	tx, err := h.beginTx(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := settings.New(tx).ReplaceAttachmentCategories(ctx, cats); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return h.inTx(ctx, func(tx *txLogger) error {
+		return settings.New(tx).ReplaceAttachmentCategories(ctx, cats)
+	})
 }
 
 // SettingsDigiKeySave persists the shop's DigiKey API client ID/secret to

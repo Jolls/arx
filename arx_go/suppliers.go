@@ -454,7 +454,8 @@ func (h *Handler) SupplierAttachmentCreate(w http.ResponseWriter, r *http.Reques
 
 	supplierID, err := strconv.Atoi(id)
 	if err == nil {
-		err = h.attachmentTx(r.Context(), func(s *attachments.Service) error {
+		err = h.inTx(r.Context(), func(tx *txLogger) error {
+			s := attachments.New(tx)
 			if err := s.CreateCompanyAttachment(r.Context(), attachments.CompanyAttachment{SupplierID: supplierID,
 				FilePath: filePath, Notes: notes, SortOrder: sortOrderVal, Hash: hash}); err != nil {
 				return err
@@ -509,7 +510,8 @@ func (h *Handler) SupplierAttachmentDelete(w http.ResponseWriter, r *http.Reques
 		attID, err = strconv.Atoi(r.PathValue("attID"))
 	}
 	if err == nil {
-		err = h.attachmentTx(r.Context(), func(s *attachments.Service) error {
+		err = h.inTx(r.Context(), func(tx *txLogger) error {
+			s := attachments.New(tx)
 			if err := s.DeleteCompanyAttachment(r.Context(), attID, supplierID); err != nil {
 				return err
 			}

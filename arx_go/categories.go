@@ -69,20 +69,13 @@ func categoriesInUse(usage map[string]int, keep map[string]bool) []string {
 // savePartCategories upserts cats (in order) and deletes codes not in cats, in
 // one transaction. FK_part_category rejects deleting a code a part still uses.
 func (h *Handler) savePartCategories(ctx context.Context, cats []models.Category) error {
-	tx, err := h.beginTx(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	svcCats := make([]parts.Category, 0, len(cats))
-	for _, c := range cats {
-		svcCats = append(svcCats, serviceCategory(c))
-	}
-	if err := parts.New(tx).SaveCategories(ctx, svcCats); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return h.inTx(ctx, func(tx *txLogger) error {
+		svcCats := make([]parts.Category, 0, len(cats))
+		for _, c := range cats {
+			svcCats = append(svcCats, serviceCategory(c))
+		}
+		return parts.New(tx).SaveCategories(ctx, svcCats)
+	})
 }
 
 // applyCategoryTabs resolves p.Category against the configured categories and

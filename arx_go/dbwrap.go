@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"runtime/debug"
@@ -184,6 +185,7 @@ func (h *Handler) execContext(ctx context.Context, query string, args ...any) (s
 type txLogger struct {
 	*sql.Tx
 	logFn func(string, ...any)
+	done  bool // set by Commit/Rollback; a later Rollback is a silent no-op (no log, nil)
 }
 
 func (t *txLogger) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
@@ -201,9 +203,20 @@ func (t *txLogger) QueryContext(ctx context.Context, query string, args ...any) 
 	return timeQueryErr(ctx, query, func() (*sql.Rows, error) { return t.Tx.QueryContext(ctx, query, args...) })
 }
 
-func (t *txLogger) Commit() error   { t.logFn("COMMIT"); return t.Tx.Commit() }
+func (t *txLogger) Commit() error {
+	t.done = true
+	t.logFn("COMMIT")
+	return t.Tx.Commit()
+}
 
-func (t *txLogger) Rollback() error { t.logFn("ROLLBACK"); return t.Tx.Rollback() }
+func (t *txLogger) Rollback() error {
+	if t.done {
+		return nil
+	}
+	t.done = true
+	t.logFn("ROLLBACK")
+	return t.Tx.Rollback()
+}
 
 func (h *Handler) beginTx(ctx context.Context) (*txLogger, error) {
 	c := h.st().conn
@@ -213,6 +226,25 @@ func (h *Handler) beginTx(ctx context.Context) (*txLogger, error) {
 	}
 	return &txLogger{Tx: tx, logFn: h.logSQL}, nil
 }
+
+// inTx begins a tx, runs fn, commits on nil and rolls back otherwise. fn builds its services over tx,
+// so statement order and locks stay in the handler. fn's error is returned unwrapped. Never call it
+// inside parallel().
+func (h *Handler) inTx(ctx context.Context, fn func(tx *txLogger) error) error {
+	tx, err := h.beginTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// errTxAbort is what an inTx closure returns after it stores the response for an early exit in a
+// local `abort` func. The caller writes that response once inTx has rolled back.
+var errTxAbort = errors.New("transaction aborted")
 
 // handlerDB is the dbq.DBTX the sqlc-generated queries run on outside a
 // transaction (#190), routed through the same logging/timing wrappers; inside

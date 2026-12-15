@@ -126,69 +126,64 @@ func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
 		txnDate = &now
 	}
 
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		h.renderError(w, r, "Error starting transaction: "+err.Error())
-		return
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			tx.Rollback()
+	var abort func()
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+
+		// A lot-tracked part must attribute every adjustment to a lot — same invariant
+		// a build's component consumption enforces — either an existing active lot or
+		// a brand-new one named on the spot (e.g. a cycle count finding stock that isn't
+		// part of any existing lot). Non-lot-tracked parts ignore both fields entirely.
+		var lotID *int
+		if p.IsLotTracked {
+			lotStr := fv(r, "lot_id")
+			newLotNumber := fv(r, "new_lot_number")
+			switch {
+			case lotStr != "" && newLotNumber != "":
+				abort = func() { h.renderError(w, r, "Choose an existing lot or enter a new lot number, not both.") }
+				return errTxAbort
+			case lotStr != "":
+				picked, err := strconv.Atoi(lotStr)
+				if err != nil {
+					abort = func() { h.renderError(w, r, "Invalid lot selection.") }
+					return errTxAbort
+				}
+				okLot, err := h.lotBelongsToPart(r.Context(), tx, picked, partID)
+				if err != nil {
+					abort = func() { h.renderError(w, r, "Error validating lot: "+err.Error()) }
+					return errTxAbort
+				}
+				if !okLot {
+					abort = func() { h.renderError(w, r, "Selected lot is not an active lot of this part.") }
+					return errTxAbort
+				}
+				lotID = &picked
+			case newLotNumber != "":
+				created, err := h.createLot(r.Context(), tx, partID,
+					lotCreateArgs{LotNumber: newLotNumber, Description: "Manual entry"}, nil)
+				if err != nil {
+					abort = func() { h.renderError(w, r, "Error creating lot: "+err.Error()) }
+					return errTxAbort
+				}
+				lotID = &created
+			default:
+				abort = func() { h.renderError(w, r, "This part is lot-controlled — select a lot or enter a new lot number.") }
+				return errTxAbort
+			}
 		}
-	}()
 
-	// A lot-tracked part must attribute every adjustment to a lot — same invariant
-	// a build's component consumption enforces — either an existing active lot or
-	// a brand-new one named on the spot (e.g. a cycle count finding stock that isn't
-	// part of any existing lot). Non-lot-tracked parts ignore both fields entirely.
-	var lotID *int
-	if p.IsLotTracked {
-		lotStr := fv(r, "lot_id")
-		newLotNumber := fv(r, "new_lot_number")
-		switch {
-		case lotStr != "" && newLotNumber != "":
-			h.renderError(w, r, "Choose an existing lot or enter a new lot number, not both.")
-			return
-		case lotStr != "":
-			picked, err := strconv.Atoi(lotStr)
-			if err != nil {
-				h.renderError(w, r, "Invalid lot selection.")
-				return
-			}
-			okLot, err := h.lotBelongsToPart(r.Context(), tx, picked, partID)
-			if err != nil {
-				h.renderError(w, r, "Error validating lot: "+err.Error())
-				return
-			}
-			if !okLot {
-				h.renderError(w, r, "Selected lot is not an active lot of this part.")
-				return
-			}
-			lotID = &picked
-		case newLotNumber != "":
-			created, err := h.createLot(r.Context(), tx, partID,
-				lotCreateArgs{LotNumber: newLotNumber, Description: "Manual entry"}, nil)
-			if err != nil {
-				h.renderError(w, r, "Error creating lot: "+err.Error())
-				return
-			}
-			lotID = &created
-		default:
-			h.renderError(w, r, "This part is lot-controlled — select a lot or enter a new lot number.")
-			return
+		if err := h.recordInventoryTxn(r, tx, partID, "adjustment", qty, *txnDate, "", reason, nil, lotID, nil); err != nil {
+			abort = func() { h.renderError(w, r, "Error recording adjustment: "+err.Error()) }
+			return errTxAbort
 		}
-	}
 
-	if err := h.recordInventoryTxn(r, tx, partID, "adjustment", qty, *txnDate, "", reason, nil, lotID, nil); err != nil {
-		h.renderError(w, r, "Error recording adjustment: "+err.Error())
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			h.renderError(w, r, "Error saving adjustment: "+err.Error())
+		}
 		return
 	}
-
-	if err := tx.Commit(); err != nil {
-		h.renderError(w, r, "Error saving adjustment: "+err.Error())
-		return
-	}
-	committed = true
 	http.Redirect(w, r, "/part/"+id+"/transactions", http.StatusFound)
 }

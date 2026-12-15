@@ -899,85 +899,80 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		h.renderError(w, r, "Error starting transaction: "+err.Error())
+	var abort func()
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+
+		svc := parts.New(tx)
+		// line resolves a form row to a BOM line; ComponentPartID 0 means the
+		// component didn't resolve (no id and no matching part number).
+		line := func(row bomRow) parts.BOMLine {
+			item, _ := strconv.Atoi(row.Item)
+			qty, _ := parseDecimal(row.Qty)
+			var pnid int
+			if row.PNID != "" {
+				pnid, _ = strconv.Atoi(row.PNID)
+			}
+			if pnid == 0 && row.PartPN != "" {
+				ref, _ := svc.GetPartByNumber(r.Context(), row.PartPN)
+				pnid = ref.ID
+			}
+			return parts.BOMLine{LineNumber: item, Qty: qty, ComponentPartID: pnid}
+		}
+
+		deleteSet := map[string]bool{}
+		for _, plidStr := range r.Form["delete_pl[]"] {
+			deleteSet[plidStr] = true
+			plid, err := strconv.Atoi(plidStr)
+			if err == nil {
+				err = svc.DeleteBOMLine(r.Context(), plid, p.ID)
+			}
+			if err != nil {
+				abort = func() { h.renderError(w, r, "Error deleting BOM row: "+err.Error()) }
+				return errTxAbort
+			}
+		}
+
+		for plidStr, row := range extractBOMRows(r.Form, "pl") {
+			if deleteSet[plidStr] {
+				continue
+			}
+			l := line(row)
+			if l.ComponentPartID == 0 {
+				continue
+			}
+			var err error
+			if l.ID, err = strconv.Atoi(plidStr); err == nil {
+				err = svc.UpdateBOMLine(r.Context(), p.ID, l)
+			}
+			if err != nil {
+				abort = func() { h.renderError(w, r, "Error updating BOM row: "+err.Error()) }
+				return errTxAbort
+			}
+		}
+
+		for _, row := range extractBOMRows(r.Form, "new_pl") {
+			if row.PartPN == "" && row.PNID == "" {
+				continue
+			}
+			l := line(row)
+			if l.ComponentPartID == 0 {
+				continue
+			}
+			if err := svc.CreateBOMLine(r.Context(), p.ID, l); err != nil {
+				abort = func() { h.renderError(w, r, "Error inserting BOM row: "+err.Error()) }
+				return errTxAbort
+			}
+		}
+
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			h.renderError(w, r, "Error saving BOM: "+err.Error())
+		}
 		return
 	}
-	committed := false
-	defer func() {
-		if !committed {
-			tx.Rollback()
-		}
-	}()
-
-	svc := parts.New(tx)
-	// line resolves a form row to a BOM line; ComponentPartID 0 means the
-	// component didn't resolve (no id and no matching part number).
-	line := func(row bomRow) parts.BOMLine {
-		item, _ := strconv.Atoi(row.Item)
-		qty, _ := parseDecimal(row.Qty)
-		var pnid int
-		if row.PNID != "" {
-			pnid, _ = strconv.Atoi(row.PNID)
-		}
-		if pnid == 0 && row.PartPN != "" {
-			ref, _ := svc.GetPartByNumber(r.Context(), row.PartPN)
-			pnid = ref.ID
-		}
-		return parts.BOMLine{LineNumber: item, Qty: qty, ComponentPartID: pnid}
-	}
-
-	deleteSet := map[string]bool{}
-	for _, plidStr := range r.Form["delete_pl[]"] {
-		deleteSet[plidStr] = true
-		plid, err := strconv.Atoi(plidStr)
-		if err == nil {
-			err = svc.DeleteBOMLine(r.Context(), plid, p.ID)
-		}
-		if err != nil {
-			h.renderError(w, r, "Error deleting BOM row: "+err.Error())
-			return
-		}
-	}
-
-	for plidStr, row := range extractBOMRows(r.Form, "pl") {
-		if deleteSet[plidStr] {
-			continue
-		}
-		l := line(row)
-		if l.ComponentPartID == 0 {
-			continue
-		}
-		var err error
-		if l.ID, err = strconv.Atoi(plidStr); err == nil {
-			err = svc.UpdateBOMLine(r.Context(), p.ID, l)
-		}
-		if err != nil {
-			h.renderError(w, r, "Error updating BOM row: "+err.Error())
-			return
-		}
-	}
-
-	for _, row := range extractBOMRows(r.Form, "new_pl") {
-		if row.PartPN == "" && row.PNID == "" {
-			continue
-		}
-		l := line(row)
-		if l.ComponentPartID == 0 {
-			continue
-		}
-		if err := svc.CreateBOMLine(r.Context(), p.ID, l); err != nil {
-			h.renderError(w, r, "Error inserting BOM row: "+err.Error())
-			return
-		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		h.renderError(w, r, "Error saving BOM: "+err.Error())
-		return
-	}
-	committed = true
 	http.Redirect(w, r, fmt.Sprintf("/part/%s/bom", id), http.StatusFound)
 }
 
@@ -1201,30 +1196,16 @@ func (h *Handler) PartRollupCost(w http.ResponseWriter, r *http.Request) {
 	}
 	// Write rollup cost back to every assembly visited during the walk (root + all
 	// sub-assemblies) in one statement, so now() gives every assembly the same timestamp.
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		h.renderError(w, r, "Error saving rollup cost: "+err.Error())
-		return
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			tx.Rollback()
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		costs := make(map[int]decimal.Decimal, len(memo))
+		for partID, result := range memo {
+			costs[partID] = result.cost
 		}
-	}()
-	costs := make(map[int]decimal.Decimal, len(memo))
-	for partID, result := range memo {
-		costs[partID] = result.cost
-	}
-	if err := parts.New(tx).SetPartRollups(r.Context(), costs); err != nil {
+		return parts.New(tx).SetPartRollups(r.Context(), costs)
+	}); err != nil {
 		h.renderError(w, r, "Error saving rollup cost: "+err.Error())
 		return
 	}
-	if err := tx.Commit(); err != nil {
-		h.renderError(w, r, "Error saving rollup cost: "+err.Error())
-		return
-	}
-	committed = true
 	http.Redirect(w, r, fmt.Sprintf("/part/%s/bom", id), http.StatusSeeOther)
 }
 
@@ -1516,7 +1497,8 @@ func (h *Handler) insertAttachmentRow(ctx context.Context, partID, fileName, rev
 	if err != nil {
 		return err
 	}
-	return h.attachmentTx(ctx, func(s *attachments.Service) error {
+	return h.inTx(ctx, func(tx *txLogger) error {
+		s := attachments.New(tx)
 		if err := s.CreatePartAttachment(ctx, attachments.PartAttachment{PartID: pid, FileName: fileName,
 			PartRevision: rev, Category: category, SortOrder: oID, Comment: comment,
 			SupplierPartID: supplierPartID, MfgPartID: mfgPartID, Hash: hash}); err != nil {
@@ -1759,7 +1741,8 @@ func (h *Handler) PartAttachmentDelete(w http.ResponseWriter, r *http.Request) {
 	attIDInt, _ := strconv.Atoi(r.PathValue("attID"))
 	partID, err := strconv.Atoi(id)
 	if err == nil {
-		err = h.attachmentTx(r.Context(), func(s *attachments.Service) error {
+		err = h.inTx(r.Context(), func(tx *txLogger) error {
+			s := attachments.New(tx)
 			if err := s.DeletePartAttachment(r.Context(), attIDInt, partID); err != nil {
 				return err
 			}
@@ -2165,34 +2148,34 @@ func (h *Handler) PriceUpdate(w http.ResponseWriter, r *http.Request) {
 	if effectiveDate == "" {
 		effectiveDate = h.userNow(r).Format("2006-01-02")
 	}
-	tx, err := h.beginTx(r.Context())
-	if err != nil {
-		h.renderError(w, r, "Error starting transaction: "+err.Error())
-		return
-	}
-	svc := parts.New(tx)
-	priceID, err := strconv.Atoi(r.PathValue("priceID"))
-	if err == nil {
-		err = svc.SetPriceActive(r.Context(), priceID, p.ID, false)
-	}
-	if err != nil {
-		tx.Rollback()
-		h.renderError(w, r, "Error updating price: "+err.Error())
-		return
-	}
-	priceEA, pricePack := resolvePriceFields(r)
-	err = svc.CreatePrice(r.Context(), p.ID, supplierID, nullableDecimal(r.FormValue("pack_size")), priceEA, pricePack, effectiveDate)
-	if err != nil {
-		tx.Rollback()
-		if isDuplicatePrice(err) {
-			h.renderError(w, r, "A price already exists for this supplier and pack size. Deactivate the existing row first.")
-			return
+	var abort func()
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		svc := parts.New(tx)
+		priceID, err := strconv.Atoi(r.PathValue("priceID"))
+		if err == nil {
+			err = svc.SetPriceActive(r.Context(), priceID, p.ID, false)
 		}
-		h.renderError(w, r, "Error saving price: "+err.Error())
-		return
-	}
-	if err := tx.Commit(); err != nil {
-		h.renderError(w, r, "Error committing price update: "+err.Error())
+		if err != nil {
+			abort = func() { h.renderError(w, r, "Error updating price: "+err.Error()) }
+			return errTxAbort
+		}
+		priceEA, pricePack := resolvePriceFields(r)
+		err = svc.CreatePrice(r.Context(), p.ID, supplierID, nullableDecimal(r.FormValue("pack_size")), priceEA, pricePack, effectiveDate)
+		if err != nil {
+			if isDuplicatePrice(err) {
+				abort = func() { h.renderError(w, r, "A price already exists for this supplier and pack size. Deactivate the existing row first.") }
+				return errTxAbort
+			}
+			abort = func() { h.renderError(w, r, "Error saving price: "+err.Error()) }
+			return errTxAbort
+		}
+		return nil
+	}); err != nil {
+		if abort != nil {
+			abort()
+		} else {
+			h.renderError(w, r, "Error committing price update: "+err.Error())
+		}
 		return
 	}
 	h.ensureDefaultSupplier(r.Context(), p.ID, supplierID)
