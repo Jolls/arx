@@ -79,7 +79,7 @@ func matchedLabel(r inventory.FindResult) string {
 // redirects to it, several list a pick list, none shows a message.
 func (h *Handler) Find(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	data := map[string]any{"ActiveTab": "records", "TestMode": h.cfg().TestMode, "Q": q}
+	data := map[string]any{"ActiveTab": "records", "Q": q}
 	if q != "" {
 		res, err := h.inventory().FindRecords(r.Context(), q)
 		if err != nil {

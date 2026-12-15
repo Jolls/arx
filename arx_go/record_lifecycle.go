@@ -17,9 +17,8 @@ import (
 // LockRecord — POST /records/{id}/lock
 // Sets locked=1 on the record and writes a 'locked' event to record_events.
 func (h *Handler) LockRecord(w http.ResponseWriter, r *http.Request) {
-	recordID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	recordID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -45,9 +44,8 @@ func (h *Handler) LockRecord(w http.ResponseWriter, r *http.Request) {
 // Reviewer sign-off (#249). Requires the can_approve_records permission and a Complete
 // record (is_locked=1, is_approved=0). Sets is_approved=1 and logs an 'approved' event.
 func (h *Handler) ApproveRecord(w http.ResponseWriter, r *http.Request) {
-	recordID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	recordID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -77,9 +75,8 @@ func (h *Handler) ApproveRecord(w http.ResponseWriter, r *http.Request) {
 // Requires a comment, returns the record to WIP, and writes an 'unlocked' event. Unlocking an
 // approved record requires the can_approve_records permission (#249).
 func (h *Handler) UnlockRecord(w http.ResponseWriter, r *http.Request) {
-	recordID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	recordID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -136,9 +133,8 @@ func (h *Handler) UnlockRecord(w http.ResponseWriter, r *http.Request) {
 // Marks multiple WIP records as Complete (is_locked=1) and logs a 'completed' event per record.
 // The form_id guard in the UPDATE ensures records belong to this form.
 func (h *Handler) BulkLockRecords(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	if err := r.ParseForm(); err != nil {

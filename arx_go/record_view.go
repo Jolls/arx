@@ -102,9 +102,8 @@ func stepFromResult(tid int, res *models.TestResult) *models.TestStep {
 
 // RecordsList — GET /forms/{id}/records
 func (h *Handler) RecordsList(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -132,9 +131,7 @@ func (h *Handler) RecordsList(w http.ResponseWriter, r *http.Request) {
 		"Form":        form,
 		"TypeOptions": typeOptions,
 		"LockedCount": lockedCount,
-		"CSRFToken":   h.csrfToken(w, r),
 		"ActiveTab":   "records",
-		"TestMode":    h.cfg().TestMode,
 	})
 }
 
@@ -143,9 +140,8 @@ func (h *Handler) RecordsList(w http.ResponseWriter, r *http.Request) {
 // Filtering/sorting/pagination are done client-side; this returns every active record
 // for the form in the same default order RecordsList used to apply server-side.
 func (h *Handler) RecordsRows(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := pathIDJSON(w, r, "id")
+	if !ok {
 		return
 	}
 	start := time.Now()
@@ -351,9 +347,8 @@ func resolveReadOnlyRows(rows []models.ResultRow, res *stepResolver) {
 
 // RecordDetail — GET /records/{id}
 func (h *Handler) RecordDetail(w http.ResponseWriter, r *http.Request) {
-	recordID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	recordID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -440,18 +435,15 @@ func (h *Handler) RecordDetail(w http.ResponseWriter, r *http.Request) {
 		"CanApproveRecords": canApproveRecords,
 		"PrevID":            prevID,
 		"NextID":            nextID,
-		"CSRFToken":         h.csrfToken(w, r),
 		"ActiveTab":         "records",
-		"TestMode":          h.cfg().TestMode,
 		"DebugMode":         h.cfg().DebugMode,
 	})
 }
 
 // RecordPrint — GET /records/{id}/print
 func (h *Handler) RecordPrint(w http.ResponseWriter, r *http.Request) {
-	recordID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	recordID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -660,9 +652,8 @@ func (h *Handler) recordLinkageArgs(r *http.Request, inv *inventory.Service, par
 
 // EditRecord — GET /records/{id}/edit
 func (h *Handler) EditRecord(w http.ResponseWriter, r *http.Request) {
-	recordID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	recordID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -743,9 +734,7 @@ func (h *Handler) EditRecord(w http.ResponseWriter, r *http.Request) {
 		"Rows":                resultRows,
 		"Trace":               trace,
 		"StepCtx":             pageCtx,
-		"CSRFToken":           h.csrfToken(w, r),
 		"ActiveTab":           "records",
-		"TestMode":            h.cfg().TestMode,
 		"ImageRootConfigured": h.cfg().ImageRoot != "",
 	})
 }

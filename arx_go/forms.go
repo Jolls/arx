@@ -16,7 +16,6 @@ import (
 func (h *Handler) FormsList(w http.ResponseWriter, r *http.Request) {
 	h.renderRecords(w, r, "index.html", map[string]any{
 		"ActiveTab": "records",
-		"TestMode":  h.cfg().TestMode,
 	})
 }
 
@@ -44,9 +43,8 @@ func (h *Handler) FormsRows(w http.ResponseWriter, r *http.Request) {
 // LockForm — POST /forms/{id}/lock
 // Sets locked=1 on the form and writes a 'locked' event to form_events.
 func (h *Handler) LockForm(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -73,9 +71,8 @@ func (h *Handler) LockForm(w http.ResponseWriter, r *http.Request) {
 // UnlockForm — POST /forms/{id}/unlock
 // Requires a comment, sets locked=0, and writes an 'unlocked' event to form_events.
 func (h *Handler) UnlockForm(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -177,9 +174,7 @@ func (h *Handler) NewForm(w http.ResponseWriter, r *http.Request) {
 	h.renderRecords(w, r, "form_new.html", map[string]any{
 		"PNs":         pns,
 		"SourceForms": sourceForms,
-		"CSRFToken":   h.csrfToken(w, r),
 		"ActiveTab":   "records",
-		"TestMode":    h.cfg().TestMode,
 	})
 }
 
@@ -241,9 +236,8 @@ func (h *Handler) CreateForm(w http.ResponseWriter, r *http.Request) {
 
 // DuplicateForm — GET /forms/{id}/duplicate
 func (h *Handler) DuplicateForm(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -270,18 +264,15 @@ func (h *Handler) DuplicateForm(w http.ResponseWriter, r *http.Request) {
 		"Form":      form,
 		"StepCount": stepCount,
 		"PNs":       pns,
-		"CSRFToken": h.csrfToken(w, r),
 		"ActiveTab": "records",
-		"TestMode":  h.cfg().TestMode,
 	})
 }
 
 // CreateDuplicate — POST /forms/{id}/duplicate
 // Copies all steps from the source form into a new form with the chosen PN.
 func (h *Handler) CreateDuplicate(w http.ResponseWriter, r *http.Request) {
-	sourceID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	sourceID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	if err := r.ParseForm(); err != nil {

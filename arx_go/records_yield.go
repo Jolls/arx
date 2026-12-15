@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"net/http"
 	"sort"
-	"strconv"
 	"time"
 )
 
@@ -84,9 +83,8 @@ func computeYieldBuckets(records []yieldRecord, grouped bool) (total yieldBucket
 // Shows total/passed/failed record counts and first-pass yield % for a form
 // over a selectable date range, optionally broken down by month.
 func (h *Handler) RecordsYieldSummary(w http.ResponseWriter, r *http.Request) {
-	formID, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	formID, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 
@@ -125,6 +123,5 @@ func (h *Handler) RecordsYieldSummary(w http.ResponseWriter, r *http.Request) {
 		"FromStr":   filters.FromStr,
 		"ToStr":     filters.ToStr,
 		"ActiveTab": "records",
-		"TestMode":  h.cfg().TestMode,
 	})
 }

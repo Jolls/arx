@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.130] - 2026-12-15
+### Changed
+- The non-parts domains (records, forms, suppliers, contacts, POs, settings users) use `pathID`/`pathIDJSON`/`loadErr`, and page maps no longer pass the `TestMode`/`CSRFToken` keys that `render`/`renderRecords` already set; a lint test enforces both across `arx_go`. A non-numeric path id on the converted endpoints (records, forms, popouts, PO-line rows, supplier attachment delete, settings users) now shows the 404 page (JSON endpoints: 404 `{"error":"Not found"}`) instead of a plain-text 404, or a 400 for the form-history and record attach-step endpoints. Supplier/contact load failures read "Error loading supplier/contact: …" ([#531](https://github.com/Jolls/arx/issues/531))
+### Fixed
+- The 404 page no longer drops a new session's CSRF cookie, so its forms (e.g. logout) pass CSRF ([#531](https://github.com/Jolls/arx/issues/531))
+
 ## [0.8.129] - 2026-12-15
 ### Changed
 - Request helpers `pathID`/`pathIDJSON`/`loadErr` and part-page helpers `partTab`/`partForWrite` replace the per-handler id parsing, part loading and tab-gate boilerplate across the parts domain; `render` takes a `map[string]any`. A non-numeric id in a part URL now shows the 404 page (JSON endpoints: 404 `{"error":"Not found"}`), and part load failures read "Error loading part: …" ([#510](https://github.com/Jolls/arx/issues/510))
