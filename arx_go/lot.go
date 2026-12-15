@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
-	"strconv"
 	"time"
 
 	"arx/internal/inventory"
@@ -117,14 +117,9 @@ func (h *Handler) genealogyTraceRoots(ctx context.Context, roots []traceRoot, an
 // PartLots — GET /part/{id}/lots. Lists a lot-controlled part's lots, each linking
 // to its genealogy trace.
 func (h *Handler) PartLots(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	var lots []LotRow
 	var hasSources map[int]bool
-	p, backURL, backLabel, ok := h.partTabPage(w, r, id, "lots", func(ctx context.Context) error {
-		pid, err := strconv.Atoi(id)
-		if err != nil {
-			return err
-		}
+	data, _, ok := h.partTab(w, r, "lots", func(ctx context.Context, pid int) (err error) {
 		if lots, err = h.lotsForPart(ctx, pid); err != nil {
 			return pageErr("Error retrieving lots", err)
 		}
@@ -138,24 +133,20 @@ func (h *Handler) PartLots(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.render(w, r, "parts/part_lots.html", map[string]any{
-		"Part": p, "Lots": lots, "HasSources": hasSources,
-		"ActiveTab": "parts", "ActiveDetailTab": "lots",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
-	})
+	data["Lots"] = lots
+	data["HasSources"] = hasSources
+	h.render(w, r, "parts/part_lots.html", data)
 }
 
 // PartLotTrace — GET /part/{id}/lots/{lotID}. Shows one lot's genealogy: its
 // ancestors (recursed to raw vendor lots) and descendants.
 func (h *Handler) PartLotTrace(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "lots")
+	data, p, ok := h.partTab(w, r, "lots", nil)
 	if !ok {
 		return
 	}
-	lotID, err := strconv.Atoi(r.PathValue("lotID"))
-	if err != nil {
-		h.renderError(w, r, "Invalid lot id")
+	lotID, ok := h.pathID(w, r, "lotID")
+	if !ok {
 		return
 	}
 	lot, found, err := h.fetchLotRow(r.Context(), lotID)
@@ -191,20 +182,18 @@ func (h *Handler) PartLotTrace(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, err.Error())
 		return
 	}
-	h.render(w, r, "parts/part_lot_trace.html", map[string]any{
-		"Part": p, "Lot": lot, "Ancestors": ancestors, "Descendants": descendants, "Units": units,
+	maps.Copy(data, map[string]any{
+		"Lot": lot, "Ancestors": ancestors, "Descendants": descendants, "Units": units,
 		"TypeOptions": typeOptions,
-		"ActiveTab":   "parts", "ActiveDetailTab": "lots",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
 	})
+	h.render(w, r, "parts/part_lot_trace.html", data)
 }
 
 // LotRecordsRows — GET /api/part/{id}/lots/{lotID}/records/rows. JSON rows for
 // the records table on the lot trace page (#875).
 func (h *Handler) LotRecordsRows(w http.ResponseWriter, r *http.Request) {
-	lotID, err := strconv.Atoi(r.PathValue("lotID"))
-	if err != nil {
-		http.NotFound(w, r)
+	lotID, ok := pathIDJSON(w, r, "lotID")
+	if !ok {
 		return
 	}
 	out, err := h.scopedRecordsRows(r.Context(), records.ScopeLot, lotID)
@@ -219,14 +208,12 @@ func (h *Handler) LotRecordsRows(w http.ResponseWriter, r *http.Request) {
 // Description and Vendor Lot (#701) — the only two free-text fields set at
 // creation that are safe to revise after the fact.
 func (h *Handler) LotEdit(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "lots")
+	data, p, ok := h.partTab(w, r, "lots", nil)
 	if !ok {
 		return
 	}
-	lotID, err := strconv.Atoi(r.PathValue("lotID"))
-	if err != nil {
-		h.renderError(w, r, "Invalid lot id")
+	lotID, ok := h.pathID(w, r, "lotID")
+	if !ok {
 		return
 	}
 	lot, found, err := h.fetchLotRow(r.Context(), lotID)
@@ -238,25 +225,19 @@ func (h *Handler) LotEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Lot not found for this part")
 		return
 	}
-	h.render(w, r, "parts/part_lot_edit.html", map[string]any{
-		"Part": p, "Lot": lot,
-		"ActiveTab": "parts", "ActiveDetailTab": "lots",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
-		"CSRFToken": h.csrfToken(w, r),
-	})
+	data["Lot"] = lot
+	h.render(w, r, "parts/part_lot_edit.html", data)
 }
 
 // LotUpdate — POST /part/{id}/lots/{lotID}. Saves Lot Description and Vendor
 // Lot; every other lot field is read-only (#701).
 func (h *Handler) LotUpdate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, ok := h.requireTab(w, r, id, "lots")
+	p, ok := h.partForWrite(w, r, "lots")
 	if !ok {
 		return
 	}
-	lotID, err := strconv.Atoi(r.PathValue("lotID"))
-	if err != nil {
-		h.renderError(w, r, "Invalid lot id")
+	lotID, ok := h.pathID(w, r, "lotID")
+	if !ok {
 		return
 	}
 	lot, found, err := h.fetchLotRow(r.Context(), lotID)
@@ -276,7 +257,7 @@ func (h *Handler) LotUpdate(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error saving lot: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/lots/%d", id, lotID), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/lots/%d", p.ID, lotID), http.StatusFound)
 }
 
 // appendLotNote appends one entry to a lot's notes (#872). The concatenation happens
@@ -296,7 +277,7 @@ func (h *Handler) appendLotNote(ctx context.Context, tx *txLogger, lotID int, te
 // browsing without drilling into a specific part first.
 func (h *Handler) AllLots(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "parts/all_lots.html", map[string]any{
-		"ActiveTab": "records", "SectionTab": "lots", "TestMode": h.cfg().TestMode,
+		"ActiveTab": "records", "SectionTab": "lots",
 	})
 }
 
@@ -382,7 +363,7 @@ func buildListRows(builds []inventory.BuildListRow) []buildListRow {
 // AllUnits — GET /units. Cross-part list of every serialized unit, newest first.
 func (h *Handler) AllUnits(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "parts/all_units.html", map[string]any{
-		"ActiveTab": "records", "SectionTab": "units", "TestMode": h.cfg().TestMode,
+		"ActiveTab": "records", "SectionTab": "units",
 	})
 }
 
@@ -399,7 +380,7 @@ func (h *Handler) AllUnitsRows(w http.ResponseWriter, r *http.Request) {
 // AllBuilds — GET /builds. Cross-part list of every build, newest first.
 func (h *Handler) AllBuilds(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "parts/all_builds.html", map[string]any{
-		"ActiveTab": "records", "SectionTab": "builds", "TestMode": h.cfg().TestMode,
+		"ActiveTab": "records", "SectionTab": "builds",
 	})
 }
 
@@ -416,9 +397,8 @@ func (h *Handler) AllBuildsRows(w http.ResponseWriter, r *http.Request) {
 // APILotSources returns a lot's immediate source lots/units as JSON, used to
 // lazily expand a row in the part's Lots list.
 func (h *Handler) APILotSources(w http.ResponseWriter, r *http.Request) {
-	lotID, err := strconv.Atoi(r.PathValue("lotID"))
-	if err != nil {
-		http.NotFound(w, r)
+	lotID, ok := pathIDJSON(w, r, "lotID")
+	if !ok {
 		return
 	}
 	nodes, err := h.inventory().Sources(r.Context(), lotID)
@@ -431,9 +411,8 @@ func (h *Handler) APILotSources(w http.ResponseWriter, r *http.Request) {
 
 // PopoutLotConsumers renders the "Consumed into" hover-popout fragment for a lot.
 func (h *Handler) PopoutLotConsumers(w http.ResponseWriter, r *http.Request) {
-	lotID, err := strconv.Atoi(r.PathValue("lotID"))
-	if err != nil {
-		http.NotFound(w, r)
+	lotID, ok := h.pathID(w, r, "lotID")
+	if !ok {
 		return
 	}
 	nodes, err := h.inventory().Consumers(r.Context(), lotID)

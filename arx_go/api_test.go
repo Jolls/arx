@@ -94,11 +94,11 @@ func TestIsGeneratedCategory(t *testing.T) {
 }
 
 func TestLockPartForThumbnail(t *testing.T) {
-	unlock1 := lockPartForThumbnail("ITEST-lock-1")
+	unlock1 := lockPartForThumbnail(1)
 
 	acquired := make(chan struct{})
 	go func() {
-		unlock2 := lockPartForThumbnail("ITEST-lock-1")
+		unlock2 := lockPartForThumbnail(1)
 		close(acquired)
 		unlock2()
 	}()
@@ -118,10 +118,10 @@ func TestLockPartForThumbnail(t *testing.T) {
 	}
 
 	// A different partID must not block on the first partID's lock.
-	unlock3 := lockPartForThumbnail("ITEST-lock-1")
+	unlock3 := lockPartForThumbnail(1)
 	done := make(chan struct{})
 	go func() {
-		unlock4 := lockPartForThumbnail("ITEST-lock-2")
+		unlock4 := lockPartForThumbnail(2)
 		unlock4()
 		close(done)
 	}()

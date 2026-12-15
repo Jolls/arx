@@ -23,7 +23,7 @@ import (
 type partTab struct {
 	name     string
 	fn       func(*Handler) http.HandlerFunc
-	tab      string // detailTab passed to partPageBase / partTabPage
+	tab      string // detailTab passed to partTab
 	id       int    // seeded part the tab renders for (same parts as the RouteRoundTrips rows)
 	fault    string // sqlc query whose failure surfaces as errPrefix
 	errPrefix string
@@ -60,7 +60,7 @@ func gateFailingPart(t *testing.T, h *Handler, tab string) (id int, category str
 	t.Helper()
 	ctx := context.Background()
 	for id := 3001; id <= 3013; id++ {
-		p, err := h.fetchPartBasic(ctx, strconv.Itoa(id))
+		p, err := h.fetchPartBasic(ctx, id)
 		if err != nil {
 			continue
 		}
@@ -90,8 +90,8 @@ func TestIntegration_PartTabs_InvalidID(t *testing.T) {
 	defer done()
 	for _, tab := range partTabs {
 		rec := tab.get(context.Background(), h, "abc")
-		if !strings.Contains(rec.Body.String(), "Error retrieving part:") {
-			t.Errorf("%s: body missing %q", tab.name, "Error retrieving part:")
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "Page not found.") {
+			t.Errorf("%s: status %d, want 404 with %q", tab.name, rec.Code, "Page not found.")
 		}
 	}
 }
@@ -158,8 +158,8 @@ func TestIntegration_PartTabs_PartLoadErrorWins(t *testing.T) {
 	defer restore()
 	for _, tab := range partTabs {
 		rec := tab.get(context.Background(), h, strconv.Itoa(tab.id))
-		if !strings.Contains(rec.Body.String(), "Error retrieving part: ") {
-			t.Errorf("%s: body missing %q", tab.name, "Error retrieving part: ")
+		if !strings.Contains(rec.Body.String(), "Error loading part: ") {
+			t.Errorf("%s: body missing %q", tab.name, "Error loading part: ")
 		}
 	}
 }

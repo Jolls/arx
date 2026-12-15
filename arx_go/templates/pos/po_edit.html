@@ -470,8 +470,8 @@ function setupSupplierTypeahead(inputEl, idHiddenEl, contactSelectEl) {
         const q = this.value.trim();
         if (q.length < 2) { close(); return; }
         timer = setTimeout(() => {
-            fetch('/api/suppliers/search?q=' + encodeURIComponent(q))
-                .then(r => r.json()).then(show);
+            fetchJSON('/api/suppliers/search?q=' + encodeURIComponent(q))
+                .then(show).catch(err => { console.error('Supplier search failed:', err.message); show([]); });
         }, 280);
     });
     inputEl.addEventListener('keydown', e => {
@@ -512,7 +512,7 @@ function setupSupplierTypeahead(inputEl, idHiddenEl, contactSelectEl) {
     function refreshContacts(supplierId, sel) {
         const idEl = document.getElementById(sel.id + '_id');
         if (idEl) idEl.value = '';
-        fetch('/api/suppliers/' + supplierId + '/contacts').then(r => r.json()).then(contacts => {
+        fetchJSON('/api/suppliers/' + supplierId + '/contacts').then(contacts => {
             sel.innerHTML = '<option value="">-- Select --</option>';
             contacts.forEach(c => {
                 const opt = document.createElement('option');
@@ -525,6 +525,9 @@ function setupSupplierTypeahead(inputEl, idHiddenEl, contactSelectEl) {
                 sel.value = contacts[0].name;
                 fillContactFields(sel, sel.id.replace('_contact', ''));
             }
+        }).catch(err => {
+            sel.innerHTML = '<option value="">-- Select --</option>';
+            console.error('Supplier contacts failed:', err.message);
         });
     }
     function close() { dd?.remove(); dd = null; results = []; activeIdx = -1; }
@@ -538,8 +541,8 @@ function setupPartAutocomplete(input, row, searchBy) {
         const q = this.value.trim();
         if (q.length < 2) { close(); return; }
         timer = setTimeout(() => {
-            fetch('/api/parts/search?q=' + encodeURIComponent(q) + '&by=' + searchBy)
-                .then(r => r.json()).then(show);
+            fetchJSON('/api/parts/search?q=' + encodeURIComponent(q) + '&by=' + searchBy)
+                .then(show).catch(err => { console.error('Part search failed:', err.message); show([]); });
         }, 280);
     });
     input.addEventListener('keydown', e => {

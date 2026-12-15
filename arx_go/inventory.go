@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -58,13 +60,8 @@ func ledgerWithBalances(asc []InventoryTxnView) []InventoryTxnView {
 // ── PartTransactions — GET /part/{id}/transactions ───────────────────────────
 
 func (h *Handler) PartTransactions(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	var rows []inventory.LedgerRow
-	p, backURL, backLabel, ok := h.partTabPage(w, r, id, "transactions", func(ctx context.Context) error {
-		pid, err := strconv.Atoi(id)
-		if err != nil {
-			return err
-		}
+	data, p, ok := h.partTab(w, r, "transactions", func(ctx context.Context, pid int) (err error) {
 		rows, err = h.inventory().ListLedger(ctx, pid)
 		return pageErr("Error retrieving transactions", err)
 	})
@@ -90,18 +87,16 @@ func (h *Handler) PartTransactions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.render(w, r, "parts/part_transactions.html", map[string]any{
-		"Part": p, "Txns": txns, "Lots": lots, "Today": h.userNow(r).Format("2006-01-02"),
-		"ActiveTab": "parts", "ActiveDetailTab": "transactions",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
-	})
+	data["Txns"] = txns
+	data["Lots"] = lots
+	data["Today"] = h.userNow(r).Format("2006-01-02")
+	h.render(w, r, "parts/part_transactions.html", data)
 }
 
 // ── PartStockAdjust — POST /part/{id}/adjust-stock ───────────────────────────
 
 func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, ok := h.requireTab(w, r, id, "transactions")
+	p, ok := h.partForWrite(w, r, "transactions")
 	if !ok {
 		return
 	}
@@ -126,7 +121,6 @@ func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
 		txnDate = &now
 	}
 
-	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 
 		// A lot-tracked part must attribute every adjustment to a lot — same invariant
@@ -139,51 +133,40 @@ func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
 			newLotNumber := fv(r, "new_lot_number")
 			switch {
 			case lotStr != "" && newLotNumber != "":
-				abort = func() { h.renderError(w, r, "Choose an existing lot or enter a new lot number, not both.") }
-				return errTxAbort
+				return errors.New("Choose an existing lot or enter a new lot number, not both.")
 			case lotStr != "":
 				picked, err := strconv.Atoi(lotStr)
 				if err != nil {
-					abort = func() { h.renderError(w, r, "Invalid lot selection.") }
-					return errTxAbort
+					return errors.New("Invalid lot selection.")
 				}
 				okLot, err := h.lotBelongsToPart(r.Context(), tx, picked, partID)
 				if err != nil {
-					abort = func() { h.renderError(w, r, "Error validating lot: "+err.Error()) }
-					return errTxAbort
+					return fmt.Errorf("Error validating lot: %w", err)
 				}
 				if !okLot {
-					abort = func() { h.renderError(w, r, "Selected lot is not an active lot of this part.") }
-					return errTxAbort
+					return errors.New("Selected lot is not an active lot of this part.")
 				}
 				lotID = &picked
 			case newLotNumber != "":
 				created, err := h.createLot(r.Context(), tx, partID,
 					lotCreateArgs{LotNumber: newLotNumber, Description: "Manual entry"}, nil)
 				if err != nil {
-					abort = func() { h.renderError(w, r, "Error creating lot: "+err.Error()) }
-					return errTxAbort
+					return fmt.Errorf("Error creating lot: %w", err)
 				}
 				lotID = &created
 			default:
-				abort = func() { h.renderError(w, r, "This part is lot-controlled — select a lot or enter a new lot number.") }
-				return errTxAbort
+				return errors.New("This part is lot-controlled — select a lot or enter a new lot number.")
 			}
 		}
 
 		if err := h.recordInventoryTxn(r, tx, partID, "adjustment", qty, *txnDate, "", reason, nil, lotID, nil); err != nil {
-			abort = func() { h.renderError(w, r, "Error recording adjustment: "+err.Error()) }
-			return errTxAbort
+			return fmt.Errorf("Error recording adjustment: %w", err)
 		}
 
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderError(w, r, "Error saving adjustment: "+err.Error())
-		}
+		h.renderError(w, r, err.Error())
 		return
 	}
-	http.Redirect(w, r, "/part/"+id+"/transactions", http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/transactions", partID), http.StatusFound)
 }

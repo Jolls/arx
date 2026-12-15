@@ -176,6 +176,16 @@ function escHtml(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// fetchJSON resolves to the parsed JSON body, or rejects with the server's {"error"} message
+// on a non-2xx response (#510), so callers can fall back instead of rendering an error object.
+function fetchJSON(url) {
+    return fetch(url).then(function (r) {
+        if (r.ok) return r.json();
+        return r.json().catch(function () { return {}; })
+            .then(function (e) { throw new Error(e.error || 'HTTP ' + r.status); });
+    });
+}
+
 const DASH = '<span class="text-muted">&mdash;</span>';
 const dashIfEmpty = s => s ? escHtml(s) : DASH;
 // Mirrors the note_cell template partial.

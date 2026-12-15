@@ -203,7 +203,7 @@ func TestIntegration_FetchPartFull_SupplierPrice(t *testing.T) {
 	defer seedSupplierPrice(t, h, full)()
 	ctx := context.Background()
 
-	p, err := h.fetchPartFull(ctx, strconv.Itoa(full))
+	p, err := h.fetchPartFull(ctx, full)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestIntegration_FetchPartFull_SupplierPrice(t *testing.T) {
 		p.PriceID == nil || !p.PriceEa.Equal(d(7.5)) || p.PriceSupplierName != "Precision Machining Co" {
 		t.Errorf("full: got supplier %v %q price %v %v %q", p.DefaultSupplierID, p.DefaultSupplierName, p.PriceID, p.PriceEa, p.PriceSupplierName)
 	}
-	b, err := h.fetchPartFull(ctx, strconv.Itoa(bare))
+	b, err := h.fetchPartFull(ctx, bare)
 	if err != nil {
 		t.Fatal(err)
 	}

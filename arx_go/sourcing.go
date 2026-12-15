@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -20,18 +21,17 @@ import (
 // ── PartSourcing — GET /part/{id}/suppliers ──────────────────────────────────
 
 func (h *Handler) PartSourcing(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	digiKeyEnabled := h.cfg().DigiKeyEnabled()
 	var links []parts.SupplierPart
 	var units []UnitOption
 	var manufacturers []parts.Manufacturer
 	var pricesBySupplier map[int][]parts.Price
 	var attsByLink map[int][]models.Attachment
-	p, backURL, backLabel, ok := h.partTabPage(w, r, id, "suppliers", func(ctx context.Context) (err error) {
+	data, _, ok := h.partTab(w, r, "suppliers", func(ctx context.Context, pid int) (err error) {
 		return parallel(ctx,
 			func(ctx context.Context) error {
 				var err error
-				if links, err = h.fetchSupplierLinks(r.WithContext(ctx), id); err != nil {
+				if links, err = h.fetchSupplierLinks(r.WithContext(ctx), pid); err != nil {
 					return pageErr("Error retrieving supplier links", err)
 				}
 				return nil
@@ -49,11 +49,11 @@ func (h *Handler) PartSourcing(w http.ResponseWriter, r *http.Request) {
 				return nil
 			},
 			func(ctx context.Context) error {
-				pricesBySupplier = h.fetchActivePricesBySupplier(r.WithContext(ctx), id)
+				pricesBySupplier = h.fetchActivePricesBySupplier(r.WithContext(ctx), pid)
 				return nil
 			},
 			func(ctx context.Context) error {
-				attsByLink = h.fetchAttachmentsByVendor(r.WithContext(ctx), id, supplierScopeCol)
+				attsByLink = h.fetchAttachmentsByVendor(r.WithContext(ctx), pid, supplierScopeCol)
 				return nil
 			},
 		)
@@ -61,18 +61,15 @@ func (h *Handler) PartSourcing(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.render(w, r, "parts/part_sourcing.html", map[string]any{
-		"Part":              p,
+	maps.Copy(data, map[string]any{
 		"Links":             links,
 		"PricesBySupplier":  pricesBySupplier,
 		"AttachmentsByLink": attsByLink,
 		"Units":             units,
 		"Manufacturers":     manufacturers,
 		"DigiKeyEnabled":    digiKeyEnabled,
-		"ActiveTab":         "parts", "ActiveDetailTab": "suppliers",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 	})
+	h.render(w, r, "parts/part_sourcing.html", data)
 }
 
 // ── SupplierPartCreate — POST /part/{id}/suppliers ───────────────────────────
@@ -83,19 +80,18 @@ func (h *Handler) PartSourcing(w http.ResponseWriter, r *http.Request) {
 // are written in the same transaction as the supplier link so a failure
 // midway never leaves a supplier link with half-imported data.
 func (h *Handler) SupplierPartCreate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, ok := h.requireTab(w, r, id, "suppliers")
+	p, ok := h.partForWrite(w, r, "suppliers")
 	if !ok {
 		return
 	}
 	supplierIDStr := strings.TrimSpace(r.FormValue("supplier_id"))
 	if supplierIDStr == "" {
-		h.renderSourcingWithError(w, r, id, "Supplier is required", nil, supplierPartFromForm(r))
+		h.renderSourcingWithError(w, r, "Supplier is required", nil, supplierPartFromForm(r))
 		return
 	}
 	supplierID, err := strconv.Atoi(supplierIDStr)
 	if err != nil {
-		h.renderSourcingWithError(w, r, id, "Error adding supplier link: "+err.Error(), nil, supplierPartFromForm(r))
+		h.renderSourcingWithError(w, r, "Error adding supplier link: "+err.Error(), nil, supplierPartFromForm(r))
 		return
 	}
 
@@ -103,37 +99,27 @@ func (h *Handler) SupplierPartCreate(w http.ResponseWriter, r *http.Request) {
 	// (#62): each fetch can block for up to digikeyFileTimeout, and doing that
 	// while holding a DB transaction open would tie up a pool connection for
 	// no reason — the file writes aren't part of the SQL transaction anyway.
-	preparedFiles, importedPart, err := h.prepareDigiKeyFiles(r.Context(), r, id)
+	preparedFiles, importedPart, err := h.prepareDigiKeyFiles(r.Context(), r, p.ID)
 	if err != nil {
-		h.renderSourcingWithError(w, r, id, err.Error(), nil, supplierPartFromForm(r))
+		h.renderSourcingWithError(w, r, err.Error(), nil, supplierPartFromForm(r))
 		return
 	}
 
-	// abort renders after inTx has rolled back (#432): renderSourcingWithError reads through the pool.
-	var abort func()
+	// The error renders after inTx has rolled back (#432): renderSourcingWithError reads through the pool.
 	var pricesInserted bool
 	var photoForThumbnail []byte
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 		sp := supplierPartFromForm(r)
 		sp.PartID = p.ID
 		if err := parts.New(tx).CreateSupplierPart(r.Context(), *sp); err != nil {
-			abort = func() { h.renderSourcingWithError(w, r, id, "Error adding supplier link: "+err.Error(), nil, sp) }
-			return errTxAbort
+			return fmt.Errorf("Error adding supplier link: %w", err)
 		}
 
 		var err error
 		pricesInserted, photoForThumbnail, err = h.applyDigiKeyImportExtras(r, tx, p.ID, supplierID, preparedFiles)
-		if err != nil {
-			abort = func() { h.renderSourcingWithError(w, r, id, err.Error(), nil, supplierPartFromForm(r)) }
-			return errTxAbort
-		}
-		return nil
+		return err
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderSourcingWithError(w, r, id, "Error adding supplier link: "+err.Error(), nil, supplierPartFromForm(r))
-		}
+		h.renderSourcingWithError(w, r, err.Error(), nil, supplierPartFromForm(r))
 		return
 	}
 	// Matches the trigger PriceCreate/PriceEdit use: fire only when a price
@@ -147,9 +133,9 @@ func (h *Handler) SupplierPartCreate(w http.ResponseWriter, r *http.Request) {
 	// when the Photo entry in preparedFiles was, which only happens after
 	// prepareDigiKeyFiles has fetched the part.
 	if photoForThumbnail != nil {
-		h.generateThumbnailFromPhoto(r.Context(), id, *importedPart, photoForThumbnail)
+		h.generateThumbnailFromPhoto(r.Context(), p.ID, *importedPart, photoForThumbnail)
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/suppliers", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/suppliers", p.ID), http.StatusFound)
 }
 
 // supplierPartFromForm rebuilds a SupplierPart from submitted form values so a
@@ -202,7 +188,7 @@ type digikeyPreparedFile struct {
 // SQL transaction anyway, so there's no reason to hold a transaction open
 // across them. Returns the part it had to look up (for buildAttachmentFileName),
 // or nil if neither dk_import_datasheet nor dk_import_photo was requested.
-func (h *Handler) prepareDigiKeyFiles(ctx context.Context, r *http.Request, partID string) (files []digikeyPreparedFile, part *models.Part, err error) {
+func (h *Handler) prepareDigiKeyFiles(ctx context.Context, r *http.Request, partID int) (files []digikeyPreparedFile, part *models.Part, err error) {
 	for _, imp := range []struct{ flag, urlField, category, defaultExt string }{
 		{"dk_import_datasheet", "dk_datasheet_url", "Datasheet", ".pdf"},
 		{"dk_import_photo", "dk_photo_url", "Photo", ".jpg"},
@@ -321,18 +307,15 @@ func (h *Handler) applyDigiKeyImportExtras(r *http.Request, tx *txLogger, partID
 // ── SupplierPartEdit — GET /part/{id}/suppliers/{spID}/edit ──────────────────
 
 func (h *Handler) SupplierPartEdit(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	spID := r.PathValue("spID")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "suppliers")
+	data, p, ok := h.partTab(w, r, "suppliers", nil)
 	if !ok {
 		return
 	}
-	spIDInt, err := strconv.Atoi(spID)
-	if err != nil {
-		h.renderError(w, r, "Supplier link not found")
+	spID, ok := h.pathID(w, r, "spID")
+	if !ok {
 		return
 	}
-	sp, err := h.parts().GetSupplierPart(r.Context(), spIDInt, p.ID)
+	sp, err := h.parts().GetSupplierPart(r.Context(), spID, p.ID)
 	if err == sql.ErrNoRows {
 		h.renderError(w, r, "Supplier link not found")
 		return
@@ -342,7 +325,7 @@ func (h *Handler) SupplierPartEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	links, err := h.fetchSupplierLinks(r, id)
+	links, err := h.fetchSupplierLinks(r, p.ID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving supplier links: "+err.Error())
 		return
@@ -353,43 +336,38 @@ func (h *Handler) SupplierPartEdit(w http.ResponseWriter, r *http.Request) {
 	if digiKeyEnabled {
 		manufacturers, _ = h.fetchManufacturers(r)
 	}
-	h.render(w, r, "parts/part_sourcing.html", map[string]any{
-		"Part":              p,
+	maps.Copy(data, map[string]any{
 		"Links":             links,
 		"EditingLink":       &sp,
-		"PricesBySupplier":  h.fetchActivePricesBySupplier(r, id),
-		"AttachmentsByLink": h.fetchAttachmentsByVendor(r, id, supplierScopeCol),
+		"PricesBySupplier":  h.fetchActivePricesBySupplier(r, p.ID),
+		"AttachmentsByLink": h.fetchAttachmentsByVendor(r, p.ID, supplierScopeCol),
 		"Units":             units,
 		"Manufacturers":     manufacturers,
 		"DigiKeyEnabled":    digiKeyEnabled,
-		"ActiveTab":         "parts", "ActiveDetailTab": "suppliers",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 	})
+	h.render(w, r, "parts/part_sourcing.html", data)
 }
 
 // ── SupplierPartUpdate — POST /part/{id}/suppliers/{spID} ────────────────────
 
 func (h *Handler) SupplierPartUpdate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, ok := h.requireTab(w, r, id, "suppliers")
+	p, ok := h.partForWrite(w, r, "suppliers")
 	if !ok {
 		return
 	}
-	spIDInt, spIDErr := strconv.Atoi(r.PathValue("spID"))
-	// fail renders the sourcing page with msg; inside the tx it runs via abort, after inTx has rolled back (#432).
+	spID, ok := h.pathID(w, r, "spID")
+	if !ok {
+		return
+	}
+	// fail renders the sourcing page with msg; a tx error renders after inTx has rolled back (#432).
 	fail := func(msg string) {
 		draft := supplierPartFromForm(r)
-		draft.ID = spIDInt
-		h.renderSourcingWithError(w, r, id, msg, draft, nil)
+		draft.ID = spID
+		h.renderSourcingWithError(w, r, msg, draft, nil)
 	}
 	supplierIDStr := strings.TrimSpace(r.FormValue("supplier_id"))
 	if supplierIDStr == "" {
 		fail("Supplier is required")
-		return
-	}
-	if spIDErr != nil {
-		fail("Error updating supplier link: " + spIDErr.Error())
 		return
 	}
 	supplierID, err := strconv.Atoi(supplierIDStr)
@@ -400,84 +378,65 @@ func (h *Handler) SupplierPartUpdate(w http.ResponseWriter, r *http.Request) {
 	// Mirrors SupplierPartCreate: downloaded and written to DOC_CONTROL_ROOT
 	// before the transaction opens (#62), since the fetch isn't part of the
 	// SQL transaction anyway.
-	preparedFiles, importedPart, err := h.prepareDigiKeyFiles(r.Context(), r, id)
+	preparedFiles, importedPart, err := h.prepareDigiKeyFiles(r.Context(), r, p.ID)
 	if err != nil {
 		fail(err.Error())
 		return
 	}
 
-	var abort func()
 	var pricesInserted bool
 	var photoForThumbnail []byte
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 		sp := supplierPartFromForm(r)
-		sp.ID, sp.PartID = spIDInt, p.ID
+		sp.ID, sp.PartID = spID, p.ID
 		if err := parts.New(tx).UpdateSupplierPart(r.Context(), *sp); err != nil {
-			abort = func() { fail("Error updating supplier link: " + err.Error()) }
-			return errTxAbort
+			return fmt.Errorf("Error updating supplier link: %w", err)
 		}
 
 		var err error
 		pricesInserted, photoForThumbnail, err = h.applyDigiKeyImportExtras(r, tx, p.ID, supplierID, preparedFiles)
-		if err != nil {
-			abort = func() { fail(err.Error()) }
-			return errTxAbort
-		}
-		return nil
+		return err
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			fail("Error updating supplier link: " + err.Error())
-		}
+		fail(err.Error())
 		return
 	}
 	if pricesInserted {
 		h.ensureDefaultSupplier(r.Context(), p.ID, supplierID)
 	}
 	if photoForThumbnail != nil {
-		h.generateThumbnailFromPhoto(r.Context(), id, *importedPart, photoForThumbnail)
+		h.generateThumbnailFromPhoto(r.Context(), p.ID, *importedPart, photoForThumbnail)
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/suppliers", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/suppliers", p.ID), http.StatusFound)
 }
 
 // ── SupplierPartDelete — POST /part/{id}/suppliers/{spID}/delete ─────────────
 
 func (h *Handler) SupplierPartDelete(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, ok := h.requireTab(w, r, id, "suppliers")
+	p, ok := h.partForWrite(w, r, "suppliers")
 	if !ok {
 		return
 	}
-	spID, err := strconv.Atoi(r.PathValue("spID"))
-	if err == nil {
-		err = h.parts().DeleteSupplierPart(r.Context(), spID, p.ID)
+	spID, ok := h.pathID(w, r, "spID")
+	if !ok {
+		return
 	}
-	if err != nil {
+	if err := h.parts().DeleteSupplierPart(r.Context(), spID, p.ID); err != nil {
 		h.renderError(w, r, "Error deleting supplier link: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/suppliers", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/suppliers", p.ID), http.StatusFound)
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-func (h *Handler) fetchSupplierLinks(r *http.Request, partID string) ([]parts.SupplierPart, error) {
-	id, err := strconv.Atoi(partID)
-	if err != nil {
-		return nil, err
-	}
-	return h.parts().ListSupplierParts(r.Context(), id)
+func (h *Handler) fetchSupplierLinks(r *http.Request, partID int) ([]parts.SupplierPart, error) {
+	return h.parts().ListSupplierParts(r.Context(), partID)
 }
 
 // fetchActivePricesBySupplier returns active prices for a part keyed by
 // supplier_id, or nil on error.
-func (h *Handler) fetchActivePricesBySupplier(r *http.Request, partID string) map[int][]parts.Price {
-	id, err := strconv.Atoi(partID)
-	if err != nil {
-		return nil
-	}
-	out, _ := h.parts().ActivePricesBySupplier(r.Context(), id)
+func (h *Handler) fetchActivePricesBySupplier(r *http.Request, partID int) map[int][]parts.Price {
+	out, _ := h.parts().ActivePricesBySupplier(r.Context(), partID)
 	return out
 }
 
@@ -485,33 +444,30 @@ func (h *Handler) fetchActivePricesBySupplier(r *http.Request, partID string) ma
 // create/update, so the user's input isn't lost. editing repopulates the Edit
 // Supplier form (an in-progress edit of an existing link); draft repopulates
 // the Add Supplier form. At most one of the two is non-nil.
-func (h *Handler) renderSourcingWithError(w http.ResponseWriter, r *http.Request, partID, errMsg string, editing, draft *parts.SupplierPart) {
-	p, backURL, backLabel, ok := h.partPageBase(w, r, partID, "suppliers")
+func (h *Handler) renderSourcingWithError(w http.ResponseWriter, r *http.Request, errMsg string, editing, draft *parts.SupplierPart) {
+	data, p, ok := h.partTab(w, r, "suppliers", nil)
 	if !ok {
 		return
 	}
-	links, _ := h.fetchSupplierLinks(r, partID)
+	links, _ := h.fetchSupplierLinks(r, p.ID)
 	units, _ := h.fetchUnits(r.Context())
 	digiKeyEnabled := h.cfg().DigiKeyEnabled()
 	var manufacturers []parts.Manufacturer
 	if digiKeyEnabled {
 		manufacturers, _ = h.fetchManufacturers(r)
 	}
-	h.render(w, r, "parts/part_sourcing.html", map[string]any{
-		"Part":              p,
+	maps.Copy(data, map[string]any{
 		"Links":             links,
 		"EditingLink":       editing,
 		"AddDraft":          draft,
-		"PricesBySupplier":  h.fetchActivePricesBySupplier(r, partID),
-		"AttachmentsByLink": h.fetchAttachmentsByVendor(r, partID, supplierScopeCol),
+		"PricesBySupplier":  h.fetchActivePricesBySupplier(r, p.ID),
+		"AttachmentsByLink": h.fetchAttachmentsByVendor(r, p.ID, supplierScopeCol),
 		"Units":             units,
 		"Manufacturers":     manufacturers,
 		"DigiKeyEnabled":    digiKeyEnabled,
 		"Error":             errMsg,
-		"ActiveTab":         "parts", "ActiveDetailTab": "suppliers",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 	})
+	h.render(w, r, "parts/part_sourcing.html", data)
 }
 
 // nullableDecimal returns nil for empty/unparseable strings, otherwise the decimal value.

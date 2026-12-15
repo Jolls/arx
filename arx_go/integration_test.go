@@ -3923,8 +3923,8 @@ func TestIntegration_PartUnitTraceHandler(t *testing.T) {
 	badReq.SetPathValue("unitID", "abc")
 	badRec := httptest.NewRecorder()
 	h.PartUnitTrace(badRec, badReq)
-	if !strings.Contains(badRec.Body.String(), "Invalid unit id") {
-		t.Errorf("PartUnitTrace(3013,abc): expected \"Invalid unit id\", got body: %s", badRec.Body.String())
+	if badRec.Code != http.StatusNotFound || !strings.Contains(badRec.Body.String(), "Page not found.") {
+		t.Errorf("PartUnitTrace(3013,abc): status %d, want 404 \"Page not found.\", got body: %s", badRec.Code, badRec.Body.String())
 	}
 
 	// Unit belongs to a different part than the URL's {id}: 8502 is part 3007's unit,
@@ -4908,8 +4908,8 @@ func TestIntegration_PartLotTrace(t *testing.T) {
 	badReq.SetPathValue("lotID", "abc")
 	badRec := httptest.NewRecorder()
 	h.PartLotTrace(badRec, badReq)
-	if !strings.Contains(badRec.Body.String(), "Invalid lot id") {
-		t.Errorf("PartLotTrace(3007,abc): expected \"Invalid lot id\", got body: %s", badRec.Body.String())
+	if badRec.Code != http.StatusNotFound || !strings.Contains(badRec.Body.String(), "Page not found.") {
+		t.Errorf("PartLotTrace(3007,abc): status %d, want 404 \"Page not found.\", got body: %s", badRec.Code, badRec.Body.String())
 	}
 
 	tabRec := httptest.NewRecorder()
@@ -4994,8 +4994,8 @@ func TestIntegration_LotEditAndUpdate(t *testing.T) {
 	badReq.SetPathValue("lotID", "abc")
 	badRec := httptest.NewRecorder()
 	h.LotUpdate(badRec, badReq)
-	if !strings.Contains(badRec.Body.String(), "Invalid lot id") {
-		t.Errorf("LotUpdate(abc): expected \"Invalid lot id\", got body: %s", badRec.Body.String())
+	if badRec.Code != http.StatusNotFound || !strings.Contains(badRec.Body.String(), "Page not found.") {
+		t.Errorf("LotUpdate(abc): status %d, want 404 \"Page not found.\", got body: %s", badRec.Code, badRec.Body.String())
 	}
 
 	tabRec := httptest.NewRecorder()
@@ -5062,7 +5062,7 @@ func TestIntegration_PartStockAdjust(t *testing.T) {
 	ctx := context.Background()
 
 	// Non-lot-tracked happy path: part 3002 (BUY-1001) is never marked lot-tracked in
-	// the seed, and BUY is a stockable category so ShowInventory()/requireTab("transactions")
+	// the seed, and BUY is a stockable category so ShowInventory()/partForWrite("transactions")
 	// pass regardless of pre-existing ledger activity.
 	const nonLotTrackedPart = 3002
 	var stockBefore float64
@@ -5323,12 +5323,11 @@ func TestIntegration_ResolveAttachmentFileInput(t *testing.T) {
 
 	partID, partNumber, partCleanup := seedThrowawayPart(t, h, ctx, "809")
 	defer partCleanup()
-	partIDStr := strconv.Itoa(partID)
 	wantName := buildAttachmentFileName(partNumber, "A", "Integration Test Part", "Datasheet", ".txt")
 
 	t.Run("manual_filfilename_no_import", func(t *testing.T) {
 		req := postForm("/x", url.Values{"FILFileName": {"http://example.com/foo.pdf"}})
-		result := h.resolveAttachmentFileInput(ctx, req, "999999999", "A", "Datasheet", "", "", nil, true)
+		result := h.resolveAttachmentFileInput(ctx, req, 999999999, "A", "Datasheet", "", "", nil, true)
 		if result.FileName != urlutil.NormalizeLink("http://example.com/foo.pdf") {
 			t.Errorf("FileName = %q, want normalized manual link", result.FileName)
 		}
@@ -5343,7 +5342,7 @@ func TestIntegration_ResolveAttachmentFileInput(t *testing.T) {
 		defer func() { h.cfg().DocControlRoot = orig }()
 		req := postMultipart(t, "/x", url.Values{}, "upload_file", "path.txt", []byte("x"))
 		upload := multipartUploadSource(attachmentUploads(req, "upload_file")[0])
-		result := h.resolveAttachmentFileInput(ctx, req, partIDStr, "A", "Datasheet", "", "", &upload, true)
+		result := h.resolveAttachmentFileInput(ctx, req, partID, "A", "Datasheet", "", "", &upload, true)
 		if result.ErrMsg != "DOC_CONTROL_ROOT is not configured; cannot import files." {
 			t.Errorf("ErrMsg = %q", result.ErrMsg)
 		}
@@ -5353,7 +5352,7 @@ func TestIntegration_ResolveAttachmentFileInput(t *testing.T) {
 		docRoot := tempDocControlRoot(t, h)
 		req := postMultipart(t, "/x", url.Values{}, "upload_file", "test.txt", []byte("hello world"))
 		upload := multipartUploadSource(attachmentUploads(req, "upload_file")[0])
-		result := h.resolveAttachmentFileInput(ctx, req, partIDStr, "A", "Datasheet", "", "", &upload, true)
+		result := h.resolveAttachmentFileInput(ctx, req, partID, "A", "Datasheet", "", "", &upload, true)
 		if result.ErrMsg != "" {
 			t.Fatalf("unexpected ErrMsg: %s", result.ErrMsg)
 		}
@@ -5376,7 +5375,7 @@ func TestIntegration_ResolveAttachmentFileInput(t *testing.T) {
 		}
 		req := postMultipart(t, "/x", url.Values{}, "upload_file", "test.txt", []byte("new bytes"))
 		upload := multipartUploadSource(attachmentUploads(req, "upload_file")[0])
-		result := h.resolveAttachmentFileInput(ctx, req, partIDStr, "A", "Datasheet", "", "", &upload, true)
+		result := h.resolveAttachmentFileInput(ctx, req, partID, "A", "Datasheet", "", "", &upload, true)
 		if result.Collision == nil {
 			t.Fatalf("expected Collision, got nil (result=%+v)", result)
 		}
@@ -5401,7 +5400,7 @@ func TestIntegration_ResolveAttachmentFileInput(t *testing.T) {
 			t.Fatalf("pre-create target: %v", err)
 		}
 		req := postForm("/x", url.Values{"link_existing": {"1"}, "link_name": {wantName}})
-		result := h.resolveAttachmentFileInput(ctx, req, partIDStr, "A", "Datasheet", "", "", nil, true)
+		result := h.resolveAttachmentFileInput(ctx, req, partID, "A", "Datasheet", "", "", nil, true)
 		if result.FileName != "LOCAL:"+wantName {
 			t.Errorf("FileName = %q, want %q", result.FileName, "LOCAL:"+wantName)
 		}
@@ -5414,7 +5413,7 @@ func TestIntegration_ResolveAttachmentFileInput(t *testing.T) {
 	t.Run("link_existing_rejects_path_traversal", func(t *testing.T) {
 		tempDocControlRoot(t, h)
 		req := postForm("/x", url.Values{"link_existing": {"1"}, "link_name": {`..\..\evil.txt`}})
-		result := h.resolveAttachmentFileInput(ctx, req, partIDStr, "A", "Datasheet", "", "", nil, true)
+		result := h.resolveAttachmentFileInput(ctx, req, partID, "A", "Datasheet", "", "", nil, true)
 		if result.ErrMsg == "" {
 			t.Fatalf("expected ErrMsg for path-traversal link_name, got %+v", result)
 		}
@@ -5427,7 +5426,7 @@ func TestIntegration_ResolveAttachmentFileInput(t *testing.T) {
 		}
 		req := postMultipart(t, "/x", url.Values{}, "upload_file", "test.txt", []byte("new bytes"))
 		upload := multipartUploadSource(attachmentUploads(req, "upload_file")[0])
-		result := h.resolveAttachmentFileInput(ctx, req, partIDStr, "A", "Datasheet", "", wantName, &upload, true)
+		result := h.resolveAttachmentFileInput(ctx, req, partID, "A", "Datasheet", "", wantName, &upload, true)
 		if result.Collision != nil {
 			t.Errorf("expected no Collision, got %+v", result.Collision)
 		}
@@ -5447,7 +5446,7 @@ func TestIntegration_ResolveAttachmentFileInput(t *testing.T) {
 		tempDocControlRoot(t, h)
 		req := postMultipart(t, "/x", url.Values{}, "upload_file", "path.txt", []byte("x"))
 		upload := multipartUploadSource(attachmentUploads(req, "upload_file")[0])
-		result := h.resolveAttachmentFileInput(ctx, req, "99999999999999999999", "A", "Datasheet", "", "", &upload, true)
+		result := h.resolveAttachmentFileInput(ctx, req, 999999999, "A", "Datasheet", "", "", &upload, true)
 		if !strings.HasPrefix(result.ErrMsg, "Error loading part: ") {
 			t.Errorf("ErrMsg = %q, want prefix %q", result.ErrMsg, "Error loading part: ")
 		}
@@ -5925,7 +5924,7 @@ func TestIntegration_AutoPrimaryAttachment(t *testing.T) {
 		insert := func(name, category string) int {
 			t.Helper()
 			sortOrder := 1
-			if err := h.insertAttachmentRow(ctx, strconv.Itoa(partID), name, "A", category, &sortOrder, "", nil, nil, ""); err != nil {
+			if err := h.insertAttachmentRow(ctx, partID, name, "A", category, &sortOrder, "", nil, nil, ""); err != nil {
 				t.Fatalf("insertAttachmentRow: %v", err)
 			}
 			var id int
@@ -6281,8 +6280,8 @@ func TestIntegration_APIPartPasteAttachmentReplace(t *testing.T) {
 		req.SetPathValue("attID", "abc")
 		rec := httptest.NewRecorder()
 		h.APIPartPasteAttachmentReplace(rec, req)
-		if rec.Code != http.StatusBadRequest {
-			t.Errorf("status = %d, want 400. body: %s", rec.Code, rec.Body.String())
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("status = %d, want 404. body: %s", rec.Code, rec.Body.String())
 		}
 	})
 
@@ -6449,8 +6448,8 @@ func TestIntegration_APIPartGenerateThumbnail(t *testing.T) {
 		req.SetPathValue("attID", "abc")
 		rec := httptest.NewRecorder()
 		h.APIPartGenerateThumbnail(rec, req)
-		if rec.Code != http.StatusBadRequest {
-			t.Errorf("status = %d, want 400. body: %s", rec.Code, rec.Body.String())
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("status = %d, want 404. body: %s", rec.Code, rec.Body.String())
 		}
 	})
 
@@ -6628,9 +6627,8 @@ func TestIntegration_UpsertGeneratedAttachment(t *testing.T) {
 	t.Run("insert_path", func(t *testing.T) {
 		partID, cleanupPart := seedPart(t)
 		defer cleanupPart()
-		partIDStr := strconv.Itoa(partID)
 
-		if err := h.upsertGeneratedAttachment(ctx, partIDStr, "A", thumbnailCategory, "LOCAL:new.png", ""); err != nil {
+		if err := h.upsertGeneratedAttachment(ctx, partID, "A", thumbnailCategory, "LOCAL:new.png", ""); err != nil {
 			t.Fatalf("upsertGeneratedAttachment: %v", err)
 		}
 		var fileName string
@@ -6648,14 +6646,13 @@ func TestIntegration_UpsertGeneratedAttachment(t *testing.T) {
 		docRoot := tempDocControlRoot(t, h)
 		partID, cleanupPart := seedPart(t)
 		defer cleanupPart()
-		partIDStr := strconv.Itoa(partID)
 		const oldName = "old-thumb.png"
 		if _, err := writeIntoDocControl(docRoot, oldName, []byte("old")); err != nil {
 			t.Fatalf("seed old file: %v", err)
 		}
 		attID := seedAttachment(t, partID, "LOCAL:"+oldName, thumbnailCategory)
 
-		if err := h.upsertGeneratedAttachment(ctx, partIDStr, "B", thumbnailCategory, "LOCAL:new-thumb.png", ""); err != nil {
+		if err := h.upsertGeneratedAttachment(ctx, partID, "B", thumbnailCategory, "LOCAL:new-thumb.png", ""); err != nil {
 			t.Fatalf("upsertGeneratedAttachment: %v", err)
 		}
 		var gotID int
@@ -6680,7 +6677,6 @@ func TestIntegration_UpsertGeneratedAttachment(t *testing.T) {
 		docRoot := tempDocControlRoot(t, h)
 		partID, cleanupPart := seedPart(t)
 		defer cleanupPart()
-		partIDStr := strconv.Itoa(partID)
 		const sharedName = "shared-thumb.png"
 		if _, err := writeIntoDocControl(docRoot, sharedName, []byte("shared")); err != nil {
 			t.Fatalf("seed shared file: %v", err)
@@ -6688,7 +6684,7 @@ func TestIntegration_UpsertGeneratedAttachment(t *testing.T) {
 		seedAttachment(t, partID, "LOCAL:"+sharedName, thumbnailCategory)
 		seedAttachment(t, partID, "LOCAL:"+sharedName, "Photo") // unrelated row sharing the same filename
 
-		if err := h.upsertGeneratedAttachment(ctx, partIDStr, "C", thumbnailCategory, "LOCAL:fresh-thumb.png", ""); err != nil {
+		if err := h.upsertGeneratedAttachment(ctx, partID, "C", thumbnailCategory, "LOCAL:fresh-thumb.png", ""); err != nil {
 			t.Fatalf("upsertGeneratedAttachment: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(docRoot, sharedName)); err != nil {

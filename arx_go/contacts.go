@@ -218,10 +218,13 @@ func contactFromForm(r *http.Request) contacts.Contact {
 }
 
 func (h *Handler) APISupplierContacts(w http.ResponseWriter, r *http.Request) {
-	id, _ := strconv.Atoi(r.PathValue("id")) // a non-numeric id matches nothing
+	id, ok := pathIDJSON(w, r, "id")
+	if !ok {
+		return
+	}
 	contacts, err := h.contacts().ListActiveForCompany(r.Context(), id)
 	if err != nil {
-		writeJSON(w, []any{})
+		writeJSONError(w, http.StatusInternalServerError, "Error loading contacts: "+err.Error())
 		return
 	}
 	type result struct {

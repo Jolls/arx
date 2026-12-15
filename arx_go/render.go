@@ -41,27 +41,25 @@ var pmTabFavicons = map[string]string{
 }
 
 // render executes "layout" from the pre-parsed layout + partials + page template.
-func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, data any) {
-	if m, ok := data.(map[string]any); ok {
-		s := h.st()
-		m["AppVersion"] = s.cfg.Version
-		m["SchemaMismatch"] = s.schemaMismatch
-		m["DBConnError"] = s.dbConnError
-		m["TestMode"] = s.cfg.TestMode
-		m["CurrentUser"] = h.currentUser(r)
-		m["UserLoc"] = h.userLocation(r)
-		m["CSRFToken"] = h.csrfToken(w, r)
-		m["CompanyLogo"] = h.companyLogoURL()
-		m["AccentThemeClass"] = h.accentThemeClass(r)
-		m["Title"] = "Arx Parts Master"
-		m["Favicon"] = "/static/shared/favicon.png"
-		m["FaviconType"] = "image/png"
-		applySectionBar(m)
-		if tab, _ := m["ActiveTab"].(string); tab != "" {
-			if icon, ok := pmTabFavicons[tab]; ok {
-				m["Favicon"] = icon
-				m["FaviconType"] = "image/svg+xml"
-			}
+func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, data map[string]any) {
+	s := h.st()
+	data["AppVersion"] = s.cfg.Version
+	data["SchemaMismatch"] = s.schemaMismatch
+	data["DBConnError"] = s.dbConnError
+	data["TestMode"] = s.cfg.TestMode
+	data["CurrentUser"] = h.currentUser(r)
+	data["UserLoc"] = h.userLocation(r)
+	data["CSRFToken"] = h.csrfToken(w, r)
+	data["CompanyLogo"] = h.companyLogoURL()
+	data["AccentThemeClass"] = h.accentThemeClass(r)
+	data["Title"] = "Arx Parts Master"
+	data["Favicon"] = "/static/shared/favicon.png"
+	data["FaviconType"] = "image/png"
+	applySectionBar(data)
+	if tab, _ := data["ActiveTab"].(string); tab != "" {
+		if icon, ok := pmTabFavicons[tab]; ok {
+			data["Favicon"] = icon
+			data["FaviconType"] = "image/svg+xml"
 		}
 	}
 	tmpl := h.tmpl(w, "layout:"+page)
