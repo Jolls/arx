@@ -270,7 +270,7 @@ func (h *Handler) renderDirListing(w http.ResponseWriter, r *http.Request, p dir
 		"NavBackLabel":     p.NavBackLabel,
 		"TestMode":         h.cfg().TestMode,
 		"UploadFormAction": uploadURL,
-		// CSRFToken is not set here — h.render() (handlers.go) unconditionally
+		// CSRFToken is not set here — h.render() (render.go) unconditionally
 		// injects it into every page's data map.
 	}
 	if p.PO != nil {

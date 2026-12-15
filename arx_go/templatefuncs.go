@@ -1,0 +1,211 @@
+package main
+
+import (
+	"fmt"
+	"html/template"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/shopspring/decimal"
+
+	"arx/internal/urlutil"
+)
+
+// --- Template functions (core) ---------------------------------------------
+
+// localTime converts an audit timestamp (timestamptz; pgx scans it in time.Local) to the
+// viewing user's zone for display (#192). A nil loc (template tests not going through
+// render) leaves t unchanged.
+func localTime(loc *time.Location, t time.Time) time.Time {
+	if loc == nil {
+		return t
+	}
+	return t.In(loc)
+}
+
+func localTimePtr(loc *time.Location, t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	lt := localTime(loc, *t)
+	return &lt
+}
+
+func coreTemplateFuncs() template.FuncMap {
+	return template.FuncMap{
+		"localTime":    localTime,
+		"localTimePtr": localTimePtr,
+		"filterRow":    filterRow,
+		// dict builds a map from alternating string-key/value pairs so a
+		// {{template}} call can pass more than one value to a named template
+		// (a Go html/template block only ever receives a single ".").
+		"dict": func(pairs ...any) (map[string]any, error) {
+			if len(pairs)%2 != 0 {
+				return nil, fmt.Errorf("dict: odd number of arguments")
+			}
+			m := make(map[string]any, len(pairs)/2)
+			for i := 0; i < len(pairs); i += 2 {
+				key, ok := pairs[i].(string)
+				if !ok {
+					return nil, fmt.Errorf("dict: keys must be strings")
+				}
+				m[key] = pairs[i+1]
+			}
+			return m, nil
+		},
+		"formatDate":           formatDate,
+		"fileIcon":             urlutil.FileIcon,
+		"isHTTPURL":            urlutil.IsHTTPURL,
+		"isAbsPath":            urlutil.IsAbsPath,
+		"isLocalDir":           urlutil.IsLocalDir,
+		"isLocalFile":          urlutil.IsLocalFile,
+		"localFileURL":         func(val string) string { return urlutil.LocalFileURL(val, "/local/") },
+		"localDirURL":          func(val string) string { return urlutil.LocalDirURL(val, "/local-dir/") },
+		"supplierLocalFileURL": func(val string) string { return urlutil.LocalFileURL(val, "/supplier-local/") },
+		"supplierLocalDirURL":  func(val string) string { return urlutil.LocalDirURL(val, "/supplier-local-dir/") },
+		"fileBaseName":         urlutil.FileBaseName,
+		"displayLink":          urlutil.StripLocalPrefix,
+		"attachLabel":          attachLabel,
+		"isPDF":                urlutil.IsPDF,
+		"isImage":              urlutil.IsImage,
+		"deref": func(d *decimal.Decimal) decimal.Decimal {
+			if d == nil {
+				return decimal.Zero
+			}
+			return *d
+		},
+		"derefInt": func(i *int) int {
+			if i == nil {
+				return 0
+			}
+			return *i
+		},
+		"packSizeStr": func(d *decimal.Decimal) string {
+			if d == nil {
+				return "—"
+			}
+			return d.String()
+		},
+		"supplierPrefLabel": func(i *int) string {
+			if i == nil {
+				return ""
+			}
+			switch *i {
+			case 1:
+				return "Primary"
+			case 2:
+				return "Alternate"
+			case 3:
+				return "Backup"
+			default:
+				return strconv.Itoa(*i)
+			}
+		},
+		"categoryCtx": func(opts []string, current, inputID string) map[string]any {
+			return map[string]any{"Opts": opts, "Current": current, "InputID": inputID}
+		},
+		"partCategoryCtx": func(cats any, selected string) map[string]any {
+			return map[string]any{"Categories": cats, "Selected": selected}
+		},
+		"inList": func(list []string, val string) bool {
+			return slices.Contains(list, val)
+		},
+		"not": func(v any) bool {
+			if v == nil {
+				return true
+			}
+			val := reflect.ValueOf(v)
+			switch val.Kind() {
+			case reflect.Bool:
+				return !val.Bool()
+			case reflect.String:
+				return val.String() == ""
+			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+				return val.Int() == 0
+			case reflect.Slice, reflect.Map, reflect.Array:
+				return val.Len() == 0
+			case reflect.Pointer, reflect.Interface:
+				return val.IsNil()
+			default:
+				return false
+			}
+		},
+		"formatDateInput": func(t *time.Time) string {
+			if t == nil {
+				return ""
+			}
+			return t.Format("2006-01-02")
+		},
+		"formatDateTime": func(t time.Time) string {
+			if t.IsZero() {
+				return "—"
+			}
+			return t.Format("2006-01-02 15:04")
+		},
+		"fmtOptFloat": func(d *decimal.Decimal) string {
+			if d == nil || d.IsZero() {
+				return ""
+			}
+			return d.String()
+		},
+		"mul":     func(a, b decimal.Decimal) decimal.Decimal { return a.Mul(b) },
+		"printf":  templatePrintf,
+		"isPos":   func(d decimal.Decimal) bool { return d.IsPositive() },
+		"nonZero": func(d decimal.Decimal) bool { return !d.IsZero() },
+		"decGE":   func(a, b decimal.Decimal) bool { return a.GreaterThanOrEqual(b) },
+		"decGT":   func(a decimal.Decimal, n int) bool { return a.GreaterThan(decimal.NewFromInt(int64(n))) },
+		"cityLine": func(city, state, zip string) string {
+			var parts []string
+			if city != "" {
+				parts = append(parts, city)
+			}
+			if state != "" {
+				parts = append(parts, state)
+			}
+			result := strings.Join(parts, ", ")
+			if zip != "" {
+				result += "  " + zip
+			}
+			return result
+		},
+	}
+}
+
+func formatDate(t *time.Time) string {
+	if t == nil {
+		return "N/A"
+	}
+	return t.Format("2006-01-02")
+}
+
+func formatFileSize(bytes int64) string {
+	switch {
+	case bytes < 1024:
+		return fmt.Sprintf("%d B", bytes)
+	case bytes < 1_048_576:
+		return fmt.Sprintf("%.1f KB", float64(bytes)/1024)
+	default:
+		return fmt.Sprintf("%.1f MB", float64(bytes)/1_048_576)
+	}
+}
+
+// splitCSV splits a comma-separated string into trimmed, non-empty tokens.
+func splitCSV(s string) []string {
+	var out []string
+	for p := range strings.SplitSeq(s, ",") {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func attachLabel(filename, category string) string {
+	if category != "" {
+		return category
+	}
+	return urlutil.FileBaseName(filename)
+}

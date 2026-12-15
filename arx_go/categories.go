@@ -28,8 +28,6 @@ func (h *Handler) loadPartCategories(ctx context.Context) {
 	h.update(func(s *runtimeState) { s.partCategories = cats })
 }
 
-func (h *Handler) parts() *parts.Service { return parts.New(handlerDB{h}) }
-
 // modelCategory and serviceCategory convert between the parts service's flat
 // Category and models.Category (which embeds CategoryTabs).
 func modelCategory(c parts.Category) models.Category {
@@ -145,4 +143,14 @@ func (h *Handler) SettingsCategoriesSave(w http.ResponseWriter, r *http.Request)
 	}
 	h.loadPartCategories(r.Context())
 	http.Redirect(w, r, "/settings", http.StatusFound)
+}
+
+// ── Units of measure ─────────────────────────────────────────────────────────
+
+// UnitOption is a row from the unit table, used to populate dropdowns.
+type UnitOption = parts.UOM
+
+// fetchUnits returns all rows from the uom table ordered by unit_type, abbreviation.
+func (h *Handler) fetchUnits(ctx context.Context) ([]UnitOption, error) {
+	return h.parts().ListUOMs(ctx)
 }

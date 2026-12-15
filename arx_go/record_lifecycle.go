@@ -2,12 +2,180 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
+	"net/http"
 	"sort"
+	"strconv"
+	"strings"
 
 	"arx/arx_go/models"
 	"arx/internal/records"
 )
+
+// recordsTx runs fn against a records service bound to one transaction, so a state change and the
+// audit event that records it commit or roll back together.
+func (h *Handler) recordsTx(ctx context.Context, fn func(*records.Service) error) error {
+	tx, err := h.beginTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(records.New(tx)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// LockRecord — POST /records/{id}/lock
+// Sets locked=1 on the record and writes a 'locked' event to record_events.
+func (h *Handler) LockRecord(w http.ResponseWriter, r *http.Request) {
+	recordID, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	username := ""
+	if u := h.currentUser(r); u != nil {
+		username = u.Username
+	}
+
+	// Lock and, on transition, log the 'completed' event + result snapshot (#251).
+	if _, err := h.completeRecordTx(r.Context(), recordID, 0, username); err != nil {
+		if errors.Is(err, errRecordNeedsLot) {
+			http.Error(w, errRecordNeedsLot.Error(), http.StatusBadRequest)
+			return
+		}
+		serverError(w, "lock error", err)
+		return
+	}
+
+	http.Redirect(w, r, fmt.Sprintf("/records/%d", recordID), http.StatusSeeOther)
+}
+
+// ApproveRecord — POST /records/{id}/approve
+// Reviewer sign-off (#249). Requires the can_approve_records permission and a Complete
+// record (is_locked=1, is_approved=0). Sets is_approved=1 and logs an 'approved' event.
+func (h *Handler) ApproveRecord(w http.ResponseWriter, r *http.Request) {
+	recordID, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	u := h.currentUser(r)
+	if u == nil || !u.CanApproveRecords {
+		http.Error(w, "you do not have permission to approve records", http.StatusForbidden)
+		return
+	}
+
+	if err := h.recordsTx(r.Context(), func(svc *records.Service) error {
+		approved, err := svc.ApproveRecord(r.Context(), recordID)
+		if err != nil || !approved {
+			return err
+		}
+		_, err = svc.InsertRecordEvent(r.Context(), recordID, "approved", u.Username, "")
+		return err
+	}); err != nil {
+		serverError(w, "approve error", err)
+		return
+	}
+
+	http.Redirect(w, r, fmt.Sprintf("/records/%d", recordID), http.StatusSeeOther)
+}
+
+// UnlockRecord — POST /records/{id}/unlock
+// Requires a comment, returns the record to WIP, and writes an 'unlocked' event. Unlocking an
+// approved record requires the can_approve_records permission (#249).
+func (h *Handler) UnlockRecord(w http.ResponseWriter, r *http.Request) {
+	recordID, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form data", http.StatusBadRequest)
+		return
+	}
+
+	comment := strings.TrimSpace(r.FormValue("comment"))
+	if comment == "" {
+		http.Error(w, "a comment is required to unlock a record", http.StatusBadRequest)
+		return
+	}
+
+	// Approved records may only be unlocked by a TR reviewer. This read gives the 403; the UPDATE
+	// re-checks under the row lock, so an approval that lands in between still wins.
+	rec, err := h.records().GetRecord(r.Context(), recordID)
+	if err == sql.ErrNoRows {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		serverError(w, "unlock error", err)
+		return
+	}
+	u := h.currentUser(r)
+	reviewer := u != nil && u.CanApproveRecords
+	if rec.IsApproved && !reviewer {
+		http.Error(w, "only a TR reviewer can unlock an approved record", http.StatusForbidden)
+		return
+	}
+
+	username := ""
+	if u != nil {
+		username = u.Username
+	}
+
+	if err := h.recordsTx(r.Context(), func(svc *records.Service) error {
+		unlocked, err := svc.UnlockRecord(r.Context(), recordID, reviewer)
+		if err != nil || !unlocked {
+			return err
+		}
+		_, err = svc.InsertRecordEvent(r.Context(), recordID, "unlocked", username, comment)
+		return err
+	}); err != nil {
+		serverError(w, "unlock error", err)
+		return
+	}
+
+	http.Redirect(w, r, fmt.Sprintf("/records/%d", recordID), http.StatusSeeOther)
+}
+
+// BulkLockRecords — POST /forms/{id}/records/bulk-lock
+// Marks multiple WIP records as Complete (is_locked=1) and logs a 'completed' event per record.
+// The form_id guard in the UPDATE ensures records belong to this form.
+func (h *Handler) BulkLockRecords(w http.ResponseWriter, r *http.Request) {
+	formID, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form data", http.StatusBadRequest)
+		return
+	}
+
+	username := ""
+	if u := h.currentUser(r); u != nil {
+		username = u.Username
+	}
+
+	var locked int
+	for _, raw := range r.Form["record_ids[]"] {
+		id, err := strconv.Atoi(raw)
+		if err != nil || id <= 0 {
+			continue
+		}
+		if ok, err := h.completeRecordTx(r.Context(), id, formID, username); err == nil && ok {
+			locked++
+		}
+	}
+
+	http.Redirect(w, r, fmt.Sprintf("/forms/%d/records?locked=%d", formID, locked), http.StatusSeeOther)
+}
 
 // errRecordNeedsLot is returned by completeRecordTx when a lot-tracked part's record has
 // no lot linked yet (#687) — surfaced by callers as a 400, not a server error.

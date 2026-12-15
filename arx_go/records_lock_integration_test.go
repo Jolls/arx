@@ -13,9 +13,9 @@ import (
 	"time"
 )
 
-// Covers records.go's LockRecord/ApproveRecord/UnlockRecord/BulkLockRecords — the
+// Covers record_lifecycle.go's LockRecord/ApproveRecord/UnlockRecord/BulkLockRecords — the
 // is_locked/is_approved WIP/Complete/Approved state machine — and the completion-audit
-// chain they drive in records_history.go (completeRecordTx -> logCompletionSnapshot ->
+// chain they drive in record_lifecycle.go (completeRecordTx -> logCompletionSnapshot ->
 // snapshotRecordResults). #806.
 //
 // Does NOT reuse the pinned seed records 7001-7014: TestIntegration_UpdatedAtSentinel
@@ -334,7 +334,7 @@ func TestIntegration_BulkLockRecords(t *testing.T) {
 
 // Documents CURRENT behavior: the lot-tracked-needs-a-lot gate (errRecordNeedsLot) is
 // disabled for 0.6.0 (#677/#687, deferred to #702's lot/build picker — see
-// records_history.go's completeRecordTx comment). LockRecord succeeds today despite no
+// record_lifecycle.go's completeRecordTx comment). LockRecord succeeds today despite no
 // lot being linked. If that gate is re-enabled alongside #702's picker, this assertion
 // should flip to expect http.StatusBadRequest and a body containing errRecordNeedsLot's
 // message — this test is written to fail loudly at that point, not silently.

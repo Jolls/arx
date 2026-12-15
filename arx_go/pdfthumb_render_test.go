@@ -83,7 +83,7 @@ func TestEncodePNG_RoundTrips(t *testing.T) {
 	}
 }
 
-// TestRenderPDFFirstPage_EndToEnd mirrors the real call sequence in api.go's
+// TestRenderPDFFirstPage_EndToEnd mirrors the real call sequence in parts.go's
 // thumbnail handler: renderPDFFirstPage -> resizeLongEdge -> encodePNG.
 func TestRenderPDFFirstPage_EndToEnd(t *testing.T) {
 	page, err := renderPDFFirstPage(pdfthumbBlackPDF, 150)

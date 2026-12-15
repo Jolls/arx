@@ -25,8 +25,6 @@ func (h *Handler) recordInventoryTxn(r *http.Request, tx *txLogger, partID int, 
 	})
 }
 
-func (h *Handler) inventory() *inventory.Service { return inventory.New(handlerDB{h}) }
-
 // InventoryTxnView is one ledger row for the Transactions tab, with the running
 // on-hand balance as of that transaction.
 type InventoryTxnView struct {

@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"arx/arx_go/models"
+	"arx/internal/folderpick"
 	"arx/internal/parts"
 	"arx/internal/auth"
 	arxbase "arx/internal/config"
@@ -901,4 +902,10 @@ func (h *Handler) writeTableCSV(r *http.Request, zw *zip.Writer, table string, s
 
 	cw.Flush()
 	return cw.Error()
+}
+
+// APIBrowseFolder opens a native Windows folder-picker dialog and returns
+// the selected path as JSON. Used by the Settings page browse buttons.
+func (h *Handler) APIBrowseFolder(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]string{"path": folderpick.BrowseFolderContext(r.Context())})
 }

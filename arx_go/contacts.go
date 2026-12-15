@@ -13,8 +13,6 @@ import (
 	"arx/internal/contacts"
 )
 
-func (h *Handler) contacts() *contacts.Service { return contacts.New(handlerDB{h}) }
-
 func (h *Handler) ContactsList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "contacts/contacts.html", map[string]any{
 		"ActiveTab": "suppliers", "SectionTab": "contacts", "TestMode": h.cfg().TestMode,
@@ -217,4 +215,63 @@ func contactFromForm(r *http.Request) contacts.Contact {
 		Notes:   fv(r, "CNNotes"), IsActive: r.FormValue("CNActive") == "1",
 	}
 	return c
+}
+
+func (h *Handler) APISupplierContacts(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.Atoi(r.PathValue("id")) // a non-numeric id matches nothing
+	contacts, err := h.contacts().ListActiveForCompany(r.Context(), id)
+	if err != nil {
+		writeJSON(w, []any{})
+		return
+	}
+	type result struct {
+		ID      int    `json:"id"`
+		Name    string `json:"name"`
+		Address string `json:"address"`
+		City    string `json:"city"`
+		State   string `json:"state"`
+		Zipcode string `json:"zipcode"`
+		Country string `json:"country"`
+		Phone   string `json:"phone"`
+		Fax     string `json:"fax"`
+		Email   string `json:"email"`
+	}
+	out := make([]result, len(contacts))
+	for i, c := range contacts {
+		out[i] = result{ID: c.ID, Name: c.DisplayName, Address: c.Address, City: c.City, State: c.State,
+			Zipcode: c.Zipcode, Country: c.Country, Phone: c.Phone1, Fax: c.Fax, Email: c.Email}
+	}
+	writeJSON(w, out)
+}
+
+// PopoutContact renders a contact's employer, phone/email and open POs (#386).
+func (h *Handler) PopoutContact(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	c, err := h.contacts().Get(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	all, err := h.contacts().POs(r.Context(), id)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	var open []contacts.PO
+	for _, po := range all {
+		switch po.Status {
+		case "open", "sent", "partially_received":
+			open = append(open, po)
+		}
+	}
+	open, more := capPopoutRows(open)
+	h.renderPopout(w, "popout_contact", map[string]any{"ID": id, "DisplayName": c.DisplayName, "Employer": c.SupplierName,
+		"CompanyID": c.CompanyID, "Phone": c.Phone1, "Email": c.Email, "OpenPOs": open, "More": more})
 }

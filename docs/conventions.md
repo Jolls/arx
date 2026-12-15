@@ -130,5 +130,5 @@ Folder lookup matches any directory whose name **starts with** the PO number (th
 All app SQL is static sqlc queries (#190), with one exception. The `named_queries` table itself (list,
 lookup by name, insert, update) goes through `internal/records` like any other table. The **stored SQL** an
 admin writes can't be a static query, so `execQuery` (`arx_go/named_query.go`) runs it raw: the one line
-`TestSQLCConvertedFilesHaveNoRawSQL` allows outside the DB plumbing in `handlers.go`. Its `isSafeQuery` guard and the least-privilege login
+`TestSQLCConvertedFilesHaveNoRawSQL` allows outside the DB plumbing in `dbwrap.go`. Its `isSafeQuery` guard and the least-privilege login
 (`SQL/SCHEMA.md#database-privileges`, #146) are unchanged.

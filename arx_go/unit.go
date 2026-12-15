@@ -330,3 +330,62 @@ func (h *Handler) UnitUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%s/units/%d", id, unitID), http.StatusSeeOther)
 }
+
+// PopoutUnit renders the unit hover-popout fragment (#387): lot, build, test-record pass/fail
+// summary and what the unit was consumed into.
+func (h *Handler) PopoutUnit(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	ctx := r.Context()
+	u, found, err := h.inventory().GetUnit(ctx, id)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	buildLabel := ""
+	if u.BuildID != nil {
+		b, err := h.fetchBuildOption(ctx, *u.BuildID)
+		if err != nil {
+			serverError(w, "database error", err)
+			return
+		}
+		if b != nil {
+			buildLabel = b.Label
+		}
+	}
+	recs, err := h.records().UnitRecordSummary(ctx, id)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	var pass, fail int
+	for _, rec := range recs {
+		switch rec.State() {
+		case "Pass":
+			pass++
+		case "Fail":
+			fail++
+		}
+	}
+	total := len(recs)
+	recs, recMore := capPopoutRows(recs)
+	cons, err := h.inventory().UnitConsumers(ctx, id)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	cons, consMore := capPopoutRows(cons)
+	h.renderPopout(w, "popout_unit", map[string]any{
+		"ID": u.ID, "Serial": u.SerialNumber, "PartID": u.PartID, "PartNumber": u.PartNumber, "IsActive": u.IsActive,
+		"LotID": u.LotID, "LotNumber": u.LotNumber, "BuildLabel": buildLabel,
+		"RecTotal": total, "RecPass": pass, "RecFail": fail, "Records": recs, "RecMore": recMore,
+		"Consumers": cons, "ConsMore": consMore,
+	})
+}

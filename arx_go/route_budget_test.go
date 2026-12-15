@@ -198,7 +198,7 @@ var routeBudgetExemptions = map[string]string{
 	"GET /static/{rest...}": "embedded static assets, no DB",
 	"GET /static":           "embedded static assets, no DB",
 
-	// File serving: fileServingPrefixes (handlers.go) already treats these as DB-free.
+	// File serving: fileServingPrefixes (middleware.go) already treats these as DB-free.
 	"GET /local/{rest...}":              "serves files from disk",
 	"GET /local":                        "serves files from disk",
 	"GET /local-dir/{rest...}":          "serves files from disk",

@@ -9,7 +9,7 @@ import (
 
 // attachContentTypeByExt maps a non-image attach-step file extension to its
 // Content-Type for ServeImage, derived from the non-image entries of
-// attachResultExts (api.go) — currently just PDF — so the two can't drift
+// attachResultExts (attachments.go) — currently just PDF — so the two can't drift
 // apart and a future non-image attach type needs no further ServeImage
 // change. Deliberately excludes attachResultExts' image/* entries: every
 // image extension (including .jpg/.webp/.gif, which aren't actually PNG)

@@ -2460,3 +2460,39 @@ func (h *Handler) POsExportCSV(w http.ResponseWriter, r *http.Request) {
 	}
 	cw.Flush()
 }
+
+// PopoutPO renders a PO's status, total, receive progress and first lines (#386); the path id is the PO number.
+func (h *Handler) PopoutPO(w http.ResponseWriter, r *http.Request) {
+	number := r.PathValue("id")
+	po, err := h.purchasing().GetPO(r.Context(), number)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	lines, err := h.purchasing().ListPOLines(r.Context(), number)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	received := 0
+	for _, l := range lines {
+		if l.ReceivedQty.GreaterThanOrEqual(l.Qty) {
+			received++
+		}
+	}
+	label, ok := poStatusLabels[po.Status]
+	if !ok {
+		label = po.Status
+	}
+	total := decimal.Zero
+	if po.TotalCost != nil {
+		total = *po.TotalCost
+	}
+	totalLines := len(lines)
+	lines, more := capPopoutRows(lines)
+	h.renderPopout(w, "popout_po", map[string]any{"Number": po.Number, "Label": label, "Total": total,
+		"ReceivedLines": received, "TotalLines": totalLines, "Lines": lines, "More": more})
+}
