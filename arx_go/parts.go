@@ -33,14 +33,10 @@ import (
 
 // ── Shared helpers ──────────────────────────────────────────────────────────
 
-func (h *Handler) fetchPartBasic(ctx context.Context, id string) (models.Part, error) {
-	pid, err := strconv.Atoi(id)
-	if err != nil {
-		return models.Part{}, err
-	}
+func (h *Handler) fetchPartBasic(ctx context.Context, id int) (models.Part, error) {
 	// the thumbnail subquery rides this one query (rather than a separate
 	// round-trip) since fetchPartBasic backs every part detail-tab page (#56).
-	b, err := h.parts().GetPartBasic(ctx, pid, thumbnailCategory)
+	b, err := h.parts().GetPartBasic(ctx, id, thumbnailCategory)
 	if err != nil {
 		return models.Part{}, err
 	}
@@ -53,62 +49,11 @@ func (h *Handler) fetchPartBasic(ctx context.Context, id string) (models.Part, e
 	return p, nil
 }
 
-func (h *Handler) partPageBase(w http.ResponseWriter, r *http.Request, id, detailTab string) (models.Part, string, string, bool) {
-	p, ok := h.partForMutation(w, r, id)
-	if !ok {
-		return models.Part{}, "", "", false
-	}
-	backURL, backLabel, ok := h.partTabGate(w, r, p, detailTab)
-	if !ok {
-		return models.Part{}, "", "", false
-	}
-	return p, backURL, backLabel, true
-}
-
-// partTabGate sets the nav context, applies the tabVisible gate and resolves the back link.
-func (h *Handler) partTabGate(w http.ResponseWriter, r *http.Request, p models.Part, detailTab string) (backURL, backLabel string, ok bool) {
-	h.setNavContext(w, r, fmt.Sprintf("/part/%d", p.ID), p.PartNumber)
-	if !tabVisible(p, detailTab) {
-		h.renderError(w, r, "The "+detailTab+" section does not apply to "+p.Category+" parts.")
-		return "", "", false
-	}
-	backURL, backLabel = navBack(h.session(r))
-	return backURL, backLabel, true
-}
-
-// partTabPage is partPageBase for GET display tabs: it runs fetchPartBasic concurrently with the
-// tab's own queries (#431), then applies the same not-found / tab-gate rendering. fetch must use
-// the ctx it is given, write only variables the caller's closure owns, and return errors already
-// prefixed for display (pageErr). If the part is missing or the tab does not apply, fetch's
-// results and error are discarded; if the gate passes and fetch failed, its error is rendered.
-func (h *Handler) partTabPage(w http.ResponseWriter, r *http.Request, id, detailTab string,
-	fetch func(ctx context.Context) error) (models.Part, string, string, bool) {
-	var p models.Part
-	var pErr, tabErr error
-	_ = parallel(r.Context(),
-		func(ctx context.Context) error { p, pErr = h.fetchPartBasic(ctx, id); return nil },
-		func(ctx context.Context) error { tabErr = fetch(ctx); return nil },
-	)
-	p, ok := h.finishPartLoad(w, r, p, pErr)
-	if !ok {
-		return models.Part{}, "", "", false
-	}
-	backURL, backLabel, ok := h.partTabGate(w, r, p, detailTab)
-	if !ok {
-		return models.Part{}, "", "", false
-	}
-	if tabErr != nil {
-		h.renderError(w, r, tabErr.Error())
-		return models.Part{}, "", "", false
-	}
-	return p, backURL, backLabel, true
-}
-
 // tabVisible reports whether a part detail tab applies to p's category. It is the
-// single source of truth for detail tab gating: partPageBase calls it to guard every
-// GET view, and the POST mutation handlers call it (via the same Show* methods)
-// to guard writes — the detail tabs are hidden in the UI for categories that don't
-// apply, but the routes stay reachable by direct URL. Sections not listed here
+// single source of truth for detail tab gating: partTab calls it to guard every
+// GET view, and partForWrite calls it to guard writes — the detail tabs are
+// hidden in the UI for categories that don't apply, but the routes stay
+// reachable by direct URL. Sections not listed here
 // (details, edit, where-used, attachments) apply to every category.
 func tabVisible(p models.Part, detailTab string) bool {
 	switch detailTab {
@@ -135,46 +80,6 @@ func tabVisible(p models.Part, detailTab string) bool {
 	}
 }
 
-// partForMutation loads a part and resolves its category tabs, rendering an
-// error (ok=false) if the part is missing. It is the shared "load part + resolve
-// tabs" primitive: partPageBase builds the GET page context on top of it, and
-// requireTab layers the write-side tab gate on top of it for POST handlers.
-func (h *Handler) partForMutation(w http.ResponseWriter, r *http.Request, id string) (models.Part, bool) {
-	p, err := h.fetchPartBasic(r.Context(), id)
-	return h.finishPartLoad(w, r, p, err)
-}
-
-// finishPartLoad renders the not-found / load-error pages for a fetchPartBasic result and
-// resolves the part's category tabs.
-func (h *Handler) finishPartLoad(w http.ResponseWriter, r *http.Request, p models.Part, err error) (models.Part, bool) {
-	if err == sql.ErrNoRows {
-		h.renderError(w, r, "Part not found")
-		return models.Part{}, false
-	}
-	if err != nil {
-		h.renderError(w, r, "Error retrieving part: "+err.Error())
-		return models.Part{}, false
-	}
-	h.applyCategoryTabs(r.Context(), &p)
-	return p, true
-}
-
-// requireTab loads a part for a POST mutation handler and rejects the request
-// (rendering an error, ok=false) when the given detail tab does not apply to the
-// part's category — the write-side counterpart to partPageBase's GET gate, using
-// the same tabVisible mapping.
-func (h *Handler) requireTab(w http.ResponseWriter, r *http.Request, id, detailTab string) (models.Part, bool) {
-	p, ok := h.partForMutation(w, r, id)
-	if !ok {
-		return p, false
-	}
-	if !tabVisible(p, detailTab) {
-		h.renderError(w, r, "The "+detailTab+" section does not apply to "+p.Category+" parts.")
-		return p, false
-	}
-	return p, true
-}
-
 func fv(r *http.Request, key string) string { return strings.TrimSpace(r.FormValue(key)) }
 
 // ── PartsList — GET /parts ──────────────────────────────────────────────────
@@ -188,7 +93,7 @@ func (h *Handler) RootRedirect(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) PartsList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "parts/index.html", map[string]any{
-		"ActiveTab": "parts", "TestMode": h.cfg().TestMode,
+		"ActiveTab": "parts",
 		"Categories": h.st().partCategories,
 	})
 }
@@ -236,7 +141,10 @@ func (h *Handler) PartsRows(w http.ResponseWriter, r *http.Request) {
 // ── PartDetail — GET /part/{id} and /part/{id}/summary ──────────────────────
 
 func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 
 	p, err := h.fetchPartFull(r.Context(), id)
 	if err == sql.ErrNoRows {
@@ -248,8 +156,8 @@ func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if p.HasBOM && r.URL.Path == fmt.Sprintf("/part/%s", id) {
-		http.Redirect(w, r, fmt.Sprintf("/part/%s/bom", id), http.StatusFound)
+	if p.HasBOM && r.URL.Path == fmt.Sprintf("/part/%d", id) {
+		http.Redirect(w, r, fmt.Sprintf("/part/%d/bom", id), http.StatusFound)
 		return
 	}
 
@@ -386,7 +294,6 @@ func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
 		"Part": p, "PrimaryAtt": primaryAtt, "TopAtts": topAtts, "PhotoAtts": photoAtts,
 		"ActiveTab": "parts", "ActiveDetailTab": "summary",
 		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"TestMode":          h.cfg().TestMode,
 		"RollupDelta":       rollupDelta,
 		"RollupDeltaPct":    rollupDeltaPct,
 		"RollupSignificant": rollupSignificant,
@@ -428,7 +335,6 @@ func (h *Handler) PartsNew(w http.ResponseWriter, r *http.Request) {
 		"Part": p, "IsNew": true,
 		"NumberingDoc": doc, "Units": units, "Categories": h.st().partCategories,
 		"ActiveTab": "parts", "ActiveDetailTab": "edit",
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 	})
 }
 
@@ -439,7 +345,10 @@ func (h *Handler) PartsNew(w http.ResponseWriter, r *http.Request) {
 // field and copied by PartsCreate on save; everything else (attachments, pricing,
 // suppliers, mfg parts, history) is intentionally excluded (#548).
 func (h *Handler) PartDuplicate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	src, err := h.fetchPartFull(r.Context(), id)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving part: "+err.Error())
@@ -454,7 +363,6 @@ func (h *Handler) PartDuplicate(w http.ResponseWriter, r *http.Request) {
 		"DuplicateFrom": sourcePN, "DuplicateBOMFrom": src.ID, "SourceHasBOM": src.HasBOM,
 		"NumberingDoc": doc, "Units": units, "Categories": h.st().partCategories,
 		"ActiveTab": "parts", "ActiveDetailTab": "edit",
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
 	})
 }
 
@@ -468,8 +376,7 @@ func (h *Handler) PartsCreate(w http.ResponseWriter, r *http.Request) {
 			"Part": partFromForm(r), "IsNew": true, "Error": "Part Number is required",
 			"NumberingDoc": doc, "Units": units, "Categories": h.st().partCategories,
 			"ActiveTab": "parts", "ActiveDetailTab": "edit",
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-		}))
+			}))
 		return
 	}
 	newID, err := h.parts().CreatePart(r.Context(), partInput(partFromForm(r)), h.userNow(r))
@@ -479,8 +386,7 @@ func (h *Handler) PartsCreate(w http.ResponseWriter, r *http.Request) {
 			"Part": partFromForm(r), "IsNew": true, "Error": "Error creating part: " + err.Error(),
 			"NumberingDoc": doc, "Units": units, "Categories": h.st().partCategories,
 			"ActiveTab": "parts", "ActiveDetailTab": "edit",
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-		}))
+			}))
 		return
 	}
 	// Duplicate flow: copy the source part's BOM onto the new part (#548).
@@ -510,34 +416,30 @@ func dupContext(r *http.Request, m map[string]any) map[string]any {
 
 // PartDetails lists every part column read-only; Edit and Duplicate live on its tab bar (#378).
 func (h *Handler) PartDetails(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "details")
+	data, p, ok := h.partTab(w, r, "details", nil)
 	if !ok {
 		return
 	}
-	full, err := h.fetchPartFull(r.Context(), id)
+	full, err := h.fetchPartFull(r.Context(), p.ID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving part: "+err.Error())
 		return
 	}
 	h.applyCategoryTabs(r.Context(), &full)
 	full.ThumbnailURL = p.ThumbnailURL
-	h.render(w, r, "parts/part_details.html", map[string]any{
-		"Part": full, "ActiveTab": "parts", "ActiveDetailTab": "details",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
-	})
+	data["Part"] = full
+	h.render(w, r, "parts/part_details.html", data)
 }
 
 // ── PartEdit — GET /part/{id}/edit ──────────────────────────────────────────
 
 func (h *Handler) PartEdit(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "edit")
+	data, p, ok := h.partTab(w, r, "edit", nil)
 	if !ok {
 		return
 	}
 	// fetch full part for form values
-	full, err := h.fetchPartFull(r.Context(), id)
+	full, err := h.fetchPartFull(r.Context(), p.ID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving part: "+err.Error())
 		return
@@ -547,65 +449,49 @@ func (h *Handler) PartEdit(w http.ResponseWriter, r *http.Request) {
 	// fetchPartBasic-backed p above rather than a third query.
 	full.ThumbnailURL = p.ThumbnailURL
 	units, _ := h.fetchUnits(r.Context())
-	h.render(w, r, "parts/part_edit.html", map[string]any{
-		"Part": full, "IsNew": false,
-		"Units": units, "Categories": h.st().partCategories,
-		"ActiveTab": "parts", "ActiveDetailTab": "edit",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-		// keep p.ID available even though full has it too
-		"PartBasic": p,
-	})
+	data["Part"] = full
+	data["IsNew"] = false
+	data["Units"] = units
+	data["Categories"] = h.st().partCategories
+	h.render(w, r, "parts/part_edit.html", data)
 }
 
 // ── PartUpdate — POST /part/{id} ────────────────────────────────────────────
 
 func (h *Handler) PartUpdate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	partNumber := fv(r, "part_number")
-	if partNumber == "" {
-		p, backURL, backLabel, ok := h.partPageBase(w, r, id, "edit")
-		if !ok {
-			return
-		}
-		pf := partFromForm(r)
-		h.applyCategoryTabs(r.Context(), &pf)
-		pf.ThumbnailURL = p.ThumbnailURL
-		h.render(w, r, "parts/part_edit.html", map[string]any{
-			"Part": pf, "IsNew": false, "Error": "Part Number is required",
-			"Categories": h.st().partCategories,
-			"ActiveTab":  "parts", "ActiveDetailTab": "edit",
-			"NavBackURL": backURL, "NavBackLabel": backLabel,
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-			"PartBasic": p,
-		})
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	if fv(r, "part_number") == "" {
+		h.renderPartEditError(w, r, "Part Number is required")
 		return
 	}
 	in := partInput(partFromForm(r))
-	var err error
-	if in.ID, err = strconv.Atoi(id); err == nil {
-		err = h.parts().UpdatePart(r.Context(), in, h.userNow(r))
-	}
-	if err != nil {
-		p, backURL, backLabel, ok := h.partPageBase(w, r, id, "edit")
-		if !ok {
-			return
-		}
-		units, _ := h.fetchUnits(r.Context())
-		pf := partFromForm(r)
-		h.applyCategoryTabs(r.Context(), &pf)
-		pf.ThumbnailURL = p.ThumbnailURL
-		h.render(w, r, "parts/part_edit.html", map[string]any{
-			"Part": pf, "IsNew": false, "Error": "Error saving part: " + err.Error(),
-			"Units": units, "Categories": h.st().partCategories,
-			"ActiveTab": "parts", "ActiveDetailTab": "edit",
-			"NavBackURL": backURL, "NavBackLabel": backLabel,
-			"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-			"PartBasic": p,
-		})
+	in.ID = id
+	if err := h.parts().UpdatePart(r.Context(), in, h.userNow(r)); err != nil {
+		h.renderPartEditError(w, r, "Error saving part: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/details", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/details", id), http.StatusFound)
+}
+
+// renderPartEditError re-renders the edit form from the submitted values with msg.
+func (h *Handler) renderPartEditError(w http.ResponseWriter, r *http.Request, msg string) {
+	data, p, ok := h.partTab(w, r, "edit", nil)
+	if !ok {
+		return
+	}
+	units, _ := h.fetchUnits(r.Context())
+	pf := partFromForm(r)
+	h.applyCategoryTabs(r.Context(), &pf)
+	pf.ThumbnailURL = p.ThumbnailURL
+	data["Part"] = pf
+	data["IsNew"] = false
+	data["Error"] = msg
+	data["Units"] = units
+	data["Categories"] = h.st().partCategories
+	h.render(w, r, "parts/part_edit.html", data)
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -673,12 +559,8 @@ func partFromForm(r *http.Request) models.Part {
 }
 
 // fetchPartFull fetches the whole part row: the detail page and the edit form.
-func (h *Handler) fetchPartFull(ctx context.Context, id string) (models.Part, error) {
-	pid, err := strconv.Atoi(id)
-	if err != nil {
-		return models.Part{}, err
-	}
-	p, err := h.parts().GetPart(ctx, pid)
+func (h *Handler) fetchPartFull(ctx context.Context, id int) (models.Part, error) {
+	p, err := h.parts().GetPart(ctx, id)
 	if err != nil {
 		return models.Part{}, err
 	}
@@ -737,12 +619,8 @@ func bomLeafCost(childHasBOM bool, lastRollupCost decimal.Decimal, preferredPric
 // fetchBOMItems returns partID's BOM rows, with line costs, and their total, shared by the
 // read-only BOM view (PartBOM), its lazy-loaded children endpoint
 // (APIPartBOMChildren), the BOM editor and the CSV export.
-func (h *Handler) fetchBOMItems(ctx context.Context, partID string) ([]models.BOMItem, decimal.Decimal, error) {
-	pid, err := strconv.Atoi(partID)
-	if err != nil {
-		return nil, decimal.Zero, err
-	}
-	lines, err := h.parts().ListBOMLines(ctx, pid)
+func (h *Handler) fetchBOMItems(ctx context.Context, partID int) ([]models.BOMItem, decimal.Decimal, error) {
+	lines, err := h.parts().ListBOMLines(ctx, partID)
 	if err != nil {
 		return nil, decimal.Zero, err
 	}
@@ -774,31 +652,24 @@ func (h *Handler) partPrimaryAttachment(ctx context.Context, p models.Part) *mod
 }
 
 func (h *Handler) PartBOM(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	var items []models.BOMItem
 	var bomTotal decimal.Decimal
-	p, backURL, backLabel, ok := h.partTabPage(w, r, id, "bom", func(ctx context.Context) (err error) {
-		items, bomTotal, err = h.fetchBOMItems(ctx, id)
+	data, p, ok := h.partTab(w, r, "bom", func(ctx context.Context, pid int) (err error) {
+		items, bomTotal, err = h.fetchBOMItems(ctx, pid)
 		return pageErr("Error retrieving BOM", err)
 	})
 	if !ok {
 		return
 	}
-	h.render(w, r, "parts/part_bom.html", map[string]any{
-		"Part": p, "PrimaryAtt": h.partPrimaryAttachment(r.Context(), p), "BOMItems": items, "BOMTotal": bomTotal,
-		"ActiveTab": "parts", "ActiveDetailTab": "bom",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
-	})
+	data["PrimaryAtt"] = h.partPrimaryAttachment(r.Context(), p)
+	data["BOMItems"] = items
+	data["BOMTotal"] = bomTotal
+	h.render(w, r, "parts/part_bom.html", data)
 }
 
 func (h *Handler) PartWhereUsed(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	var used []parts.WhereUsed
-	p, backURL, backLabel, ok := h.partTabPage(w, r, id, "where-used", func(ctx context.Context) error {
-		pid, err := strconv.Atoi(id)
-		if err != nil {
-			return err
-		}
+	data, _, ok := h.partTab(w, r, "where-used", func(ctx context.Context, pid int) (err error) {
 		used, err = h.parts().ListWhereUsed(ctx, pid)
 		return pageErr("Error retrieving where-used", err)
 	})
@@ -810,11 +681,8 @@ func (h *Handler) PartWhereUsed(w http.ResponseWriter, r *http.Request) {
 		items = append(items, models.BOMItem{LineNumber: u.LineNumber, Qty: u.Qty, ParentPartID: u.ParentPartID,
 			PartNumber: u.PartNumber, Description: u.Description, Revision: u.Revision, Category: u.Category})
 	}
-	h.render(w, r, "parts/part_where_used.html", map[string]any{
-		"Part": p, "WhereUsedItems": items,
-		"ActiveTab": "parts", "ActiveDetailTab": "where-used",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
-	})
+	data["WhereUsedItems"] = items
+	h.render(w, r, "parts/part_where_used.html", data)
 }
 
 // ── BOM edit helpers ─────────────────────────────────────────────────────────
@@ -862,8 +730,7 @@ func extractBOMRows(form map[string][]string, prefix string) map[string]bomRow {
 // ── PartBOMEdit — GET /part/{id}/bom/edit ───────────────────────────────────
 
 func (h *Handler) PartBOMEdit(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "bom")
+	data, p, ok := h.partTab(w, r, "bom", nil)
 	if !ok {
 		return
 	}
@@ -878,19 +745,15 @@ func (h *Handler) PartBOMEdit(w http.ResponseWriter, r *http.Request) {
 			PartNumber: e.PartNumber, Description: e.Description}
 	}
 	p.LastRollupCost, p.LastRollupAt, _ = h.parts().GetPartRollup(r.Context(), p.ID)
-	h.render(w, r, "parts/part_bom_edit.html", map[string]any{
-		"Part": p, "BOMItems": items,
-		"ActiveTab": "parts", "ActiveDetailTab": "bom",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"TestMode": h.cfg().TestMode, "CSRFToken": h.csrfToken(w, r),
-	})
+	data["Part"] = p
+	data["BOMItems"] = items
+	h.render(w, r, "parts/part_bom_edit.html", data)
 }
 
 // ── PartBOMSave — POST /part/{id}/bom ───────────────────────────────────────
 
 func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, ok := h.requireTab(w, r, id, "bom")
+	p, ok := h.partForWrite(w, r, "bom")
 	if !ok {
 		return
 	}
@@ -899,7 +762,6 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 
 		svc := parts.New(tx)
@@ -927,8 +789,7 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 				err = svc.DeleteBOMLine(r.Context(), plid, p.ID)
 			}
 			if err != nil {
-				abort = func() { h.renderError(w, r, "Error deleting BOM row: "+err.Error()) }
-				return errTxAbort
+				return fmt.Errorf("Error deleting BOM row: %w", err)
 			}
 		}
 
@@ -945,8 +806,7 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 				err = svc.UpdateBOMLine(r.Context(), p.ID, l)
 			}
 			if err != nil {
-				abort = func() { h.renderError(w, r, "Error updating BOM row: "+err.Error()) }
-				return errTxAbort
+				return fmt.Errorf("Error updating BOM row: %w", err)
 			}
 		}
 
@@ -959,21 +819,16 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if err := svc.CreateBOMLine(r.Context(), p.ID, l); err != nil {
-				abort = func() { h.renderError(w, r, "Error inserting BOM row: "+err.Error()) }
-				return errTxAbort
+				return fmt.Errorf("Error inserting BOM row: %w", err)
 			}
 		}
 
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderError(w, r, "Error saving BOM: "+err.Error())
-		}
+		h.renderError(w, r, err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/bom", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/bom", p.ID), http.StatusFound)
 }
 
 // ── BOM paste-import preview ────────────────────────────────────────────────
@@ -1041,11 +896,15 @@ func parseBOMPasteText(text string) []bomPasteLine {
 // and diffs against the part's current BOM by component_part_id. Writes
 // nothing; returns an HTML preview fragment (parts/part_bom_paste_preview.html).
 func (h *Handler) PartBOMPastePreview(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	// Not h.requireTab: that renders a full page via h.renderError on failure,
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	// Not h.partForWrite: that renders a full page via h.renderError on failure,
 	// but this handler is fetched by JS and its response is dropped straight
 	// into a small preview <div> — a full-page error response would end up
 	// dumping the whole app shell into that div instead of a clean message.
+	// (A non-numeric id, above, does get the 404 page; the JS shows only its status.)
 	p, err := h.fetchPartBasic(r.Context(), id)
 	if err == sql.ErrNoRows {
 		http.Error(w, "Part not found", http.StatusNotFound)
@@ -1175,17 +1034,12 @@ func rollupWalk(tree map[int][]parts.BOMTreeEdge, pnid int, visited map[int]bool
 // ── PartRollupCost — POST /part/{id}/rollup-cost ─────────────────────────────
 
 func (h *Handler) PartRollupCost(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if _, ok := h.requireTab(w, r, id, "bom"); !ok {
-		return
-	}
-	pnid, err := strconv.Atoi(id)
-	if err != nil {
-		h.renderError(w, r, "Invalid part ID")
+	p, ok := h.partForWrite(w, r, "bom")
+	if !ok {
 		return
 	}
 	memo := map[int]rollupResult{}
-	res, err := h.rollupCost(r.Context(), pnid, map[int]bool{}, memo)
+	res, err := h.rollupCost(r.Context(), p.ID, map[int]bool{}, memo)
 	if err != nil {
 		h.renderError(w, r, "Error computing rollup cost: "+err.Error())
 		return
@@ -1206,7 +1060,7 @@ func (h *Handler) PartRollupCost(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error saving rollup cost: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/bom", id), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/bom", p.ID), http.StatusSeeOther)
 }
 
 // ── Cost to build N (qty-break-aware) ───────────────────────────────────────
@@ -1356,14 +1210,8 @@ func (h *Handler) buildCost(ctx context.Context, pnid int, qty decimal.Decimal) 
 // ── PartBuildCost — GET /part/{id}/build-cost?qty=N ─────────────────────────
 
 func (h *Handler) PartBuildCost(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "bom")
+	data, p, ok := h.partTab(w, r, "bom", nil)
 	if !ok {
-		return
-	}
-	pnid, err := strconv.Atoi(id)
-	if err != nil {
-		h.renderError(w, r, "Invalid part ID")
 		return
 	}
 	qty, err := parseDecimal(r.URL.Query().Get("qty"))
@@ -1371,7 +1219,7 @@ func (h *Handler) PartBuildCost(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Invalid build quantity")
 		return
 	}
-	res, err := h.buildCost(r.Context(), pnid, qty)
+	res, err := h.buildCost(r.Context(), p.ID, qty)
 	if err != nil {
 		h.renderError(w, r, "Error computing build cost: "+err.Error())
 		return
@@ -1380,35 +1228,29 @@ func (h *Handler) PartBuildCost(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "BOM contains a cycle — fix the BOM before calculating build cost.")
 		return
 	}
-	h.render(w, r, "parts/part_build_cost.html", map[string]any{
-		"Part": p, "BuildQty": qty, "Lines": res.Lines, "Total": res.Total,
-		"ActiveTab": "parts", "ActiveDetailTab": "bom",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
-	})
+	data["BuildQty"] = qty
+	data["Lines"] = res.Lines
+	data["Total"] = res.Total
+	h.render(w, r, "parts/part_build_cost.html", data)
 }
 
 func (h *Handler) PartAttachments(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	var rows []attachments.PartAttachment
-	p, backURL, backLabel, ok := h.partTabPage(w, r, id, "attachments", func(ctx context.Context) error {
-		pid, err := strconv.Atoi(id)
-		if err != nil {
-			return err
-		}
+	data, p, ok := h.partTab(w, r, "attachments", func(ctx context.Context, pid int) (err error) {
 		rows, err = h.attachments().ListPartAttachments(ctx, pid)
 		return pageErr("Error retrieving attachments", err)
 	})
 	if !ok {
 		return
 	}
-	h.renderPartAttachmentsPage(w, r, id, p, backURL, backLabel, rows, nil)
+	h.renderPartAttachmentsPage(w, r, data, p, rows, nil)
 }
 
 // renderPartAttachments loads a part's attachments and renders the attachments
 // page. extra is merged into the template data (used to surface errors or an
 // import-collision prompt on the POST path).
-func (h *Handler) renderPartAttachments(w http.ResponseWriter, r *http.Request, id string, extra map[string]any) {
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "attachments")
+func (h *Handler) renderPartAttachments(w http.ResponseWriter, r *http.Request, extra map[string]any) {
+	data, p, ok := h.partTab(w, r, "attachments", nil)
 	if !ok {
 		return
 	}
@@ -1417,13 +1259,13 @@ func (h *Handler) renderPartAttachments(w http.ResponseWriter, r *http.Request, 
 		h.renderError(w, r, "Error retrieving attachments: "+err.Error())
 		return
 	}
-	h.renderPartAttachmentsPage(w, r, id, p, backURL, backLabel, rows, extra)
+	h.renderPartAttachmentsPage(w, r, data, p, rows, extra)
 }
 
-// renderPartAttachmentsPage renders the attachments page for an already-loaded part and its
-// attachment rows; shared by the GET tab and the POST re-render path.
-func (h *Handler) renderPartAttachmentsPage(w http.ResponseWriter, r *http.Request, id string, p models.Part,
-	backURL, backLabel string, rows []attachments.PartAttachment, extra map[string]any) {
+// renderPartAttachmentsPage renders the attachments page for an already-loaded part (data from
+// partTab) and its attachment rows; shared by the GET tab and the POST re-render path.
+func (h *Handler) renderPartAttachmentsPage(w http.ResponseWriter, r *http.Request, data map[string]any, p models.Part,
+	rows []attachments.PartAttachment, extra map[string]any) {
 	var atts []models.Attachment
 	nextOrderID := 1
 	for _, a := range rows {
@@ -1468,48 +1310,43 @@ func (h *Handler) renderPartAttachmentsPage(w http.ResponseWriter, r *http.Reque
 		cats = []string{} // keep the JS ATT_CATEGORIES an array
 	}
 	catsJSON, _ := json.Marshal(cats)
-	vendorOptions, err := h.fetchVendorScopeOptions(r, id)
+	vendorOptions, err := h.fetchVendorScopeOptions(r, p.ID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving linked vendors: "+err.Error())
 		return
 	}
-	data := map[string]any{
-		"Part": p, "Attachments": atts, "EditingAtt": editingAtt,
-		"ActiveTab": "parts", "ActiveDetailTab": "attachments",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken":                h.csrfToken(w, r),
+	maps.Copy(data, map[string]any{
+		"Attachments": atts, "EditingAtt": editingAtt,
 		"AttachmentCategories":     cats,
 		"AttachmentCategoriesJSON": template.JS(catsJSON),
 		"VendorScopeOptions":       vendorOptions,
 		"DocControlConfigured": h.cfg().DocControlRoot != "",
 		"HasThumbnail":         hasThumbnail,
-		"TestMode":             h.cfg().TestMode,
 		"NextOrderID":          nextOrderID,
-	}
+	})
 	maps.Copy(data, extra)
 	h.render(w, r, "parts/part_attachments.html", data)
 }
 
 // insertAttachmentRow inserts a single part_attachment row. Shared by
 // PartAttachmentCreate's single-file path and importAttachmentBatch (#70).
-func (h *Handler) insertAttachmentRow(ctx context.Context, partID, fileName, rev, category string, oID *int, comment string, supplierPartID, mfgPartID *int, hash string) error {
-	pid, err := strconv.Atoi(partID)
-	if err != nil {
-		return err
-	}
+func (h *Handler) insertAttachmentRow(ctx context.Context, partID int, fileName, rev, category string, oID *int, comment string, supplierPartID, mfgPartID *int, hash string) error {
 	return h.inTx(ctx, func(tx *txLogger) error {
 		s := attachments.New(tx)
-		if err := s.CreatePartAttachment(ctx, attachments.PartAttachment{PartID: pid, FileName: fileName,
+		if err := s.CreatePartAttachment(ctx, attachments.PartAttachment{PartID: partID, FileName: fileName,
 			PartRevision: rev, Category: category, SortOrder: oID, Comment: comment,
 			SupplierPartID: supplierPartID, MfgPartID: mfgPartID, Hash: hash}); err != nil {
 			return err
 		}
-		return s.EnsurePartPrimary(ctx, pid)
+		return s.EnsurePartPrimary(ctx, partID)
 	})
 }
 
 func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 
 	// Cancel from a duplicate-hash warning (#71): the file was already copied
 	// into Doc Control by the time the duplicate was detected, so discard it
@@ -1519,7 +1356,7 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 			_ = deleteAttachmentFileIfUnshared(r.Context(), h.partFileInUse,
 				0, link, h.cfg().DocControlRoot, urlutil.StripLocalPrefix(link))
 		}
-		http.Redirect(w, r, fmt.Sprintf("/part/%s/attachments", id), http.StatusFound)
+		http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)
 		return
 	}
 
@@ -1529,7 +1366,7 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 
 	supplierPartID, mfgPartID, err := h.resolveVendorScope(r.Context(), id, fv(r, "vendor_scope"))
 	if err != nil {
-		h.renderPartAttachments(w, r, id, map[string]any{"Error": err.Error()})
+		h.renderPartAttachments(w, r, map[string]any{"Error": err.Error()})
 		return
 	}
 
@@ -1556,16 +1393,16 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 			categories = r.MultipartForm.Value["batch_category"]
 		}
 		if len(categories) != len(ups) {
-			h.renderPartAttachments(w, r, id, map[string]any{"Error": "Please select a category for every file."})
+			h.renderPartAttachments(w, r, map[string]any{"Error": "Please select a category for every file."})
 			return
 		}
 		for _, cat := range categories {
 			if cat == "" {
-				h.renderPartAttachments(w, r, id, map[string]any{"Error": "Please select a category for every file."})
+				h.renderPartAttachments(w, r, map[string]any{"Error": "Please select a category for every file."})
 				return
 			}
 			if isGeneratedCategory(cat) {
-				h.renderPartAttachments(w, r, id, map[string]any{"Error": fmt.Sprintf(
+				h.renderPartAttachments(w, r, map[string]any{"Error": fmt.Sprintf(
 					"Category %q is reserved for generated PDF thumbnails; please choose a different category.", cat)})
 				return
 			}
@@ -1576,7 +1413,7 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 
 	category := fv(r, "category")
 	if isGeneratedCategory(category) {
-		h.renderPartAttachments(w, r, id, map[string]any{"Error": fmt.Sprintf(
+		h.renderPartAttachments(w, r, map[string]any{"Error": fmt.Sprintf(
 			"Category %q is reserved for generated PDF thumbnails; please choose a different category.", category)})
 		return
 	}
@@ -1588,22 +1425,22 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	in := h.resolveAttachmentFileInput(r.Context(), r, id, rev, category, comment, "", upload, true)
 	if in.ErrMsg != "" {
-		h.renderPartAttachments(w, r, id, map[string]any{"Error": in.ErrMsg})
+		h.renderPartAttachments(w, r, map[string]any{"Error": in.ErrMsg})
 		return
 	}
 	if in.Collision != nil {
-		h.renderPartAttachments(w, r, id, map[string]any{"ImportCollision": in.Collision})
+		h.renderPartAttachments(w, r, map[string]any{"ImportCollision": in.Collision})
 		return
 	}
 	if in.FileName == "" {
 		// Cancel from a duplicate-hash warning on a manually-linked (non-imported)
 		// file/URL (#71) posts back with no FILFileName at all; nothing to add.
-		http.Redirect(w, r, fmt.Sprintf("/part/%s/attachments", id), http.StatusFound)
+		http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)
 		return
 	}
 
 	hash := computeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
-	if h.partAttachmentDuplicateWarning(w, r, id, "", hash, 0, upload, in.FileName, category, rev, comment) {
+	if h.partAttachmentDuplicateWarning(w, r, "", hash, 0, upload, in.FileName, category, rev, comment) {
 		return
 	}
 
@@ -1611,7 +1448,7 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error adding attachment: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/attachments", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)
 }
 
 // partAttachmentDuplicateWarning runs the #71 duplicate-hash check shared by
@@ -1619,7 +1456,7 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 // dismissible warning banner and returns true (the caller must return
 // immediately without writing); on no match, or confirm_duplicate=1, it
 // returns false. attID is "" for the create path.
-func (h *Handler) partAttachmentDuplicateWarning(w http.ResponseWriter, r *http.Request, id, attID, hash string, excludeID int, upload *attachmentUploadSource, fileName, category, rev, comment string) bool {
+func (h *Handler) partAttachmentDuplicateWarning(w http.ResponseWriter, r *http.Request, attID, hash string, excludeID int, upload *attachmentUploadSource, fileName, category, rev, comment string) bool {
 	if fv(r, "confirm_duplicate") == "1" {
 		return false
 	}
@@ -1635,7 +1472,7 @@ func (h *Handler) partAttachmentDuplicateWarning(w http.ResponseWriter, r *http.
 	if upload != nil && urlutil.IsLocalFile(fileName) {
 		imported = "1"
 	}
-	h.renderPartAttachments(w, r, id, map[string]any{"DuplicateWarning": map[string]string{
+	h.renderPartAttachments(w, r, map[string]any{"DuplicateWarning": map[string]string{
 		"FileName": fileName,
 		"DupLabel": dup.Label,
 		"DupURL":   dup.URL,
@@ -1648,24 +1485,25 @@ func (h *Handler) partAttachmentDuplicateWarning(w http.ResponseWriter, r *http.
 }
 
 func (h *Handler) PartAttachmentUpdate(w http.ResponseWriter, r *http.Request) {
-	id, attID := r.PathValue("id"), r.PathValue("attID")
-	attIDInt, _ := strconv.Atoi(attID)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	attID, ok := h.pathID(w, r, "attID")
+	if !ok {
+		return
+	}
 	oID := intPtrOrNil(fv(r, "order_id"))
 	rev, category := fv(r, "FILPNRev"), fv(r, "category")
 	comment := fv(r, "comment")
 
 	supplierPartID, mfgPartID, scopeErr := h.resolveVendorScope(r.Context(), id, fv(r, "vendor_scope"))
 	if scopeErr != nil {
-		h.renderPartAttachments(w, r, id, map[string]any{"Error": scopeErr.Error()})
+		h.renderPartAttachments(w, r, map[string]any{"Error": scopeErr.Error()})
 		return
 	}
 
-	partID, err := strconv.Atoi(id)
-	if err != nil {
-		h.renderError(w, r, "Error loading attachment: "+err.Error())
-		return
-	}
-	old, err := h.attachments().GetPartAttachment(r.Context(), attIDInt, partID)
+	old, err := h.attachments().GetPartAttachment(r.Context(), attID, id)
 	if err != nil {
 		h.renderError(w, r, "Error loading attachment: "+err.Error())
 		return
@@ -1674,7 +1512,7 @@ func (h *Handler) PartAttachmentUpdate(w http.ResponseWriter, r *http.Request) {
 	// re-saving a row that's already the generated one (e.g. editing its comment)
 	// must keep working, since that's not a new collision.
 	if isGeneratedCategory(category) && category != old.Category {
-		h.renderPartAttachments(w, r, id, map[string]any{"Error": fmt.Sprintf(
+		h.renderPartAttachments(w, r, map[string]any{"Error": fmt.Sprintf(
 			"Category %q is reserved for generated PDF thumbnails; please choose a different category.", category)})
 		return
 	}
@@ -1691,12 +1529,12 @@ func (h *Handler) PartAttachmentUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	in := h.resolveAttachmentFileInput(r.Context(), r, id, rev, category, comment, replaceName, upload, true)
 	if in.ErrMsg != "" {
-		h.renderPartAttachments(w, r, id, map[string]any{"Error": in.ErrMsg})
+		h.renderPartAttachments(w, r, map[string]any{"Error": in.ErrMsg})
 		return
 	}
 	if in.Collision != nil {
-		in.Collision["AttID"] = attID
-		h.renderPartAttachments(w, r, id, map[string]any{"ImportCollision": in.Collision})
+		in.Collision["AttID"] = strconv.Itoa(attID)
+		h.renderPartAttachments(w, r, map[string]any{"ImportCollision": in.Collision})
 		return
 	}
 
@@ -1709,11 +1547,11 @@ func (h *Handler) PartAttachmentUpdate(w http.ResponseWriter, r *http.Request) {
 	var hash string
 	if contentChanged {
 		hash = computeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
-		if h.partAttachmentDuplicateWarning(w, r, id, attID, hash, attIDInt, upload, in.FileName, category, rev, comment) {
+		if h.partAttachmentDuplicateWarning(w, r, strconv.Itoa(attID), hash, attID, upload, in.FileName, category, rev, comment) {
 			return
 		}
 	}
-	att := attachments.PartAttachment{ID: attIDInt, PartRevision: rev, Category: category, SortOrder: oID,
+	att := attachments.PartAttachment{ID: attID, PartRevision: rev, Category: category, SortOrder: oID,
 		Comment: comment, SupplierPartID: supplierPartID, MfgPartID: mfgPartID, FileName: in.FileName, Hash: hash}
 	if contentChanged {
 		err = h.attachments().UpdatePartAttachmentFile(r.Context(), att)
@@ -1727,54 +1565,61 @@ func (h *Handler) PartAttachmentUpdate(w http.ResponseWriter, r *http.Request) {
 
 	if fileChanged && replaceName != "" {
 		if err := deleteAttachmentFileIfUnshared(r.Context(), h.partFileInUse,
-			attIDInt, oldFileName, h.cfg().DocControlRoot, replaceName); err != nil {
-			h.renderPartAttachments(w, r, id, map[string]any{
+			attID, oldFileName, h.cfg().DocControlRoot, replaceName); err != nil {
+			h.renderPartAttachments(w, r, map[string]any{
 				"Error": "Attachment updated, but the old file could not be removed: " + err.Error()})
 			return
 		}
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/attachments", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)
 }
 
 func (h *Handler) PartAttachmentDelete(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	attIDInt, _ := strconv.Atoi(r.PathValue("attID"))
-	partID, err := strconv.Atoi(id)
-	if err == nil {
-		err = h.inTx(r.Context(), func(tx *txLogger) error {
-			s := attachments.New(tx)
-			if err := s.DeletePartAttachment(r.Context(), attIDInt, partID); err != nil {
-				return err
-			}
-			return s.EnsurePartPrimary(r.Context(), partID)
-		})
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
 	}
-	if err != nil {
+	attID, ok := h.pathID(w, r, "attID")
+	if !ok {
+		return
+	}
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		s := attachments.New(tx)
+		if err := s.DeletePartAttachment(r.Context(), attID, id); err != nil {
+			return err
+		}
+		return s.EnsurePartPrimary(r.Context(), id)
+	}); err != nil {
 		h.renderError(w, r, "Error deleting attachment: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/attachments", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)
 }
 
 func (h *Handler) PartSetPrimaryAttachment(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	idInt, _ := strconv.Atoi(id)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	filID := r.FormValue("filid")
 	var val *int
 	if n, err2 := strconv.Atoi(filID); err2 == nil && n != 0 {
 		val = &n
 	}
-	if err := h.attachments().SetPartPrimary(r.Context(), idInt, val); err != nil {
+	if err := h.attachments().SetPartPrimary(r.Context(), id, val); err != nil {
 		h.renderError(w, r, "Error setting primary attachment: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/attachments", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)
 }
 
 // APIPartLocalAttachments — GET /api/part/{id}/local-attachments (#156)
 // Returns LOCAL: file (not directory) attachments for a part, for the PO import picker.
 func (h *Handler) APIPartLocalAttachments(w http.ResponseWriter, r *http.Request) {
-	id, _ := strconv.Atoi(r.PathValue("id"))
+	id, ok := pathIDJSON(w, r, "id")
+	if !ok {
+		return
+	}
 	rows, err := h.attachments().ListPartAttachments(r.Context(), id)
 	if err != nil {
 		serverError(w, "database error", err)
@@ -1802,13 +1647,8 @@ func (h *Handler) APIPartLocalAttachments(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) PartOrders(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	var orders []parts.PartOrder
-	p, backURL, backLabel, ok := h.partTabPage(w, r, id, "orders", func(ctx context.Context) error {
-		pid, err := strconv.Atoi(id)
-		if err != nil {
-			return err
-		}
+	data, _, ok := h.partTab(w, r, "orders", func(ctx context.Context, pid int) (err error) {
 		orders, err = h.parts().ListPartOrders(ctx, pid)
 		return pageErr("Error retrieving orders", err)
 	})
@@ -1821,42 +1661,30 @@ func (h *Handler) PartOrders(w http.ResponseWriter, r *http.Request) {
 			DateOrdered: o.DateOrdered, DateClosed: o.DateClosed, Status: o.Status, LineNumber: o.LineNumber,
 			Qty: o.Qty, UnitCost: o.UnitCost, Description: o.Description, VendorPN: o.VendorPN, SupplierID: o.SupplierID})
 	}
-	h.render(w, r, "parts/part_orders.html", map[string]any{
-		"Part": p, "OrderItems": items,
-		"ActiveTab": "parts", "ActiveDetailTab": "orders",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
-	})
+	data["OrderItems"] = items
+	h.render(w, r, "parts/part_orders.html", data)
 }
 
 // PartRecords — GET /part/{id}/records. Lists every active test record across
 // every form where subject part_id = this part (#875).
 func (h *Handler) PartRecords(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	var typeOptions []string
-	p, backURL, backLabel, ok := h.partTabPage(w, r, id, "records", func(ctx context.Context) error {
-		pid, err := strconv.Atoi(id)
-		if err != nil {
-			return err
-		}
+	data, _, ok := h.partTab(w, r, "records", func(ctx context.Context, pid int) (err error) {
 		typeOptions, err = h.scopedRecordTypeOptions(ctx, records.ScopePart, pid)
 		return pageErr("Error retrieving record types", err)
 	})
 	if !ok {
 		return
 	}
-	h.render(w, r, "parts/part_records.html", map[string]any{
-		"Part": p, "TypeOptions": typeOptions,
-		"ActiveTab": "parts", "ActiveDetailTab": "records",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
-	})
+	data["TypeOptions"] = typeOptions
+	h.render(w, r, "parts/part_records.html", data)
 }
 
 // PartRecordsRows — GET /api/part/{id}/records/rows. JSON rows for PartRecords'
 // table (#875).
 func (h *Handler) PartRecordsRows(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := pathIDJSON(w, r, "id")
+	if !ok {
 		return
 	}
 	out, err := h.scopedRecordsRows(r.Context(), records.ScopePart, id)
@@ -1948,20 +1776,17 @@ func (h *Handler) partPricePoints(ctx context.Context, partID int) []pricePoint 
 // price-list entries (#284). Points are emitted as JSON for the SVG renderer in
 // static/parts/price_history.js.
 func (h *Handler) PartPriceHistory(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "price-history")
+	data, p, ok := h.partTab(w, r, "price-history", nil)
 	if !ok {
 		return
 	}
 
 	points := h.partPricePoints(r.Context(), p.ID)
 
-	data, _ := json.Marshal(points)
-	h.render(w, r, "parts/part_price_history.html", map[string]any{
-		"Part": p, "PriceDataJSON": template.JS(data), "HasData": len(points) > 0,
-		"ActiveTab": "parts", "ActiveDetailTab": "price-history",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
-	})
+	pointsJSON, _ := json.Marshal(points)
+	data["PriceDataJSON"] = template.JS(pointsJSON)
+	data["HasData"] = len(points) > 0
+	h.render(w, r, "parts/part_price_history.html", data)
 }
 
 type SupplierPriceGroup struct {
@@ -1973,14 +1798,9 @@ type SupplierPriceGroup struct {
 }
 
 func (h *Handler) PartPricing(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	var prices []parts.PartPrice
 	var defSup *int
-	p, backURL, backLabel, ok := h.partTabPage(w, r, id, "pricing", func(ctx context.Context) error {
-		pid, err := strconv.Atoi(id)
-		if err != nil {
-			return err
-		}
+	data, _, ok := h.partTab(w, r, "pricing", func(ctx context.Context, pid int) (err error) {
 		if prices, err = h.parts().ListPartPrices(ctx, pid); err != nil {
 			return pageErr("Error retrieving pricing", err)
 		}
@@ -2012,12 +1832,8 @@ func (h *Handler) PartPricing(w http.ResponseWriter, r *http.Request) {
 		groups[i].AllInactive = allInactive
 		groups[i].IsPreferred = defSup != nil && groups[i].SupplierID == *defSup
 	}
-	h.render(w, r, "parts/part_pricing.html", map[string]any{
-		"Part": p, "PriceGroups": groups,
-		"ActiveTab": "parts", "ActiveDetailTab": "pricing",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-	})
+	data["PriceGroups"] = groups
+	h.render(w, r, "parts/part_pricing.html", data)
 }
 
 // ── Price CRUD ───────────────────────────────────────────────────────────────
@@ -2037,17 +1853,13 @@ func isDuplicatePrice(err error) bool {
 }
 
 func (h *Handler) PriceNew(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "pricing")
+	data, _, ok := h.partTab(w, r, "pricing", nil)
 	if !ok {
 		return
 	}
-	h.render(w, r, "parts/part_pricing_form.html", map[string]any{
-		"Part": p, "Price": models.Price{}, "IsNew": true,
-		"ActiveTab": "parts", "ActiveDetailTab": "pricing",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-	})
+	data["Price"] = models.Price{}
+	data["IsNew"] = true
+	h.render(w, r, "parts/part_pricing_form.html", data)
 }
 
 // ensureDefaultSupplier pins supplierID as the part's preferred supplier for cost
@@ -2059,8 +1871,7 @@ func (h *Handler) ensureDefaultSupplier(ctx context.Context, partID, supplierID 
 // PricePreferred — POST /part/{id}/pricing/preferred. Sets the preferred supplier
 // used for cost rollup (the multi-supplier review case from migration #484).
 func (h *Handler) PricePreferred(w http.ResponseWriter, r *http.Request) {
-	partID := r.PathValue("id")
-	p, ok := h.requireTab(w, r, partID, "pricing")
+	p, ok := h.partForWrite(w, r, "pricing")
 	if !ok {
 		return
 	}
@@ -2073,12 +1884,11 @@ func (h *Handler) PricePreferred(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error setting preferred supplier: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/pricing", partID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/pricing", p.ID), http.StatusSeeOther)
 }
 
 func (h *Handler) PriceCreate(w http.ResponseWriter, r *http.Request) {
-	partID := r.PathValue("id")
-	p, ok := h.requireTab(w, r, partID, "pricing")
+	p, ok := h.partForWrite(w, r, "pricing")
 	if !ok {
 		return
 	}
@@ -2102,21 +1912,19 @@ func (h *Handler) PriceCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.ensureDefaultSupplier(r.Context(), p.ID, supplierID)
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/pricing", partID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/pricing", p.ID), http.StatusSeeOther)
 }
 
 func (h *Handler) PriceEdit(w http.ResponseWriter, r *http.Request) {
-	partID := r.PathValue("id")
-	priceID := r.PathValue("priceID")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, partID, "pricing")
+	data, p, ok := h.partTab(w, r, "pricing", nil)
 	if !ok {
 		return
 	}
-	var pp parts.PartPrice
-	pid, err := strconv.Atoi(priceID)
-	if err == nil {
-		pp, err = h.parts().GetPartPrice(r.Context(), pid, p.ID)
+	priceID, ok := h.pathID(w, r, "priceID")
+	if !ok {
+		return
 	}
+	pp, err := h.parts().GetPartPrice(r.Context(), priceID, p.ID)
 	if err == sql.ErrNoRows {
 		h.renderError(w, r, "Price not found")
 		return
@@ -2125,17 +1933,17 @@ func (h *Handler) PriceEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error retrieving price: "+err.Error())
 		return
 	}
-	h.render(w, r, "parts/part_pricing_form.html", map[string]any{
-		"Part": p, "Price": modelPrice(pp), "IsNew": false,
-		"ActiveTab": "parts", "ActiveDetailTab": "pricing",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-	})
+	data["Price"] = modelPrice(pp)
+	data["IsNew"] = false
+	h.render(w, r, "parts/part_pricing_form.html", data)
 }
 
 func (h *Handler) PriceUpdate(w http.ResponseWriter, r *http.Request) {
-	partID := r.PathValue("id")
-	p, ok := h.requireTab(w, r, partID, "pricing")
+	p, ok := h.partForWrite(w, r, "pricing")
+	if !ok {
+		return
+	}
+	priceID, ok := h.pathID(w, r, "priceID")
 	if !ok {
 		return
 	}
@@ -2148,87 +1956,72 @@ func (h *Handler) PriceUpdate(w http.ResponseWriter, r *http.Request) {
 	if effectiveDate == "" {
 		effectiveDate = h.userNow(r).Format("2006-01-02")
 	}
-	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 		svc := parts.New(tx)
-		priceID, err := strconv.Atoi(r.PathValue("priceID"))
-		if err == nil {
-			err = svc.SetPriceActive(r.Context(), priceID, p.ID, false)
-		}
-		if err != nil {
-			abort = func() { h.renderError(w, r, "Error updating price: "+err.Error()) }
-			return errTxAbort
+		if err := svc.SetPriceActive(r.Context(), priceID, p.ID, false); err != nil {
+			return fmt.Errorf("Error updating price: %w", err)
 		}
 		priceEA, pricePack := resolvePriceFields(r)
-		err = svc.CreatePrice(r.Context(), p.ID, supplierID, nullableDecimal(r.FormValue("pack_size")), priceEA, pricePack, effectiveDate)
+		err := svc.CreatePrice(r.Context(), p.ID, supplierID, nullableDecimal(r.FormValue("pack_size")), priceEA, pricePack, effectiveDate)
 		if err != nil {
 			if isDuplicatePrice(err) {
-				abort = func() { h.renderError(w, r, "A price already exists for this supplier and pack size. Deactivate the existing row first.") }
-				return errTxAbort
+				return errors.New("A price already exists for this supplier and pack size. Deactivate the existing row first.")
 			}
-			abort = func() { h.renderError(w, r, "Error saving price: "+err.Error()) }
-			return errTxAbort
+			return fmt.Errorf("Error saving price: %w", err)
 		}
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderError(w, r, "Error committing price update: "+err.Error())
-		}
+		h.renderError(w, r, err.Error())
 		return
 	}
 	h.ensureDefaultSupplier(r.Context(), p.ID, supplierID)
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/pricing", partID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/pricing", p.ID), http.StatusSeeOther)
 }
 
 func (h *Handler) PriceDeactivate(w http.ResponseWriter, r *http.Request) {
-	partID := r.PathValue("id")
-	p, ok := h.requireTab(w, r, partID, "pricing")
+	p, ok := h.partForWrite(w, r, "pricing")
 	if !ok {
 		return
 	}
-	priceID, err := strconv.Atoi(r.PathValue("priceID"))
-	if err == nil {
-		err = h.parts().SetPriceActive(r.Context(), priceID, p.ID, false)
+	priceID, ok := h.pathID(w, r, "priceID")
+	if !ok {
+		return
 	}
-	if err != nil {
+	if err := h.parts().SetPriceActive(r.Context(), priceID, p.ID, false); err != nil {
 		h.renderError(w, r, "Error deactivating price: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/pricing", partID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/pricing", p.ID), http.StatusSeeOther)
 }
 
 // PriceDelete hard-deletes a price row. Only deactivated rows may be deleted —
 // active pricing must be deactivated first (#57).
 func (h *Handler) PriceDelete(w http.ResponseWriter, r *http.Request) {
-	partID := r.PathValue("id")
-	p, ok := h.requireTab(w, r, partID, "pricing")
+	p, ok := h.partForWrite(w, r, "pricing")
 	if !ok {
 		return
 	}
-	priceID, err := strconv.Atoi(r.PathValue("priceID"))
-	if err == nil {
-		err = h.parts().DeleteInactivePrice(r.Context(), priceID, p.ID)
+	priceID, ok := h.pathID(w, r, "priceID")
+	if !ok {
+		return
 	}
-	if err != nil {
+	if err := h.parts().DeleteInactivePrice(r.Context(), priceID, p.ID); err != nil {
 		h.renderError(w, r, "Error deleting price: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/pricing", partID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/pricing", p.ID), http.StatusSeeOther)
 }
 
 func (h *Handler) PriceActivate(w http.ResponseWriter, r *http.Request) {
-	partID := r.PathValue("id")
-	p, ok := h.requireTab(w, r, partID, "pricing")
+	p, ok := h.partForWrite(w, r, "pricing")
 	if !ok {
 		return
 	}
-	priceID, err := strconv.Atoi(r.PathValue("priceID"))
-	if err == nil {
-		err = h.parts().SetPriceActive(r.Context(), priceID, p.ID, true)
+	priceID, ok := h.pathID(w, r, "priceID")
+	if !ok {
+		return
 	}
-	if err != nil {
+	if err := h.parts().SetPriceActive(r.Context(), priceID, p.ID, true); err != nil {
 		if isDuplicatePrice(err) {
 			h.renderError(w, r, "Cannot activate: another active price exists for this supplier and pack size.")
 			return
@@ -2236,7 +2029,7 @@ func (h *Handler) PriceActivate(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error activating price: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/pricing", partID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/pricing", p.ID), http.StatusSeeOther)
 }
 
 // ── PartsExportCSV — GET /parts/export.csv ──────────────────────────────────
@@ -2261,16 +2054,15 @@ func (h *Handler) PartsExportCSV(w http.ResponseWriter, r *http.Request) {
 // ── BOMExportCSV — GET /part/{id}/bom/export.csv ────────────────────────────
 
 func (h *Handler) BOMExportCSV(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, ok := h.requireTab(w, r, id, "bom")
+	p, ok := h.partForWrite(w, r, "bom")
 	if !ok {
 		return
 	}
 	parentPN := p.PartNumber
 	if parentPN == "" {
-		parentPN = id
+		parentPN = strconv.Itoa(p.ID)
 	}
-	items, _, err := h.fetchBOMItems(r.Context(), id)
+	items, _, err := h.fetchBOMItems(r.Context(), p.ID)
 	if err != nil {
 		serverError(w, "database error", err)
 		return
@@ -2300,7 +2092,7 @@ func (h *Handler) APIPartSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	matches, err := h.parts().SearchParts(r.Context(), q, r.URL.Query().Get("by") == "desc", 25)
 	if err != nil {
-		writeJSON(w, []any{})
+		writeJSONError(w, http.StatusInternalServerError, "Error searching parts: "+err.Error())
 		return
 	}
 	type result struct {
@@ -2320,10 +2112,13 @@ func (h *Handler) APIPartSearch(w http.ResponseWriter, r *http.Request) {
 // APIPartBOMChildren returns a part's direct BOM lines as JSON, used to
 // lazily expand a sub-assembly row in the BOM view without a page reload.
 func (h *Handler) APIPartBOMChildren(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := pathIDJSON(w, r, "id")
+	if !ok {
+		return
+	}
 	items, _, err := h.fetchBOMItems(r.Context(), id)
 	if err != nil {
-		writeJSON(w, []any{})
+		writeJSONError(w, http.StatusInternalServerError, "Error loading BOM: "+err.Error())
 		return
 	}
 	writeJSON(w, items)
@@ -2331,9 +2126,8 @@ func (h *Handler) APIPartBOMChildren(w http.ResponseWriter, r *http.Request) {
 
 // PopoutPartWhereUsed renders the "Used in" hover-popout fragment for a part.
 func (h *Handler) PopoutPartWhereUsed(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	used, err := h.parts().ListWhereUsed(r.Context(), id)
@@ -2343,7 +2137,7 @@ func (h *Handler) PopoutPartWhereUsed(w http.ResponseWriter, r *http.Request) {
 	}
 	// The thumbnail rides this popout rather than opening a second box on the
 	// same part-number trigger (#385).
-	p, err := h.fetchPartBasic(r.Context(), r.PathValue("id"))
+	p, err := h.fetchPartBasic(r.Context(), id)
 	if err != nil {
 		serverError(w, "database error", err)
 		return
@@ -2353,9 +2147,8 @@ func (h *Handler) PopoutPartWhereUsed(w http.ResponseWriter, r *http.Request) {
 
 // PopoutPartBelowMin renders the on-order qty and open PO lines behind a part's Below Min badge (#386).
 func (h *Handler) PopoutPartBelowMin(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	lines, onOrder, err := h.parts().ListOpenPOLines(r.Context(), id, popoutRows+1)
@@ -2369,9 +2162,8 @@ func (h *Handler) PopoutPartBelowMin(w http.ResponseWriter, r *http.Request) {
 
 // PopoutPartStock renders a part's stock by lot (#386).
 func (h *Handler) PopoutPartStock(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	lots, unlotted, err := h.inventory().PartLotStock(r.Context(), id)
@@ -2379,7 +2171,7 @@ func (h *Handler) PopoutPartStock(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "database error", err)
 		return
 	}
-	p, err := h.fetchPartBasic(r.Context(), r.PathValue("id"))
+	p, err := h.fetchPartBasic(r.Context(), id)
 	if err != nil {
 		serverError(w, "database error", err)
 		return
@@ -2390,9 +2182,8 @@ func (h *Handler) PopoutPartStock(w http.ResponseWriter, r *http.Request) {
 
 // PopoutPartBOMComponent renders "Used in" plus stock on hand and the preferred supplier/price for a BOM component (#386).
 func (h *Handler) PopoutPartBOMComponent(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	used, err := h.parts().ListWhereUsed(r.Context(), id)
@@ -2400,7 +2191,7 @@ func (h *Handler) PopoutPartBOMComponent(w http.ResponseWriter, r *http.Request)
 		serverError(w, "database error", err)
 		return
 	}
-	p, err := h.fetchPartBasic(r.Context(), r.PathValue("id"))
+	p, err := h.fetchPartBasic(r.Context(), id)
 	if err != nil {
 		serverError(w, "database error", err)
 		return
@@ -2427,7 +2218,10 @@ func (h *Handler) PopoutPartBOMComponent(w http.ResponseWriter, r *http.Request)
 // Returns the filename buildAttachmentFileName would produce, so the Browse
 // live preview in part_attachments.html matches the saved name exactly (#558).
 func (h *Handler) APIPartAttachmentName(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := pathIDJSON(w, r, "id")
+	if !ok {
+		return
+	}
 	p, err := h.fetchPartBasic(r.Context(), id)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "Error loading part: "+err.Error())
@@ -2441,7 +2235,10 @@ func (h *Handler) APIPartAttachmentName(w http.ResponseWriter, r *http.Request) 
 // APIPartPasteAttachment saves a clipboard-pasted image as a new part_attachment
 // row with category "Photo". POST /api/part/{id}/paste-attachment.
 func (h *Handler) APIPartPasteAttachment(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := pathIDJSON(w, r, "id")
+	if !ok {
+		return
+	}
 	if h.cfg().DocControlRoot == "" {
 		writeJSONError(w, http.StatusBadRequest, "DOC_CONTROL_ROOT is not configured; cannot save pasted images.")
 		return
@@ -2489,10 +2286,12 @@ func (h *Handler) APIPartPasteAttachment(w http.ResponseWriter, r *http.Request)
 // file for an existing part_attachment row, replacing its current file.
 // POST /api/part/{id}/attachments/{attID}/paste-attachment.
 func (h *Handler) APIPartPasteAttachmentReplace(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	attID, err := strconv.Atoi(r.PathValue("attID"))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Invalid attachment id")
+	id, ok := pathIDJSON(w, r, "id")
+	if !ok {
+		return
+	}
+	attID, ok := pathIDJSON(w, r, "attID")
+	if !ok {
 		return
 	}
 	if h.cfg().DocControlRoot == "" {
@@ -2500,8 +2299,7 @@ func (h *Handler) APIPartPasteAttachmentReplace(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	partID, _ := strconv.Atoi(id)
-	old, err := h.attachments().GetPartAttachment(r.Context(), attID, partID)
+	old, err := h.attachments().GetPartAttachment(r.Context(), attID, id)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			writeJSONError(w, http.StatusNotFound, "Attachment not found")
@@ -2587,10 +2385,10 @@ func isGeneratedCategory(category string) bool {
 // can't create duplicate PDF Preview/Thumbnail rows.
 var (
 	generateThumbnailLocksMu sync.Mutex
-	generateThumbnailLocks   = map[string]*sync.Mutex{}
+	generateThumbnailLocks   = map[int]*sync.Mutex{}
 )
 
-func lockPartForThumbnail(partID string) func() {
+func lockPartForThumbnail(partID int) func() {
 	generateThumbnailLocksMu.Lock()
 	mu, ok := generateThumbnailLocks[partID]
 	if !ok {
@@ -2608,10 +2406,12 @@ func lockPartForThumbnail(partID string) func() {
 // own part_attachment row. Re-running edits those rows in place rather than
 // creating duplicates. POST /api/part/{id}/attachments/{attID}/generate-thumbnail.
 func (h *Handler) APIPartGenerateThumbnail(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	attID, err := strconv.Atoi(r.PathValue("attID"))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Invalid attachment id")
+	id, ok := pathIDJSON(w, r, "id")
+	if !ok {
+		return
+	}
+	attID, ok := pathIDJSON(w, r, "attID")
+	if !ok {
 		return
 	}
 	if h.cfg().DocControlRoot == "" {
@@ -2619,8 +2419,7 @@ func (h *Handler) APIPartGenerateThumbnail(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	partID, _ := strconv.Atoi(id)
-	src, err := h.attachments().GetActivePartAttachment(r.Context(), attID, partID)
+	src, err := h.attachments().GetActivePartAttachment(r.Context(), attID, id)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			writeJSONError(w, http.StatusNotFound, "Attachment not found")
@@ -2685,16 +2484,12 @@ func (h *Handler) APIPartGenerateThumbnail(w http.ResponseWriter, r *http.Reques
 // row in place — preserving its id so any primary-attachment pointer stays valid —
 // or inserts one if none exists. Callers must hold lockPartForThumbnail(partID) so
 // the find-or-create check below can't race with another request for the same
-// part. partID is the URL string form used elsewhere in this file.
-func (h *Handler) upsertGeneratedAttachment(ctx context.Context, partID, rev, category, newFile, hash string) error {
-	pid, err := strconv.Atoi(partID)
-	if err != nil {
-		return err
-	}
+// part.
+func (h *Handler) upsertGeneratedAttachment(ctx context.Context, partID int, rev, category, newFile, hash string) error {
 	svc := h.attachments()
-	existing, err := svc.GetGeneratedAttachment(ctx, pid, category)
+	existing, err := svc.GetGeneratedAttachment(ctx, partID, category)
 	if err == sql.ErrNoRows {
-		return svc.CreateGeneratedAttachment(ctx, attachments.PartAttachment{PartID: pid, FileName: newFile,
+		return svc.CreateGeneratedAttachment(ctx, attachments.PartAttachment{PartID: partID, FileName: newFile,
 			PartRevision: rev, Category: category, Hash: hash})
 	}
 	if err != nil {
@@ -2713,7 +2508,7 @@ func (h *Handler) upsertGeneratedAttachment(ctx context.Context, partID, rev, ca
 	if urlutil.IsLocalFile(oldFile) && oldFile != newFile {
 		if err := deleteAttachmentFileIfUnshared(ctx, h.partFileInUse,
 			existingID, oldFile, h.cfg().DocControlRoot, urlutil.StripLocalPrefix(oldFile)); err != nil {
-			log.Printf("[thumbnail] part %s: attachment %d updated, but old file %q could not be removed: %v", partID, existingID, oldFile, err)
+			log.Printf("[thumbnail] part %d: attachment %d updated, but old file %q could not be removed: %v", partID, existingID, oldFile, err)
 		}
 	}
 	return nil
@@ -2725,11 +2520,10 @@ func (h *Handler) upsertGeneratedAttachment(ctx context.Context, partID, rev, ca
 // so it replaces that file in place rather than writing a fresh
 // "(2)"-suffixed copy and deleting the original out from under it (#839).
 // Callers must hold lockPartForThumbnail(partID), same as upsertGeneratedAttachment.
-func (h *Handler) saveGeneratedAttachment(ctx context.Context, partID, rev, category, partNumber, description string, data []byte) error {
+func (h *Handler) saveGeneratedAttachment(ctx context.Context, partID int, rev, category, partNumber, description string, data []byte) error {
 	name := buildAttachmentFileName(partNumber, rev, description, category, ".png")
 
-	pid, _ := strconv.Atoi(partID)
-	existing, err := h.attachments().GetGeneratedAttachment(ctx, pid, category)
+	existing, err := h.attachments().GetGeneratedAttachment(ctx, partID, category)
 	if err != nil && err != sql.ErrNoRows {
 		return fmt.Errorf("Error loading existing attachment: %w", err)
 	}
@@ -2761,18 +2555,18 @@ func (h *Handler) saveGeneratedAttachment(ctx context.Context, partID, rev, cate
 // unlike the rest of the DigiKey import this is best-effort: a failure here
 // must not undo a supplier link that already saved successfully, so it only
 // logs instead of surfacing an error to the user.
-func (h *Handler) generateThumbnailFromPhoto(ctx context.Context, partID string, part models.Part, photoData []byte) {
+func (h *Handler) generateThumbnailFromPhoto(ctx context.Context, partID int, part models.Part, photoData []byte) {
 	if h.cfg().DocControlRoot == "" {
 		return
 	}
 	img, _, err := image.Decode(bytes.NewReader(photoData))
 	if err != nil {
-		log.Printf("[thumbnail] part %s: could not decode DigiKey photo for thumbnail: %v", partID, err)
+		log.Printf("[thumbnail] part %d: could not decode DigiKey photo for thumbnail: %v", partID, err)
 		return
 	}
 	data, err := encodePNG(resizeLongEdge(img, 250))
 	if err != nil {
-		log.Printf("[thumbnail] part %s: could not encode DigiKey thumbnail: %v", partID, err)
+		log.Printf("[thumbnail] part %d: could not encode DigiKey thumbnail: %v", partID, err)
 		return
 	}
 
@@ -2780,15 +2574,14 @@ func (h *Handler) generateThumbnailFromPhoto(ctx context.Context, partID string,
 	defer unlock()
 
 	if err := h.saveGeneratedAttachment(ctx, partID, "", thumbnailCategory, part.PartNumber, part.Description, data); err != nil {
-		log.Printf("[thumbnail] part %s: could not save DigiKey thumbnail: %v", partID, err)
+		log.Printf("[thumbnail] part %d: could not save DigiKey thumbnail: %v", partID, err)
 	}
 }
 
 // PopoutPartAttachments renders a part's active attachments, in the part page's order (#440).
 func (h *Handler) PopoutPartAttachments(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	rows, err := h.attachments().ListPartAttachments(r.Context(), id)
@@ -2801,11 +2594,11 @@ func (h *Handler) PopoutPartAttachments(w http.ResponseWriter, r *http.Request) 
 
 // PopoutPartThumb renders the part thumbnail hover-popout fragment shown from the breadcrumb (#387).
 func (h *Handler) PopoutPartThumb(w http.ResponseWriter, r *http.Request) {
-	if _, err := strconv.Atoi(r.PathValue("id")); err != nil {
-		http.NotFound(w, r)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
-	p, err := h.fetchPartBasic(r.Context(), r.PathValue("id"))
+	p, err := h.fetchPartBasic(r.Context(), id)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return

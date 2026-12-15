@@ -27,7 +27,7 @@ function setupSupplierTypeahead(inputEl, idHiddenEl, opts) {
         timer = setTimeout(() => {
             let url = '/api/suppliers/search?q=' + encodeURIComponent(q);
             if (supplierOnly) url += '&supplier_only=1';
-            fetch(url).then(r => r.json()).then(show);
+            fetchJSON(url).then(show).catch(err => { console.error('Supplier search failed:', err.message); show([]); });
         }, 280);
     });
     inputEl.addEventListener('keydown', e => {

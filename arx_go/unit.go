@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -42,38 +42,28 @@ func (h *Handler) fetchUnitRow(ctx context.Context, unitID int) (UnitRow, bool, 
 // PartUnits — GET /part/{id}/units. Lists a serial/lot_serial-tracked part's units,
 // each linking to its genealogy trace (#746).
 func (h *Handler) PartUnits(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	var units []UnitRow
-	p, backURL, backLabel, ok := h.partTabPage(w, r, id, "units", func(ctx context.Context) error {
-		pid, err := strconv.Atoi(id)
-		if err != nil {
-			return err
-		}
+	data, _, ok := h.partTab(w, r, "units", func(ctx context.Context, pid int) (err error) {
 		units, err = h.unitsForPart(ctx, pid)
 		return pageErr("Error retrieving units", err)
 	})
 	if !ok {
 		return
 	}
-	h.render(w, r, "parts/part_units.html", map[string]any{
-		"Part": p, "Units": units,
-		"ActiveTab": "parts", "ActiveDetailTab": "units",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
-	})
+	data["Units"] = units
+	h.render(w, r, "parts/part_units.html", data)
 }
 
 // PartUnitTrace — GET /part/{id}/units/{unitID}. Shows one unit's full genealogy —
 // its ancestors (recursed to raw vendor lots and serialized parent units) and
 // descendants — the per-serial "birth certificate" (#746).
 func (h *Handler) PartUnitTrace(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "units")
+	data, p, ok := h.partTab(w, r, "units", nil)
 	if !ok {
 		return
 	}
-	unitID, err := strconv.Atoi(r.PathValue("unitID"))
-	if err != nil {
-		h.renderError(w, r, "Invalid unit id")
+	unitID, ok := h.pathID(w, r, "unitID")
+	if !ok {
 		return
 	}
 	unit, found, err := h.fetchUnitRow(r.Context(), unitID)
@@ -128,12 +118,11 @@ func (h *Handler) PartUnitTrace(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, err.Error())
 		return
 	}
-	h.render(w, r, "parts/part_unit_trace.html", map[string]any{
-		"Part": p, "Unit": unit, "Build": build, "Ancestors": ancestors, "Descendants": descendants,
+	maps.Copy(data, map[string]any{
+		"Unit": unit, "Build": build, "Ancestors": ancestors, "Descendants": descendants,
 		"TypeOptions": typeOptions, "Due": unitDueViews(dueRows),
-		"ActiveTab": "parts", "ActiveDetailTab": "units",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
 	})
+	h.render(w, r, "parts/part_unit_trace.html", data)
 }
 
 // unitDueView is one tracked due date on the unit page (#447): the recurring form, its due date
@@ -157,9 +146,8 @@ func unitDueViews(rows []records.UnitDue) []unitDueView {
 // UnitRecordsRows — GET /api/part/{id}/units/{unitID}/records/rows. JSON rows
 // for the records table on the unit trace page (#875).
 func (h *Handler) UnitRecordsRows(w http.ResponseWriter, r *http.Request) {
-	unitID, err := strconv.Atoi(r.PathValue("unitID"))
-	if err != nil {
-		http.NotFound(w, r)
+	unitID, ok := pathIDJSON(w, r, "unitID")
+	if !ok {
 		return
 	}
 	out, err := h.scopedRecordsRows(r.Context(), records.ScopeUnit, unitID)
@@ -181,8 +169,7 @@ func (h *Handler) unitSerialLocked(ctx context.Context, unitID int) (bool, error
 // part with no test record involved (#799: a pre-existing unit that predates Arx's
 // traceability data). Optionally links a lot and/or build for provenance.
 func (h *Handler) UnitNew(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "units")
+	data, p, ok := h.partTab(w, r, "units", nil)
 	if !ok {
 		return
 	}
@@ -200,12 +187,8 @@ func (h *Handler) UnitNew(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error retrieving builds: "+err.Error())
 		return
 	}
-	h.render(w, r, "parts/part_unit_form.html", map[string]any{
-		"Part": p, "Unit": UnitRow{}, "IsNew": true, "Lots": lots, "Builds": builds,
-		"ActiveTab": "parts", "ActiveDetailTab": "units",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-	})
+	maps.Copy(data, map[string]any{"Unit": UnitRow{}, "IsNew": true, "Lots": lots, "Builds": builds})
+	h.render(w, r, "parts/part_unit_form.html", data)
 }
 
 // UnitCreate — POST /part/{id}/units. Manually mints a unit with source='manual',
@@ -213,8 +196,7 @@ func (h *Handler) UnitNew(w http.ResponseWriter, r *http.Request) {
 // test-minted unit, may both be blank — the provenance CHECK dropped in migrate_799
 // no longer requires either.
 func (h *Handler) UnitCreate(w http.ResponseWriter, r *http.Request) {
-	partID := r.PathValue("id")
-	p, ok := h.requireTab(w, r, partID, "units")
+	p, ok := h.partForWrite(w, r, "units")
 	if !ok {
 		return
 	}
@@ -234,7 +216,7 @@ func (h *Handler) UnitCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderUnitSaveErr(w, r, err)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/units/%d", partID, unitID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/units/%d", p.ID, unitID), http.StatusSeeOther)
 }
 
 // renderUnitSaveErr renders a friendly message for a duplicate serial
@@ -253,14 +235,12 @@ func (h *Handler) renderUnitSaveErr(w http.ResponseWriter, r *http.Request, err 
 // toggle scrap (#799). Serial is read-only once the unit's serial is locked (see
 // unitSerialLocked).
 func (h *Handler) UnitEdit(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "units")
+	data, p, ok := h.partTab(w, r, "units", nil)
 	if !ok {
 		return
 	}
-	unitID, err := strconv.Atoi(r.PathValue("unitID"))
-	if err != nil {
-		h.renderError(w, r, "Invalid unit id")
+	unitID, ok := h.pathID(w, r, "unitID")
+	if !ok {
 		return
 	}
 	unit, found, err := h.fetchUnitRow(r.Context(), unitID)
@@ -277,26 +257,20 @@ func (h *Handler) UnitEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error checking unit lock state: "+err.Error())
 		return
 	}
-	h.render(w, r, "parts/part_unit_form.html", map[string]any{
-		"Part": p, "Unit": unit, "IsNew": false, "SerialLocked": locked,
-		"ActiveTab": "parts", "ActiveDetailTab": "units",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-	})
+	maps.Copy(data, map[string]any{"Unit": unit, "IsNew": false, "SerialLocked": locked})
+	h.render(w, r, "parts/part_unit_form.html", data)
 }
 
 // UnitUpdate — POST /part/{id}/units/{unitID}. Saves the scrap toggle always, and
 // the serial only when not locked (server-side re-check — never trust a disabled
 // input alone) (#799).
 func (h *Handler) UnitUpdate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, ok := h.requireTab(w, r, id, "units")
+	p, ok := h.partForWrite(w, r, "units")
 	if !ok {
 		return
 	}
-	unitID, err := strconv.Atoi(r.PathValue("unitID"))
-	if err != nil {
-		h.renderError(w, r, "Invalid unit id")
+	unitID, ok := h.pathID(w, r, "unitID")
+	if !ok {
 		return
 	}
 	unit, found, err := h.fetchUnitRow(r.Context(), unitID)
@@ -328,15 +302,14 @@ func (h *Handler) UnitUpdate(w http.ResponseWriter, r *http.Request) {
 		h.renderUnitSaveErr(w, r, err)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/units/%d", id, unitID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/units/%d", p.ID, unitID), http.StatusSeeOther)
 }
 
 // PopoutUnit renders the unit hover-popout fragment (#387): lot, build, test-record pass/fail
 // summary and what the unit was consumed into.
 func (h *Handler) PopoutUnit(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	ctx := r.Context()

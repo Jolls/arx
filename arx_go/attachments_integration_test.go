@@ -116,11 +116,11 @@ func TestIntegration_PartAttachmentVendorScope(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	bySupplier := h.fetchAttachmentsByVendor(req, strconv.Itoa(partID), supplierScopeCol)
+	bySupplier := h.fetchAttachmentsByVendor(req, partID, supplierScopeCol)
 	if len(bySupplier) != 1 || len(bySupplier[spID]) != 1 || bySupplier[spID][0].ID != sAtt || bySupplier[spID][0].Category != "itest-220" {
 		t.Errorf("fetchAttachmentsByVendor(supplier) = %+v, want only att %d under %d", bySupplier, sAtt, spID)
 	}
-	byMfg := h.fetchAttachmentsByVendor(req, strconv.Itoa(partID), mfgScopeCol)
+	byMfg := h.fetchAttachmentsByVendor(req, partID, mfgScopeCol)
 	if len(byMfg) != 1 || len(byMfg[mpID]) != 1 || byMfg[mpID][0].ID != mAtt {
 		t.Errorf("fetchAttachmentsByVendor(mfg) = %+v, want only att %d under %d", byMfg, mAtt, mpID)
 	}

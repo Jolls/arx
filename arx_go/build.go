@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
 	"time"
@@ -96,7 +97,6 @@ func (h *Handler) loadBuildComponents(ctx context.Context, outputPartID int) ([]
 // component so the build can record lot genealogy.
 
 func (h *Handler) PartBuild(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	// tested_count is the # of serialized units created for each build so far —
 	// the Q6 completeness numerator (#745); the denominator is the build qty. Manual
 	// units (#799: back-filled, no test record) are excluded — they were never tested.
@@ -105,11 +105,7 @@ func (h *Handler) PartBuild(w http.ResponseWriter, r *http.Request) {
 	// lot-tracked component, load in the same closure.
 	var history []inventory.BuildHistoryRow
 	var comps []buildComponent
-	p, backURL, backLabel, ok := h.partTabPage(w, r, id, "build", func(ctx context.Context) error {
-		pid, err := strconv.Atoi(id)
-		if err != nil {
-			return err
-		}
+	data, _, ok := h.partTab(w, r, "build", func(ctx context.Context, pid int) (err error) {
 		if history, err = h.inventory().ListBuildHistory(ctx, pid); err != nil {
 			return pageErr("Error retrieving builds", err)
 		}
@@ -137,14 +133,13 @@ func (h *Handler) PartBuild(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.render(w, r, "parts/part_build.html", map[string]any{
-		"Part": p, "Builds": builds, "Components": comps, "ShowLotColumn": showLotColumn,
+	maps.Copy(data, map[string]any{
+		"Builds": builds, "Components": comps, "ShowLotColumn": showLotColumn,
 		"Today":        h.userNow(r).Format("2006-01-02"),
 		"BuiltQty":     r.URL.Query().Get("built"),
 		"ReturnRecord": r.URL.Query().Get("return_record"), // #677: link build back to the test record that launched it
-		"ActiveTab":    "parts", "ActiveDetailTab": "build",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
 	})
+	h.render(w, r, "parts/part_build.html", data)
 }
 
 // bomLine is one BOM component line of an output part, loaded for a build: how much
@@ -287,11 +282,10 @@ func parseBuildQty(r *http.Request) (decimal.Decimal, error) {
 // ── PartBuildCreate — POST /part/{id}/build ──────────────────────────────────
 
 func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	// Guard mirroring the Build tab's visibility: only inventory-tracked parts
 	// with actual BOM lines can be built (blocks a direct POST to a FORM/other
 	// non-stocked part).
-	p, ok := h.requireTab(w, r, id, "build")
+	p, ok := h.partForWrite(w, r, "build")
 	if !ok {
 		return
 	}
@@ -328,7 +322,6 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var abort func()
 	var linkedRecord int
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 
@@ -336,15 +329,13 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 		// order SaveResults uses (record, then parts), so the two can't deadlock.
 		if recID, convErr := strconv.Atoi(fv(r, "return_record")); convErr == nil {
 			if err := inventory.New(tx).LockRecord(r.Context(), recID); err != nil {
-				abort = func() { h.renderError(w, r, "Error locking test record: "+err.Error()) }
-				return errTxAbort
+				return fmt.Errorf("Error locking test record: %w", err)
 			}
 		}
 
 		buildID, outputLotID, err := h.performBuild(r, tx, partID, outputLotTracked, qty, *buildDate, note, lines, lotPicks)
 		if err != nil {
-			abort = func() { h.renderError(w, r, "Error recording build: "+err.Error()) }
-			return errTxAbort
+			return fmt.Errorf("Error recording build: %w", err)
 		}
 
 		// #677: when this build was launched from a test record ("Build this unit"),
@@ -361,8 +352,7 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 				// #191: one conditional write, so a lock landing mid-build is honored.
 				linked, err := inventory.New(tx).LinkRecordToBuild(r.Context(), recID, partID, lotArg, buildID)
 				if err != nil {
-					abort = func() { h.renderError(w, r, "Error linking build to test record: "+err.Error()) }
-					return errTxAbort
+					return fmt.Errorf("Error linking build to test record: %w", err)
 				}
 				if linked {
 					linkedRecord = recID
@@ -372,11 +362,7 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderError(w, r, "Error saving build: "+err.Error())
-		}
+		h.renderError(w, r, err.Error())
 		return
 	}
 	if linkedRecord != 0 {
@@ -385,15 +371,14 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, fmt.Sprintf("/records/%d/edit?built=1", linkedRecord), http.StatusFound)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/build?built=%s", id, qty), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/build?built=%s", partID, qty), http.StatusFound)
 }
 
 // PopoutBuild renders the build hover-popout fragment (#387): what the build consumed and the
 // units it produced.
 func (h *Handler) PopoutBuild(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
 		return
 	}
 	ctx := r.Context()

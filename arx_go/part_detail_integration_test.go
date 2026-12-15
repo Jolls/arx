@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -101,7 +100,7 @@ func TestIntegration_FetchPartFull_Fields(t *testing.T) {
 		bare: {ID: bare, ReleaseStatus: "U", TrackingMode: "none"},
 	}
 	for id, w := range want {
-		p, err := h.fetchPartFull(ctx, strconv.Itoa(id))
+		p, err := h.fetchPartFull(ctx, id)
 		if err != nil {
 			t.Fatalf("fetchPartFull %d: %v", id, err)
 		}
@@ -110,7 +109,7 @@ func TestIntegration_FetchPartFull_Fields(t *testing.T) {
 			t.Errorf("fetchPartFull %d:\n got %+v\nwant %+v", id, got, w)
 		}
 	}
-	if _, err := h.fetchPartFull(ctx, "0"); err == nil {
+	if _, err := h.fetchPartFull(ctx, 0); err == nil {
 		t.Error("fetchPartFull(0): want an error")
 	}
 }
@@ -130,7 +129,7 @@ func TestIntegration_FetchPartBasic_Fields(t *testing.T) {
 		bare: {ID: bare, TrackingMode: "none"},
 	}
 	for id, w := range want {
-		p, err := h.fetchPartBasic(ctx, strconv.Itoa(id))
+		p, err := h.fetchPartBasic(ctx, id)
 		if err != nil {
 			t.Fatalf("fetchPartBasic %d: %v", id, err)
 		}

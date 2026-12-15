@@ -70,7 +70,10 @@ func TestIntegration_PartUpdate_InvalidID_RendersOnePage(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.PartUpdate(rec, req)
 	body := rec.Body.String()
-	wantBody(t, "invalid id", body, "Error retrieving part:")
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("invalid id: status %d, want 404", rec.Code)
+	}
+	wantBody(t, "invalid id", body, "Page not found.")
 	wantNoBody(t, "invalid id", body, `name="part_number"`)
 	onePage(t, "invalid id", body)
 }

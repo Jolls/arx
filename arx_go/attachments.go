@@ -245,7 +245,7 @@ func stagedUploadSource(path string) attachmentUploadSource {
 // imported afterward — without this, every subsequent file in the batch
 // would also be silently linked to that same colliding name instead of
 // being imported from its staged bytes.
-func (h *Handler) resolveAttachmentFileInput(ctx context.Context, r *http.Request, partID, rev, category, comment, replaceName string, upload *attachmentUploadSource, allowLinkExisting bool) attachmentFileInput {
+func (h *Handler) resolveAttachmentFileInput(ctx context.Context, r *http.Request, partID int, rev, category, comment, replaceName string, upload *attachmentUploadSource, allowLinkExisting bool) attachmentFileInput {
 	if allowLinkExisting && fv(r, "link_existing") == "1" {
 		name := sanitizeFileNamePart(filepath.Base(fv(r, "link_name")))
 		if name == "" || !filepath.IsLocal(name) {
@@ -317,7 +317,7 @@ const batchPartIDMarker = ".part_id"
 // isBatchTempDir reports whether dir is exactly one of ours — a direct child
 // of the OS temp directory, named with batchDirPrefix, that still exists —
 // and was created for partID.
-func isBatchTempDir(dir, partID string) bool {
+func isBatchTempDir(dir string, partID int) bool {
 	if !strings.HasPrefix(filepath.Base(dir), batchDirPrefix) {
 		return false
 	}
@@ -328,7 +328,7 @@ func isBatchTempDir(dir, partID string) bool {
 		return false
 	}
 	marker, err := os.ReadFile(filepath.Join(dir, batchPartIDMarker))
-	return err == nil && string(marker) == partID
+	return err == nil && string(marker) == strconv.Itoa(partID)
 }
 
 // startAttachmentBatch handles a multi-file Add Attachment submission (#70).
@@ -343,13 +343,13 @@ func isBatchTempDir(dir, partID string) bool {
 // collision re-renders the page (a fresh request), and the original
 // multipart upload's bytes do not survive that. Only the extension is staged
 // per name because buildAttachmentFileName never uses the original filename.
-func (h *Handler) startAttachmentBatch(w http.ResponseWriter, r *http.Request, id, rev, comment string, oID, supplierPartID, mfgPartID *int, ups []*multipart.FileHeader, categories []string) {
+func (h *Handler) startAttachmentBatch(w http.ResponseWriter, r *http.Request, id int, rev, comment string, oID, supplierPartID, mfgPartID *int, ups []*multipart.FileHeader, categories []string) {
 	dir, err := os.MkdirTemp("", batchDirPrefix)
 	if err != nil {
 		h.renderError(w, r, "Error starting import: "+err.Error())
 		return
 	}
-	if err := os.WriteFile(filepath.Join(dir, batchPartIDMarker), []byte(id), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, batchPartIDMarker), []byte(strconv.Itoa(id)), 0644); err != nil {
 		os.RemoveAll(dir)
 		h.renderError(w, r, "Error starting import: "+err.Error())
 		return
@@ -391,7 +391,7 @@ func (h *Handler) startAttachmentBatch(w http.ResponseWriter, r *http.Request, i
 // imported stay imported). dir, remaining, and their categories are
 // client-supplied (hidden form fields) and are validated before any
 // filesystem access or DB write.
-func (h *Handler) resumeAttachmentBatch(w http.ResponseWriter, r *http.Request, id, rev, comment string, oID, supplierPartID, mfgPartID *int, dir string) {
+func (h *Handler) resumeAttachmentBatch(w http.ResponseWriter, r *http.Request, id int, rev, comment string, oID, supplierPartID, mfgPartID *int, dir string) {
 	if !isBatchTempDir(dir, id) {
 		h.renderError(w, r, "This import batch has expired or is invalid. Please re-select your files.")
 		return
@@ -443,10 +443,10 @@ func (h *Handler) resumeAttachmentBatch(w http.ResponseWriter, r *http.Request, 
 // retrying — r's link_existing=1/link_name values apply to that one file
 // only, so every recursive call after it passes false (r is reused across
 // the whole recursion and never stops carrying those values).
-func (h *Handler) importAttachmentBatch(w http.ResponseWriter, r *http.Request, id, rev, comment string, oID, supplierPartID, mfgPartID *int, dir string, staged, categories []string, total int, allowLinkExisting bool) {
+func (h *Handler) importAttachmentBatch(w http.ResponseWriter, r *http.Request, id int, rev, comment string, oID, supplierPartID, mfgPartID *int, dir string, staged, categories []string, total int, allowLinkExisting bool) {
 	if len(staged) == 0 {
 		os.RemoveAll(dir)
-		http.Redirect(w, r, fmt.Sprintf("/part/%s/attachments", id), http.StatusFound)
+		http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)
 		return
 	}
 	category := categories[0]
@@ -454,7 +454,7 @@ func (h *Handler) importAttachmentBatch(w http.ResponseWriter, r *http.Request, 
 	in := h.resolveAttachmentFileInput(r.Context(), r, id, rev, category, comment, "", &upload, allowLinkExisting)
 	if in.ErrMsg != "" {
 		os.RemoveAll(dir)
-		h.renderPartAttachments(w, r, id, map[string]any{"Error": in.ErrMsg})
+		h.renderPartAttachments(w, r, map[string]any{"Error": in.ErrMsg})
 		return
 	}
 	if in.Collision != nil {
@@ -467,7 +467,7 @@ func (h *Handler) importAttachmentBatch(w http.ResponseWriter, r *http.Request, 
 		// batch_categories post.
 		in.Collision["BatchRemaining"] = strings.Join(staged, ",")
 		in.Collision["BatchCategories"] = strings.Join(categories, ",")
-		h.renderPartAttachments(w, r, id, map[string]any{"ImportCollision": in.Collision})
+		h.renderPartAttachments(w, r, map[string]any{"ImportCollision": in.Collision})
 		return
 	}
 	// Batch imports record the hash but do not warn on a duplicate (#71): the
@@ -578,7 +578,7 @@ type vendorScopeOption struct {
 
 // fetchVendorScopeOptions lists the part's own supplier links and manufacturer parts —
 // the only vendors one of its attachments may be scoped to (#56).
-func (h *Handler) fetchVendorScopeOptions(r *http.Request, partID string) ([]vendorScopeOption, error) {
+func (h *Handler) fetchVendorScopeOptions(r *http.Request, partID int) ([]vendorScopeOption, error) {
 	links, err := h.fetchSupplierLinks(r, partID)
 	if err != nil {
 		return nil, err
@@ -614,7 +614,7 @@ func vendorScopeLabel(kind, name, pn string) string {
 // mfg_part_id pair to store (#56). An empty token means part-level (both NULL). The
 // referenced link must belong to partID — the picker only offers this part's own vendors,
 // and nothing else may be scoped to an attachment of a different part.
-func (h *Handler) resolveVendorScope(ctx context.Context, partID, token string) (supplierPartID, mfgPartID *int, err error) {
+func (h *Handler) resolveVendorScope(ctx context.Context, partID int, token string) (supplierPartID, mfgPartID *int, err error) {
 	if token == "" {
 		return nil, nil, nil
 	}
@@ -626,13 +626,12 @@ func (h *Handler) resolveVendorScope(ctx context.Context, partID, token string) 
 	if convErr != nil {
 		return nil, nil, fmt.Errorf("invalid linked vendor selection")
 	}
-	pid, _ := strconv.Atoi(partID)
 	var linked bool
 	switch kind {
 	case "s":
-		linked, err = h.attachments().SupplierPartOfPart(ctx, id, pid)
+		linked, err = h.attachments().SupplierPartOfPart(ctx, id, partID)
 	case "m":
-		linked, err = h.attachments().MfgPartOfPart(ctx, id, pid)
+		linked, err = h.attachments().MfgPartOfPart(ctx, id, partID)
 	default:
 		return nil, nil, fmt.Errorf("invalid linked vendor selection")
 	}
@@ -651,9 +650,8 @@ func (h *Handler) resolveVendorScope(ctx context.Context, partID, token string) 
 // fetchAttachmentsByVendor returns a part's active attachments that are scoped to a vendor
 // link, keyed by that link's id, for the Suppliers / Mfg Parts tabs (#56). col is one of
 // supplierScopeCol / mfgScopeCol.
-func (h *Handler) fetchAttachmentsByVendor(r *http.Request, partID, col string) map[int][]models.Attachment {
-	pid, _ := strconv.Atoi(partID)
-	atts, err := h.attachments().ListPartAttachments(r.Context(), pid)
+func (h *Handler) fetchAttachmentsByVendor(r *http.Request, partID int, col string) map[int][]models.Attachment {
+	atts, err := h.attachments().ListPartAttachments(r.Context(), partID)
 	if err != nil {
 		return nil
 	}

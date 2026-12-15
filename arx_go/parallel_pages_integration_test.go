@@ -166,7 +166,7 @@ func TestIntegration_ParallelPages_ErrorBehaviour(t *testing.T) {
 	tolerated(pagePart3005, "ListPartOrders", "SN-3005-001")
 	tolerated(pagePart3007, "ListRecentPartLots")
 
-	fatal(pageLotTrace, "GetPartBasic", "Error retrieving part:")
+	fatal(pageLotTrace, "GetPartBasic", "Error loading part:")
 	fatal(pageLotTrace, "GetLot", "Error retrieving lot:")
 	fatal(pageLotTrace, "ListTraceAncestors", "Error tracing lot ancestry:")
 	fatal(pageLotTrace, "ListTraceDescendants", "Error tracing lot descendants:")

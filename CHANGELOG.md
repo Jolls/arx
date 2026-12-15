@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.129] - 2026-12-15
+### Changed
+- Request helpers `pathID`/`pathIDJSON`/`loadErr` and part-page helpers `partTab`/`partForWrite` replace the per-handler id parsing, part loading and tab-gate boilerplate across the parts domain; `render` takes a `map[string]any`. A non-numeric id in a part URL now shows the 404 page (JSON endpoints: 404 `{"error":"Not found"}`), and part load failures read "Error loading part: …" ([#510](https://github.com/Jolls/arx/issues/510))
+### Fixed
+- Part search, BOM children, supplier search and supplier contacts endpoints return a 500 JSON error on a database failure instead of an empty list; the typeaheads, PO contact picker, Settings default receiver and BOM expansion show no results and log the error ([#510](https://github.com/Jolls/arx/issues/510))
+
 ## [0.8.128] - 2026-12-14
 ### Fixed
 - Debug mode no longer logs a false ROLLBACK after a successful save ([#509](https://github.com/Jolls/arx/issues/509))

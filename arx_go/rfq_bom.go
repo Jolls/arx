@@ -203,15 +203,9 @@ func (h *Handler) buildRFQPlan(ctx context.Context, root int, n decimal.Decimal)
 // Without ?n= shows the assembly-count prompt; with it, the editable preview.
 
 func (h *Handler) PartCreateRFQs(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "bom")
+	data, p, ok := h.partTab(w, r, "bom", nil)
 	if !ok {
 		return
-	}
-	data := map[string]any{
-		"Part": p, "ActiveTab": "parts", "ActiveDetailTab": "bom",
-		"NavBackURL": backURL, "NavBackLabel": backLabel, "TestMode": h.cfg().TestMode,
-		"CSRFToken": h.csrfToken(w, r),
 	}
 	if nStr := fv(r, "n"); nStr != "" {
 		n, err := parseDecimal(nStr)
@@ -232,8 +226,7 @@ func (h *Handler) PartCreateRFQs(w http.ResponseWriter, r *http.Request) {
 // so only parts it produces can be ordered.
 
 func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, ok := h.requireTab(w, r, id, "bom")
+	p, ok := h.partForWrite(w, r, "bom")
 	if !ok {
 		return
 	}
@@ -271,7 +264,6 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 
 	type created struct{ Number, SupplierName string }
 	var made []created
-	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 		for _, g := range plan.Groups {
 			var lines []rfqLine
@@ -286,23 +278,18 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 			}
 			number, err := h.insertBOMRFQ(r, tx, g, lines, p, po)
 			if err != nil {
-				abort = func() { h.renderError(w, r, "Error creating RFQ for "+g.SupplierName+": "+err.Error()) }
-				return errTxAbort
+				return fmt.Errorf("Error creating RFQ for %s: %w", g.SupplierName, err)
 			}
 			made = append(made, created{number, g.SupplierName})
 		}
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderError(w, r, "Error saving RFQs: "+err.Error())
-		}
+		h.renderError(w, r, err.Error())
 		return
 	}
 
 	h.render(w, r, "parts/part_create_rfqs.html", map[string]any{
-		"Part": p, "ActiveTab": "parts", "ActiveDetailTab": "bom", "TestMode": h.cfg().TestMode,
+		"Part": p, "ActiveTab": "parts", "ActiveDetailTab": "bom",
 		"Created": made, "Unsupplied": plan.Unsupplied,
 	})
 }

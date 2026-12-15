@@ -74,7 +74,7 @@ func TestIntegration_FetchActivePricesBySupplier(t *testing.T) {
 	defer cleanup()
 
 	req := httptest.NewRequest(http.MethodGet, "/part/3002/suppliers", nil)
-	prices := h.fetchActivePricesBySupplier(req, "3002")
+	prices := h.fetchActivePricesBySupplier(req, 3002)
 
 	rows, ok := prices[1002]
 	if !ok {
@@ -335,7 +335,7 @@ func TestIntegration_SupplierPartCreate_Fields(t *testing.T) {
 		"unit_id":       {"2"}, // seed uom 2 = PC
 	}))
 	getReq := httptest.NewRequest(http.MethodGet, "/", nil)
-	links, err := h.fetchSupplierLinks(getReq, strconv.Itoa(partID))
+	links, err := h.fetchSupplierLinks(getReq, partID)
 	if err != nil {
 		t.Fatalf("fetchSupplierLinks: %v", err)
 	}
@@ -371,7 +371,7 @@ func TestIntegration_SupplierPartCreate_Fields(t *testing.T) {
 		partID).Scan(&baseUnit); err != nil {
 		t.Fatalf("select part unit: %v", err)
 	}
-	if links, err = h.fetchSupplierLinks(getReq, strconv.Itoa(partID)); err != nil || len(links) != 1 {
+	if links, err = h.fetchSupplierLinks(getReq, partID); err != nil || len(links) != 1 {
 		t.Fatalf("fetchSupplierLinks after update: %d links, %v", len(links), err)
 	}
 	lk = links[0]

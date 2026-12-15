@@ -873,7 +873,7 @@ func (h *Handler) APISupplierSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	matches, err := h.purchasing().SearchSuppliers(r.Context(), q, r.URL.Query().Get("supplier_only") == "1", 20)
 	if err != nil {
-		writeJSON(w, []any{})
+		writeJSONError(w, http.StatusInternalServerError, "Error searching suppliers: "+err.Error())
 		return
 	}
 	type result struct {

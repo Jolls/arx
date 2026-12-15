@@ -15,41 +15,34 @@ import (
 // ── PartMfgParts — GET /part/{id}/mfg-parts ─────────────────────────────────
 
 func (h *Handler) PartMfgParts(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
 	var mfgParts []parts.MfgPart
 	var manufacturers []parts.Manufacturer
 	var attsByLink map[int][]models.Attachment
-	p, backURL, backLabel, ok := h.partTabPage(w, r, id, "mfg-parts", func(ctx context.Context) (err error) {
+	data, _, ok := h.partTab(w, r, "mfg-parts", func(ctx context.Context, pid int) (err error) {
 		rc := r.WithContext(ctx)
-		if mfgParts, err = h.fetchMfgParts(rc, id); err != nil {
+		if mfgParts, err = h.fetchMfgParts(rc, pid); err != nil {
 			return pageErr("Error retrieving manufacturer parts", err)
 		}
 		if manufacturers, err = h.fetchManufacturers(rc); err != nil {
 			return pageErr("Error retrieving manufacturers", err)
 		}
-		attsByLink = h.fetchAttachmentsByVendor(rc, id, mfgScopeCol)
+		attsByLink = h.fetchAttachmentsByVendor(rc, pid, mfgScopeCol)
 		return nil
 	})
 	if !ok {
 		return
 	}
 
-	h.render(w, r, "parts/mfg_parts.html", map[string]any{
-		"Part":              p,
-		"MfgParts":          mfgParts,
-		"Manufacturers":     manufacturers,
-		"AttachmentsByLink": attsByLink,
-		"ActiveTab":         "parts", "ActiveDetailTab": "mfg-parts",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-	})
+	data["MfgParts"] = mfgParts
+	data["Manufacturers"] = manufacturers
+	data["AttachmentsByLink"] = attsByLink
+	h.render(w, r, "parts/mfg_parts.html", data)
 }
 
 // ── MfgPartCreate — POST /part/{id}/mfg-parts ───────────────────────────────
 
 func (h *Handler) MfgPartCreate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, ok := h.requireTab(w, r, id, "mfg-parts")
+	p, ok := h.partForWrite(w, r, "mfg-parts")
 	if !ok {
 		return
 	}
@@ -57,7 +50,7 @@ func (h *Handler) MfgPartCreate(w http.ResponseWriter, r *http.Request) {
 	mpn := strings.TrimSpace(r.FormValue("mfg_part_number"))
 
 	if mfgID == "" || mpn == "" {
-		h.renderMfgPartsWithError(w, r, id, "Manufacturer and MPN are required")
+		h.renderMfgPartsWithError(w, r, "Manufacturer and MPN are required")
 		return
 	}
 
@@ -68,25 +61,21 @@ func (h *Handler) MfgPartCreate(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if err != nil {
-		h.renderMfgPartsWithError(w, r, id, "Error adding manufacturer part: "+err.Error())
+		h.renderMfgPartsWithError(w, r, "Error adding manufacturer part: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/mfg-parts", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/mfg-parts", p.ID), http.StatusFound)
 }
 
 // ── MfgPartEdit — GET /part/{id}/mfg-parts/{mid}/edit ───────────────────────
 
 func (h *Handler) MfgPartEdit(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	mid := r.PathValue("mid")
-	p, backURL, backLabel, ok := h.partPageBase(w, r, id, "mfg-parts")
+	data, p, ok := h.partTab(w, r, "mfg-parts", nil)
 	if !ok {
 		return
 	}
-
-	mfgPartID, err := strconv.Atoi(mid)
-	if err != nil {
-		h.renderError(w, r, "Manufacturer part not found")
+	mfgPartID, ok := h.pathID(w, r, "mid")
+	if !ok {
 		return
 	}
 	mp, err := h.parts().GetMfgPart(r.Context(), mfgPartID, p.ID)
@@ -99,7 +88,7 @@ func (h *Handler) MfgPartEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mfgParts, err := h.fetchMfgParts(r, id)
+	mfgParts, err := h.fetchMfgParts(r, p.ID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving manufacturer parts: "+err.Error())
 		return
@@ -111,36 +100,29 @@ func (h *Handler) MfgPartEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.render(w, r, "parts/mfg_parts.html", map[string]any{
-		"Part":              p,
-		"MfgParts":          mfgParts,
-		"EditingMfgPart":    &mp,
-		"Manufacturers":     manufacturers,
-		"AttachmentsByLink": h.fetchAttachmentsByVendor(r, id, mfgScopeCol),
-		"ActiveTab":         "parts", "ActiveDetailTab": "mfg-parts",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-	})
+	data["MfgParts"] = mfgParts
+	data["EditingMfgPart"] = &mp
+	data["Manufacturers"] = manufacturers
+	data["AttachmentsByLink"] = h.fetchAttachmentsByVendor(r, p.ID, mfgScopeCol)
+	h.render(w, r, "parts/mfg_parts.html", data)
 }
 
 // ── MfgPartUpdate — POST /part/{id}/mfg-parts/{mid} ─────────────────────────
 
 func (h *Handler) MfgPartUpdate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, ok := h.requireTab(w, r, id, "mfg-parts")
+	p, ok := h.partForWrite(w, r, "mfg-parts")
 	if !ok {
 		return
 	}
-	mfgPartID, err := strconv.Atoi(r.PathValue("mid"))
-	if err != nil {
-		h.renderError(w, r, "Manufacturer part not found")
+	mfgPartID, ok := h.pathID(w, r, "mid")
+	if !ok {
 		return
 	}
 	mfgID := strings.TrimSpace(r.FormValue("mfg_id"))
 	mpn := strings.TrimSpace(r.FormValue("mfg_part_number"))
 
 	if mfgID == "" || mpn == "" {
-		h.renderMfgPartsWithError(w, r, id, "Manufacturer and MPN are required")
+		h.renderMfgPartsWithError(w, r, "Manufacturer and MPN are required")
 		return
 	}
 
@@ -155,20 +137,18 @@ func (h *Handler) MfgPartUpdate(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error updating manufacturer part: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/mfg-parts", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/mfg-parts", p.ID), http.StatusFound)
 }
 
 // ── MfgPartDelete — POST /part/{id}/mfg-parts/{mid}/delete ──────────────────
 
 func (h *Handler) MfgPartDelete(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	p, ok := h.requireTab(w, r, id, "mfg-parts")
+	p, ok := h.partForWrite(w, r, "mfg-parts")
 	if !ok {
 		return
 	}
-	mfgPartID, err := strconv.Atoi(r.PathValue("mid"))
-	if err != nil {
-		h.renderError(w, r, "Manufacturer part not found")
+	mfgPartID, ok := h.pathID(w, r, "mid")
+	if !ok {
 		return
 	}
 
@@ -176,17 +156,13 @@ func (h *Handler) MfgPartDelete(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error deleting manufacturer part: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%s/mfg-parts", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/mfg-parts", p.ID), http.StatusFound)
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-func (h *Handler) fetchMfgParts(r *http.Request, partID string) ([]parts.MfgPart, error) {
-	id, err := strconv.Atoi(partID)
-	if err != nil {
-		return nil, err
-	}
-	return h.parts().ListMfgParts(r.Context(), id)
+func (h *Handler) fetchMfgParts(r *http.Request, partID int) ([]parts.MfgPart, error) {
+	return h.parts().ListMfgParts(r.Context(), partID)
 }
 
 func (h *Handler) fetchManufacturers(r *http.Request) ([]parts.Manufacturer, error) {
@@ -194,21 +170,16 @@ func (h *Handler) fetchManufacturers(r *http.Request) ([]parts.Manufacturer, err
 }
 
 // renderMfgPartsWithError re-renders the mfg_parts page with an error message.
-func (h *Handler) renderMfgPartsWithError(w http.ResponseWriter, r *http.Request, partID, errMsg string) {
-	p, backURL, backLabel, ok := h.partPageBase(w, r, partID, "mfg-parts")
+func (h *Handler) renderMfgPartsWithError(w http.ResponseWriter, r *http.Request, errMsg string) {
+	data, p, ok := h.partTab(w, r, "mfg-parts", nil)
 	if !ok {
 		return
 	}
-	mfgParts, _ := h.fetchMfgParts(r, partID)
+	mfgParts, _ := h.fetchMfgParts(r, p.ID)
 	manufacturers, _ := h.fetchManufacturers(r)
-	h.render(w, r, "parts/mfg_parts.html", map[string]any{
-		"Part":              p,
-		"MfgParts":          mfgParts,
-		"Manufacturers":     manufacturers,
-		"AttachmentsByLink": h.fetchAttachmentsByVendor(r, partID, mfgScopeCol),
-		"Error":             errMsg,
-		"ActiveTab":         "parts", "ActiveDetailTab": "mfg-parts",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"CSRFToken": h.csrfToken(w, r), "TestMode": h.cfg().TestMode,
-	})
+	data["MfgParts"] = mfgParts
+	data["Manufacturers"] = manufacturers
+	data["AttachmentsByLink"] = h.fetchAttachmentsByVendor(r, p.ID, mfgScopeCol)
+	data["Error"] = errMsg
+	h.render(w, r, "parts/mfg_parts.html", data)
 }

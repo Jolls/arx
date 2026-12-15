@@ -856,14 +856,13 @@
             onSelect: function(s) {
                 conSel.innerHTML = '';
                 conSel.add(new Option('— none —', '0'));
-                fetch('/api/suppliers/' + encodeURIComponent(s.id) + '/contacts')
-                    .then(r => r.json())
+                fetchJSON('/api/suppliers/' + encodeURIComponent(s.id) + '/contacts')
                     .then(function(contacts) {
                         (contacts || []).forEach(function(c) {
                             conSel.add(new Option(c.name + ' (' + c.id + ')', c.id));
                         });
                     })
-                    .catch(function() {});
+                    .catch(function(err) { console.error('Supplier contacts failed:', err.message); });
             }
         });
     })();

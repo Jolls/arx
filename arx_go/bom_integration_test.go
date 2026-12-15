@@ -120,7 +120,7 @@ func TestIntegration_FetchBOMItems_Fields(t *testing.T) {
 	f, cleanup := seedBOM(t, h)
 	defer cleanup()
 
-	items, total, err := h.fetchBOMItems(context.Background(), strconv.Itoa(f.P))
+	items, total, err := h.fetchBOMItems(context.Background(), f.P)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestIntegration_FetchBOMItems_Fields(t *testing.T) {
 	if !total.Equal(d(21.5)) {
 		t.Errorf("fetchBOMItems total = %v, want 21.5", total)
 	}
-	if items, _, err := h.fetchBOMItems(context.Background(), strconv.Itoa(f.L3)); err != nil || items != nil {
+	if items, _, err := h.fetchBOMItems(context.Background(), f.L3); err != nil || items != nil {
 		t.Errorf("fetchBOMItems(leaf) = %v, %v; want nil, nil", items, err)
 	}
 }

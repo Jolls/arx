@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
 	"testing"
 )
 
@@ -34,7 +33,7 @@ func TestIntegration_PartTrackingModeRoundTrip(t *testing.T) {
 
 	check := func(step, wantMode string, wantLot bool) {
 		t.Helper()
-		p, err := h.fetchPartBasic(ctx, strconv.Itoa(id))
+		p, err := h.fetchPartBasic(ctx, id)
 		if err != nil {
 			t.Fatalf("%s: fetchPartBasic: %v", step, err)
 		}

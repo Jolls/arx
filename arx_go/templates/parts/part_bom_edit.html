@@ -226,8 +226,8 @@ function setupPartTypeahead(input, row, searchBy) {
         const q = this.value.trim();
         if (q.length < 2) { close(); return; }
         timer = setTimeout(() => {
-            fetch('/api/parts/search?q=' + encodeURIComponent(q) + '&by=' + searchBy)
-                .then(r => r.json()).then(show);
+            fetchJSON('/api/parts/search?q=' + encodeURIComponent(q) + '&by=' + searchBy)
+                .then(show).catch(err => { console.error('Part search failed:', err.message); show([]); });
         }, 280);
     });
     input.addEventListener('keydown', e => {
