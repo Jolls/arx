@@ -122,7 +122,7 @@ func (h *Handler) RequireConnectionEditor(next http.Handler) http.Handler {
 }
 
 // RequireAdmin refuses non-admins with a plain-text 403. Must run after RequireAuth
-// so the session user is on the context. Declared per route group in main.go so the
+// so the session user is on the context. Declared per route group in routes.go so the
 // route table shows which endpoints are admin-only — user management in particular
 // gates on it so a non-admin can't self-grant rights, reset passwords, or deactivate
 // others (#750, #120).
@@ -246,7 +246,7 @@ func (h *Handler) RequireCsrfOnPost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			// Parse the body explicitly (instead of leaving it to verifyCsrf's
-			// r.FormValue call) so a body that exceeds the main.go
+			// r.FormValue call) so a body that exceeds the limitBody
 			// MaxBytesReader cap surfaces as *http.MaxBytesError instead of
 			// being silently swallowed and misreported as a bad CSRF token
 			// (#88). 32<<20 matches net/http's own unexported defaultMaxMemory,

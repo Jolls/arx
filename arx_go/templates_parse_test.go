@@ -116,7 +116,7 @@ func TestCorePrintTemplatesParse(t *testing.T) {
 // rendered on their own rather than as a tab under coreTabDirs: login.html via
 // renderLogin's standalone ParseFS (no layout, no Funcs), and error.html/
 // not_found.html/local_dir.html via render()'s usual layout+partials+
-// coreTemplateFuncs call (files.go, handlers.go, pos.go, suppliers.go). Zero
+// coreTemplateFuncs call (files.go, render.go, pos.go, suppliers.go). Zero
 // parse coverage here means a renamed {{define}} block would break these
 // pages silently while TestCoreTemplatesParse/TestRecordsTemplatesParse stay
 // green (#758).

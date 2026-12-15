@@ -130,7 +130,7 @@ Trigger DDL lives in `SQL/triggers.sql`. These fire identically in ArxDev, since
 | `trg_PO_company_count` | `purchase_order` | Recalculates `company.po_count` after any INSERT/UPDATE/DELETE |
 | `trg_FIL_part_count` | `part_attachment` | Recalculates `part.attachment_count` (active rows only) after any INSERT/UPDATE/DELETE |
 | `trg_POL_part_count` | `po_line` | Recalculates `part.po_line_count` after any INSERT/UPDATE/DELETE |
-| `trg_form_row_history` | `form_row` | Snapshots old row values (including `archived`, #484) into `form_row_history` AFTER UPDATE (audit trail). Reads the acting user from the transaction-local `arx.username` session GUC the app sets (`setAuditUser` in `arx_go/records.go`). |
+| `trg_form_row_history` | `form_row` | Snapshots old row values (including `archived`, #484) into `form_row_history` AFTER UPDATE (audit trail). Reads the acting user from the transaction-local `arx.username` session GUC the app sets (`SetAuditUser`, called from `arx_go/form_def.go`). |
 
 These fire for all writers. Do not update `supplier_part_count`, `po_count`, `part.attachment_count`, or `part.po_line_count` manually in application code.
 

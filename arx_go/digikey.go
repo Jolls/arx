@@ -119,7 +119,7 @@ type digikeyTokenCache struct {
 }
 
 // digikeyPriceBreak is one quantity-break price point from StandardPricing.
-// JSON tags let this same type serve as both the API response shape (api.go)
+// JSON tags let this same type serve as both the API response shape (APIDigiKeyLookup)
 // and the shape decoded back out of the Add Supplier form's dk_prices_json
 // hidden field (sourcing.go), instead of three near-identical structs.
 type digikeyPriceBreak struct {

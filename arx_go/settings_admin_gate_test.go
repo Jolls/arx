@@ -121,7 +121,7 @@ func requestAs(t *testing.T, h *Handler, method, path string, u *User) *http.Req
 // Every admin-only endpoint must refuse a non-admin, with the response shape its
 // callers expect: plain text for form posts and downloads, JSON where the Settings
 // page parses the body (#106, #120). Driven through buildRouter so this also proves
-// the routes are actually mounted behind the admin groups in main.go.
+// the routes are actually mounted behind the admin groups in routes.go.
 //
 // Categories, part numbering and company logo are deliberately NOT in this list:
 // they are shop data a technician may edit, not a security boundary (#106).

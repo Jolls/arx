@@ -71,6 +71,23 @@ func (b *routeBuilder) handleWildcard(method, prefix string, mw func(http.Handle
 	b.handle(method, strings.TrimSuffix(prefix, "/"), mw, bareHandler)
 }
 
+// group registers routes that share one middleware stack; every route is
+// still recorded on b.routes (#508).
+type group struct {
+	b  *routeBuilder
+	mw func(http.Handler) http.Handler
+}
+
+func (b *routeBuilder) group(mw func(http.Handler) http.Handler) group { return group{b, mw} }
+
+func (g group) get(pattern string, handler http.HandlerFunc) {
+	g.b.handle(http.MethodGet, pattern, g.mw, handler)
+}
+
+func (g group) post(pattern string, handler http.HandlerFunc) {
+	g.b.handle(http.MethodPost, pattern, g.mw, handler)
+}
+
 // withNotFound serves mux normally. A request whose path matches no
 // registered pattern gets notFound instead of net/http's plain-text default
 // — chi.Mux previously ran its own NotFoundHandler the same way via
@@ -158,6 +175,20 @@ func (s *statusRecorder) WriteHeader(code int) {
 		s.wroteOnce = true
 	}
 	s.ResponseWriter.WriteHeader(code)
+}
+
+// limitBody caps the request body at maxUploadBytes.
+// Must run before RequireCsrfOnPost: its verifyCsrf call reads
+// r.FormValue, which for a multipart POST fully parses the body via
+// r.ParseMultipartForm before any handler runs — a handler's own
+// ParseMultipartForm(maxUploadBytes) call afterward is then a no-op
+// (net/http: "subsequent calls have no effect"), so this is the only
+// place a size ceiling can still apply to multipart uploads (#36).
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // loggingMiddleware replaces chi/middleware.Logger with the one line per
