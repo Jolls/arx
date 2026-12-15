@@ -412,3 +412,34 @@ func (h *Handler) AllBuildsRows(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, buildListRows(builds))
 }
+
+// APILotSources returns a lot's immediate source lots/units as JSON, used to
+// lazily expand a row in the part's Lots list.
+func (h *Handler) APILotSources(w http.ResponseWriter, r *http.Request) {
+	lotID, err := strconv.Atoi(r.PathValue("lotID"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	nodes, err := h.inventory().Sources(r.Context(), lotID)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	writeJSON(w, nodes)
+}
+
+// PopoutLotConsumers renders the "Consumed into" hover-popout fragment for a lot.
+func (h *Handler) PopoutLotConsumers(w http.ResponseWriter, r *http.Request) {
+	lotID, err := strconv.Atoi(r.PathValue("lotID"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	nodes, err := h.inventory().Consumers(r.Context(), lotID)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	h.renderPopout(w, "popout_lot_consumers", nodes)
+}

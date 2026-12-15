@@ -392,3 +392,40 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%s/build?built=%s", id, qty), http.StatusFound)
 }
+
+// PopoutBuild renders the build hover-popout fragment (#387): what the build consumed and the
+// units it produced.
+func (h *Handler) PopoutBuild(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	ctx := r.Context()
+	b, found, err := h.inventory().GetBuildDetail(ctx, id)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	cons, err := h.inventory().ListBuildConsumed(ctx, id, popoutRows+1)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	cons, consMore := capPopoutRows(cons)
+	units, err := h.inventory().ListBuildUnits(ctx, id, popoutRows+1)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	units, unitsMore := capPopoutRows(units)
+	h.renderPopout(w, "popout_build", map[string]any{
+		"ID": b.ID, "PartID": b.PartID, "PartNumber": b.PartNumber, "Qty": b.Qty, "Date": b.Date, "Username": b.Username,
+		"OutputLotID": b.OutputLotID, "OutputLot": b.LotNumber,
+		"Consumed": cons, "ConsMore": consMore, "Units": units, "UnitsMore": unitsMore,
+	})
+}

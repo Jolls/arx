@@ -562,3 +562,30 @@ func resolvePriceFields(r *http.Request) (priceEA, pricePack *decimal.Decimal) {
 	}
 	return priceEA, pricePack
 }
+
+// APISupplierPN returns the supplier_pn, minimum order increment, and cheapest
+// active unit price for a (part, supplier) pair, used to autofill a PO line
+// (#76).
+// GET /api/supplier-part?part_id=X&supplier_id=Y
+func (h *Handler) APISupplierPN(w http.ResponseWriter, r *http.Request) {
+	partID, err1 := strconv.Atoi(r.URL.Query().Get("part_id"))
+	supplierID, err2 := strconv.Atoi(r.URL.Query().Get("supplier_id"))
+	if err1 != nil || err2 != nil {
+		writeJSON(w, map[string]string{"supplier_pn": ""})
+		return
+	}
+	d, err := h.parts().GetSupplierPartDefaults(r.Context(), partID, supplierID)
+	if err != nil {
+		writeJSON(w, map[string]string{"supplier_pn": ""})
+		return
+	}
+
+	resp := map[string]any{"supplier_pn": d.SupplierPN}
+	if d.MinIncrement != nil && d.MinIncrement.IsPositive() {
+		resp["min_increment"] = *d.MinIncrement
+	}
+	if d.PriceEA != nil {
+		resp["price_ea"] = *d.PriceEA
+	}
+	writeJSON(w, resp)
+}

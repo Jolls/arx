@@ -274,8 +274,6 @@ func (h *Handler) dashboardOpenPOCount(ctx context.Context) (int, error) {
 	return h.reports().OpenPOCount(ctx)
 }
 
-func (h *Handler) reports() *reports.Service { return reports.New(handlerDB{h}) }
-
 // dashboardPOsReceivedThisMonth counts distinct POs with at least one line
 // received since the first of the current calendar month.
 func (h *Handler) dashboardPOsReceivedThisMonth(ctx context.Context) (int, error) {

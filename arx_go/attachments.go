@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -537,8 +539,6 @@ func replaceDocControlData(root, name string, data []byte) error {
 	return nil
 }
 
-func (h *Handler) attachments() *attachments.Service { return attachments.New(handlerDB{h}) }
-
 // attachmentTx runs fn against an attachments service bound to one transaction.
 // Attachment INSERTs and soft-deletes go through here with the Ensure*Primary that
 // follows them, so a failure can't leave the write done but the primary stale (#121).
@@ -842,4 +842,49 @@ func (h *Handler) partFileInUse(ctx context.Context, fullFileName string, exclud
 func (h *Handler) companyFileInUse(ctx context.Context, fullFileName string, excludeID int) (bool, error) {
 	svc := h.attachments()
 	return combineInUse(svc.CompanyFileInUse, svc.PartFileInUse, h.sharedAttachmentRoot())(ctx, fullFileName, excludeID)
+}
+
+var pasteImageExts = map[string]string{
+	"image/png":  ".png",
+	"image/jpeg": ".jpg",
+	"image/webp": ".webp",
+	"image/gif":  ".gif",
+}
+
+// attachResultExts extends pasteImageExts with application/pdf for
+// test-record attach-step results only (#446) — kept separate (cloned, not
+// aliased) so the part-Photo clipboard-paste endpoints and the company-logo
+// upload (which both reuse pasteImageExts) do not start accepting PDFs, while
+// still deriving the four shared entries from pasteImageExts so they can't
+// drift out of sync if an image type is ever added or removed there.
+var attachResultExts = func() map[string]string {
+	m := maps.Clone(pasteImageExts)
+	m["application/pdf"] = ".pdf"
+	return m
+}()
+
+// decodeDataURL parses a "data:<mime>;base64,<data>" URL into a file
+// extension (looked up in exts) and the raw decoded bytes.
+func decodeDataURL(dataURL string, exts map[string]string) (ext string, data []byte, err error) {
+	commaIdx := strings.Index(dataURL, ",")
+	if commaIdx < 0 || !strings.HasPrefix(dataURL, "data:") {
+		return "", nil, fmt.Errorf("image_data must be a data: URL")
+	}
+	header := dataURL[len("data:"):commaIdx]
+	mime := strings.TrimSuffix(header, ";base64")
+	ext, ok := exts[mime]
+	if !ok {
+		return "", nil, fmt.Errorf("Unsupported image type: %s", mime)
+	}
+	data, err = base64.StdEncoding.DecodeString(dataURL[commaIdx+1:])
+	if err != nil {
+		return "", nil, fmt.Errorf("Invalid base64 image data: %w", err)
+	}
+	return ext, data, nil
+}
+
+// decodePastedImage decodes a data: URL restricted to the four pasteable
+// image types. Used by the part-Photo / company-logo clipboard-paste paths.
+func decodePastedImage(dataURL string) (ext string, data []byte, err error) {
+	return decodeDataURL(dataURL, pasteImageExts)
 }

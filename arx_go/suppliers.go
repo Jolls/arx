@@ -110,8 +110,6 @@ func (h *Handler) SupplierDetail(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) purchasing() *purchasing.Service { return purchasing.New(handlerDB{h}) }
-
 func (h *Handler) SuppliersNew(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
 		"Supplier": models.Supplier{}, "IsNew": true, "Contacts": nil,
@@ -863,4 +861,52 @@ func intPtrOrNil(s string) *int {
 		return &n
 	}
 	return nil
+}
+
+func (h *Handler) APISupplierSearch(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	if len(q) < 2 {
+		writeJSON(w, []any{})
+		return
+	}
+	matches, err := h.purchasing().SearchSuppliers(r.Context(), q, r.URL.Query().Get("supplier_only") == "1", 20)
+	if err != nil {
+		writeJSON(w, []any{})
+		return
+	}
+	type result struct {
+		ID   int    `json:"id"`
+		Name string `json:"name"`
+		City string `json:"city"`
+	}
+	out := make([]result, len(matches))
+	for i, m := range matches {
+		out[i] = result(m)
+	}
+	writeJSON(w, out)
+}
+
+// PopoutSupplier renders a supplier's primary contact, open PO tally and last order date (#386).
+func (h *Handler) PopoutSupplier(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	sup, err := h.purchasing().GetSupplier(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	sum, err := h.purchasing().GetSupplierPOSummary(r.Context(), id)
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	h.renderPopout(w, "popout_supplier", map[string]any{"ID": id, "Name": sup.Name, "ContactName": sup.ContactName,
+		"ContactPhone": sup.ContactPhone, "ContactEmail": sup.ContactEmail,
+		"OpenCount": sum.OpenCount, "OpenValue": sum.OpenValue, "LastOrdered": sum.LastOrdered})
 }

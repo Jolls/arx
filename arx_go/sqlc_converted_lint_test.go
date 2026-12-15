@@ -15,8 +15,8 @@ import (
 // (e.g. cmd/backfill_attachment_hash's table-parameterised one-shot SQL).
 func TestSQLCConvertedFilesHaveNoRawSQL(t *testing.T) {
 	raw := regexp.MustCompile(`Table\(\)|\bh\.(queryContext|queryRowContext|execContext)\(|\.(QueryContext|QueryRowContext|ExecContext)\(`)
-	// handlers.go defines the logging DB wrappers and the handlerDB/txLogger DBTX adapters.
-	exemptFiles := map[string]bool{"handlers.go": true}
+	// dbwrap.go defines the logging DB wrappers and the handlerDB/txLogger DBTX adapters.
+	exemptFiles := map[string]bool{"dbwrap.go": true}
 	// execQuery runs admin-authored named-query SQL, which can't be a static sqlc query (#250).
 	allowed := map[string]string{"named_query.go": "rows, err := h.queryContext(ctx, sqlText, args...)"}
 	files, err := filepath.Glob("*.go")

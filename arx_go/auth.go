@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
 	"log"
 	"net/http"
 	"os"
@@ -9,9 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gorilla/sessions"
 	"golang.org/x/crypto/bcrypt"
 
 	"arx/internal/auth"
+	arxbase "arx/internal/config"
 )
 
 // contextKey is an unexported type for context keys in this package.
@@ -521,4 +526,36 @@ func (h *Handler) renderLogin(w http.ResponseWriter, r *http.Request, data map[s
 	if err := tmpl.ExecuteTemplate(w, "login.html", data); err != nil {
 		serverError(w, "template error", err)
 	}
+}
+
+func (h *Handler) session(r *http.Request) *sessions.Session {
+	s, _ := h.store.Get(r, arxbase.SessionCookieName)
+	return s
+}
+
+// --- CSRF ------------------------------------------------------------------
+
+func (h *Handler) csrfToken(w http.ResponseWriter, r *http.Request) string {
+	sess := h.session(r)
+	if token, ok := sess.Values["csrf_token"].(string); ok && token != "" {
+		return token
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic("crypto/rand unavailable: " + err.Error())
+	}
+	token := base64.RawURLEncoding.EncodeToString(b)
+	sess.Values["csrf_token"] = token
+	sess.Save(r, w)
+	return token
+}
+
+func (h *Handler) verifyCsrf(r *http.Request) bool {
+	sess := h.session(r)
+	token, _ := sess.Values["csrf_token"].(string)
+	got := r.FormValue("csrf_token")
+	if token == "" || got == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
 }
