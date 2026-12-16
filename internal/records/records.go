@@ -118,20 +118,6 @@ type YieldRecord struct {
 	AnyFail    bool
 }
 
-func nullTime(t sql.NullTime) *time.Time {
-	if !t.Valid {
-		return nil
-	}
-	return &t.Time
-}
-
-func nullBool(b sql.NullBool) *bool {
-	if !b.Valid {
-		return nil
-	}
-	return &b.Bool
-}
-
 // optDate is a filter bound: the zero time means "no bound".
 func optDate(t time.Time) *time.Time {
 	if t.IsZero() {
@@ -139,8 +125,6 @@ func optDate(t time.Time) *time.Time {
 	}
 	return &t
 }
-
-func optTimestamp(t time.Time) sql.NullTime { return sql.NullTime{Time: t, Valid: !t.IsZero()} }
 
 // nullText stores "" as NULL.
 func nullText(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
@@ -150,13 +134,6 @@ func optText(s *string) sql.NullString {
 		return sql.NullString{}
 	}
 	return sql.NullString{String: *s, Valid: true}
-}
-
-func optBool(b *bool) sql.NullBool {
-	if b == nil {
-		return sql.NullBool{}
-	}
-	return sql.NullBool{Bool: *b, Valid: true}
 }
 
 // ── Forms ────────────────────────────────────────────────────────────────────
@@ -216,7 +193,7 @@ func (s *Service) GetRecord(ctx context.Context, id int) (Record, error) {
 	return Record{
 		ID: r.ID, FormID: r.FormID, PartID: r.PartID, SerialNumber: r.SerialNumber,
 		SubjectPartNumber: r.SubjectPartNumber, SubjectPNDescription: r.SubjectPnDescription,
-		RecordDate: nullTime(r.RecordDate), RecordType: r.RecordType, Notes: r.Notes,
+		RecordDate: r.RecordDate, RecordType: r.RecordType, Notes: r.Notes,
 		InstrumentType: r.InstrumentType, IsLocked: r.IsLocked, IsApproved: r.IsApproved, IsActive: r.IsActive,
 		TestOrder: r.TestOrder, LotID: r.LotID, BuildID: r.BuildID, UnitID: r.UnitID,
 		NextDueDate: r.NextDueDate, NextDueSuperseded: r.NextDueSuperseded,
@@ -233,7 +210,7 @@ func (s *Service) ListFormRecords(ctx context.Context, formID int) ([]Listed, er
 	for i, r := range rows {
 		out[i] = Listed{
 			ID: r.ID, PartID: r.PartID, SerialNumber: r.SerialNumber, SubjectPartNumber: r.SubjectPartNumber,
-			SubjectPNDescription: r.SubjectPnDescription, RecordDate: nullTime(r.RecordDate),
+			SubjectPNDescription: r.SubjectPnDescription, RecordDate: r.RecordDate,
 			RecordType: r.RecordType, IsLocked: r.IsLocked, IsApproved: r.IsApproved, FormRevision: r.FormRevision,
 		}
 	}
@@ -261,7 +238,7 @@ func (s *Service) ListScopedRecords(ctx context.Context, scope Scope, id int) ([
 	for i, r := range rows {
 		out[i] = Listed{
 			ID: r.ID, PartID: r.PartID, SerialNumber: r.SerialNumber, SubjectPartNumber: r.SubjectPartNumber,
-			SubjectPNDescription: r.SubjectPnDescription, RecordDate: nullTime(r.RecordDate),
+			SubjectPNDescription: r.SubjectPnDescription, RecordDate: r.RecordDate,
 			RecordType: r.RecordType, IsLocked: r.IsLocked, IsApproved: r.IsApproved, FormRevision: r.FormRevision,
 			FormID: r.FormID, FormPartNumber: r.FormPartNumber, FormDescription: r.FormDescription,
 		}
@@ -333,7 +310,7 @@ func (s *Service) ListEventResults(ctx context.Context, recordID int) ([]EventRe
 	for i, r := range rows {
 		out[i] = EventResult{
 			EventID: r.EventID, FormRowID: r.FormRowID, Parameter: r.Parameter, Specification: r.Specification,
-			SpecUnits: r.SpecUnits, Result: r.Result, PassFail: nullBool(r.PassFail), Comment: r.Comment,
+			SpecUnits: r.SpecUnits, Result: r.Result, PassFail: r.PassFail, Comment: r.Comment,
 		}
 	}
 	return out, nil
@@ -358,7 +335,7 @@ func (s *Service) ListStepResults(ctx context.Context, formID, stepID int) ([]St
 	for i, r := range rows {
 		out[i] = StepResult{
 			ID: r.ID, SerialNumber: r.SerialNumber, SubjectPartNumber: r.SubjectPartNumber, PartID: r.PartID,
-			RecordDate: nullTime(r.RecordDate), Result: r.Result, PassFail: nullBool(r.PassFail),
+			RecordDate: r.RecordDate, Result: r.Result, PassFail: r.PassFail,
 			Comment: r.Comment, UpdatedAt: r.UpdatedAt,
 		}
 	}
@@ -411,7 +388,7 @@ func (s *Service) InsertResult(ctx context.Context, recordID, stepID int, d Resu
 		RecordID: recordID, StepID: stepID, Type: d.Type, Parameter: d.Parameter, Specification: d.Specification,
 		SpecMin: d.SpecMin, SpecNom: d.SpecNom, SpecMax: d.SpecMax, SpecUnits: d.SpecUnits, PfType: d.PFType,
 		Format: d.Format, HideFormula: d.HideFormula, DefaultResult: d.DefaultResult,
-		Result: optText(result), Comment: optText(comment), PassFail: optBool(passFail),
+		Result: optText(result), Comment: optText(comment), PassFail: passFail,
 	})
 }
 
@@ -429,7 +406,7 @@ func (s *Service) RefreshResult(ctx context.Context, id int, d ResultDef, ev Res
 		ID: id, Type: d.Type, Parameter: d.Parameter, Specification: d.Specification, SpecMin: d.SpecMin,
 		SpecNom: d.SpecNom, SpecMax: d.SpecMax, SpecUnits: d.SpecUnits, PfType: d.PFType, Format: d.Format,
 		HideFormula: d.HideFormula, DefaultResult: d.DefaultResult, EvalMin: ev.Min, EvalNom: ev.Nom, EvalMax: ev.Max,
-		PassFail: optBool(passFail),
+		PassFail: passFail,
 	})
 }
 
@@ -459,7 +436,7 @@ func (s *Service) DeleteResult(ctx context.Context, id int) error {
 }
 
 func (s *Service) UpdateResultValue(ctx context.Context, id int, result, comment string, passFail *bool) error {
-	return s.q.UpdateResultValue(ctx, dbq.UpdateResultValueParams{ID: id, Result: result, Comment: comment, PassFail: optBool(passFail)})
+	return s.q.UpdateResultValue(ctx, dbq.UpdateResultValueParams{ID: id, Result: result, Comment: comment, PassFail: passFail})
 }
 
 // ClaimRecord takes a WIP record's row lock for the rest of the tx (#191); false = locked or missing.
@@ -478,13 +455,9 @@ type RecordSave struct {
 }
 
 func (s *Service) UpdateRecordAfterSave(ctx context.Context, id int, r RecordSave) error {
-	p := dbq.UpdateRecordAfterSaveParams{ID: id, RecordType: r.RecordType, Notes: nullText(r.Notes),
-		InstrumentType: r.InstrumentType, LotID: r.LotID, BuildID: r.BuildID, UnitID: r.UnitID,
-		NextDueDate: r.NextDueDate}
-	if r.RecordDate != nil {
-		p.RecordDate = sql.NullTime{Time: *r.RecordDate, Valid: true}
-	}
-	return s.q.UpdateRecordAfterSave(ctx, p)
+	return s.q.UpdateRecordAfterSave(ctx, dbq.UpdateRecordAfterSaveParams{ID: id, RecordType: r.RecordType,
+		Notes: nullText(r.Notes), InstrumentType: r.InstrumentType, LotID: r.LotID, BuildID: r.BuildID,
+		UnitID: r.UnitID, NextDueDate: r.NextDueDate, RecordDate: r.RecordDate})
 }
 
 // ResyncRecordHeader re-stamps a record's step order and form revision after a resync.
@@ -526,7 +499,7 @@ func (s *Service) InsertRecordEvent(ctx context.Context, recordID int, eventType
 func (s *Service) InsertEventResult(ctx context.Context, e EventResult) error {
 	return s.q.InsertEventResult(ctx, dbq.InsertEventResultParams{EventID: e.EventID, FormRowID: e.FormRowID,
 		Parameter: e.Parameter, Specification: e.Specification, SpecUnits: e.SpecUnits, Result: e.Result,
-		PassFail: optBool(e.PassFail), Comment: e.Comment})
+		PassFail: e.PassFail, Comment: e.Comment})
 }
 
 // ── Form writes ──────────────────────────────────────────────────────────────
@@ -661,20 +634,20 @@ func (s *Service) UpdateNamedQuery(ctx context.Context, id int, q NamedQueryInpu
 // ListYieldRecords returns the form's active records in [from, to] (a zero bound is open; to covers its
 // whole day) with whether any result failed.
 func (s *Service) ListYieldRecords(ctx context.Context, formID int, from, to time.Time) ([]YieldRecord, error) {
-	rows, err := s.q.ListYieldRecords(ctx, dbq.ListYieldRecordsParams{FormID: formID, FromDate: optTimestamp(from), ToDate: optDate(to)})
+	rows, err := s.q.ListYieldRecords(ctx, dbq.ListYieldRecordsParams{FormID: formID, FromDate: optDate(from), ToDate: optDate(to)})
 	if err != nil {
 		return nil, err
 	}
 	out := make([]YieldRecord, len(rows))
 	for i, r := range rows {
-		out[i] = YieldRecord{RecordDate: nullTime(r.RecordDate), AnyFail: r.AnyFail}
+		out[i] = YieldRecord{RecordDate: r.RecordDate, AnyFail: r.AnyFail}
 	}
 	return out, nil
 }
 
 // ListFailureModes returns each step's failure tally over the same date range, most failures first.
 func (s *Service) ListFailureModes(ctx context.Context, formID int, from, to time.Time) ([]FailureMode, error) {
-	return s.q.ListFailureModes(ctx, dbq.ListFailureModesParams{FormID: formID, FromDate: optTimestamp(from), ToDate: optDate(to)})
+	return s.q.ListFailureModes(ctx, dbq.ListFailureModesParams{FormID: formID, FromDate: optDate(from), ToDate: optDate(to)})
 }
 
 // UnitRecordSummary is one active test record of a unit with its data-row pass/fail tallies.
@@ -706,7 +679,7 @@ func (s *Service) UnitRecordSummary(ctx context.Context, unitID int) ([]UnitReco
 	}
 	out := make([]UnitRecordSummary, len(rows))
 	for i, r := range rows {
-		out[i] = UnitRecordSummary{r.ID, nullTime(r.RecordDate), r.RecordType, r.Passed, r.Failed}
+		out[i] = UnitRecordSummary{r.ID, r.RecordDate, r.RecordType, r.Passed, r.Failed}
 	}
 	return out, nil
 }

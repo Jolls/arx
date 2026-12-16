@@ -35,28 +35,6 @@ func TestSplitCSV(t *testing.T) {
 	}
 }
 
-func TestStatusIsActive(t *testing.T) {
-	cases := []struct {
-		status string
-		want   bool
-	}{
-		{"rfq", true}, // RFQ is in-progress (#270)
-		{"draft", true},
-		{"open", true},
-		{"sent", true},
-		{"partially_received", true},
-		{"closed", false},
-		{"cancelled", false},
-		{"", false},
-		{"DRAFT", false}, // case-sensitive
-	}
-	for _, c := range cases {
-		if got := statusIsActive(c.status); got != c.want {
-			t.Errorf("statusIsActive(%q) = %v, want %v", c.status, got, c.want)
-		}
-	}
-}
-
 func TestParseFormDate(t *testing.T) {
 	if got := parseFormDate(""); got != nil {
 		t.Errorf("parseFormDate(\"\") = %v, want nil", got)

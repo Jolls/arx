@@ -324,7 +324,7 @@ type GetRecordRow struct {
 	SerialNumber         string
 	SubjectPartNumber    string
 	SubjectPnDescription string
-	RecordDate           sql.NullTime
+	RecordDate           *time.Time
 	RecordType           string
 	Notes                string
 	InstrumentType       string
@@ -437,7 +437,7 @@ type InsertEventResultParams struct {
 	Specification string
 	SpecUnits     string
 	Result        string
-	PassFail      sql.NullBool
+	PassFail      *bool
 	Comment       string
 }
 
@@ -627,7 +627,7 @@ type InsertResultParams struct {
 	DefaultResult string
 	Result        sql.NullString
 	Comment       sql.NullString
-	PassFail      sql.NullBool
+	PassFail      *bool
 }
 
 // One result row materialized from a (baked) step definition; result / comment / pass_fail NULL for a fresh row.
@@ -951,7 +951,7 @@ ORDER BY t.failure_count DESC, fr.parameter ASC
 
 type ListFailureModesParams struct {
 	FormID   int
-	FromDate sql.NullTime
+	FromDate *time.Time
 	ToDate   *time.Time
 }
 
@@ -1061,7 +1061,7 @@ type ListFormRecordsRow struct {
 	SerialNumber         string
 	SubjectPartNumber    string
 	SubjectPnDescription string
-	RecordDate           sql.NullTime
+	RecordDate           *time.Time
 	RecordType           string
 	IsLocked             bool
 	IsApproved           bool
@@ -1410,7 +1410,7 @@ type ListRecordEventResultsRow struct {
 	Specification string
 	SpecUnits     string
 	Result        string
-	PassFail      sql.NullBool
+	PassFail      *bool
 	Comment       string
 }
 
@@ -1515,7 +1515,7 @@ type ListRecordResultsRow struct {
 	Parameter     string
 	Specification string
 	Result        string
-	PassFail      sql.NullBool
+	PassFail      *bool
 	Comment       string
 	SpecMin       string
 	SpecNom       string
@@ -1655,7 +1655,7 @@ type ListScopedRecordsRow struct {
 	SerialNumber         string
 	SubjectPartNumber    string
 	SubjectPnDescription string
-	RecordDate           sql.NullTime
+	RecordDate           *time.Time
 	RecordType           string
 	IsLocked             bool
 	IsApproved           bool
@@ -1764,9 +1764,9 @@ type ListStepReportRowsRow struct {
 	SerialNumber      string
 	SubjectPartNumber string
 	PartID            int
-	RecordDate        sql.NullTime
+	RecordDate        *time.Time
 	Result            string
-	PassFail          sql.NullBool
+	PassFail          *bool
 	Comment           string
 	UpdatedAt         *time.Time
 }
@@ -1869,7 +1869,7 @@ ORDER BY r.record_date DESC NULLS LAST, r.id DESC
 
 type ListUnitRecordSummaryRow struct {
 	ID         int
-	RecordDate sql.NullTime
+	RecordDate *time.Time
 	RecordType string
 	Passed     int
 	Failed     int
@@ -1918,12 +1918,12 @@ GROUP BY trec.id, trec.record_date
 
 type ListYieldRecordsParams struct {
 	FormID   int
-	FromDate sql.NullTime
+	FromDate *time.Time
 	ToDate   *time.Time
 }
 
 type ListYieldRecordsRow struct {
-	RecordDate sql.NullTime
+	RecordDate *time.Time
 	AnyFail    bool
 }
 
@@ -2055,7 +2055,7 @@ type RefreshResultParams struct {
 	EvalMin       string
 	EvalNom       string
 	EvalMax       string
-	PassFail      sql.NullBool
+	PassFail      *bool
 	ID            int
 }
 
@@ -2266,7 +2266,7 @@ WHERE id = $9
 `
 
 type UpdateRecordAfterSaveParams struct {
-	RecordDate     sql.NullTime
+	RecordDate     *time.Time
 	RecordType     string
 	Notes          sql.NullString
 	InstrumentType string
@@ -2320,7 +2320,7 @@ WHERE id = $4
 type UpdateResultValueParams struct {
 	Result   string
 	Comment  string
-	PassFail sql.NullBool
+	PassFail *bool
 	ID       int
 }
 

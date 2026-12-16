@@ -71,31 +71,9 @@ INSERT INTO genealogy (parent_lot_id, child_lot_id, qty_consumed)
 VALUES (sqlc.arg(parent_lot_id), sqlc.arg(child_lot_id), sqlc.arg(qty_consumed));
 
 -- name: ListLots :many
--- Newest first. A NULL part_id lists every part's lots; a NULL n means no limit.
-SELECT l.id, l.lot_number, COALESCE(l.vendor_lot_number, '') AS vendor_lot, l.part_id,
-       COALESCE(p.part_number, '') AS part_number, COALESCE(p.description, '') AS part_description,
-       l.lot_description, COALESCE(l.notes, '') AS notes, l.created_at, l.is_active,
-       COALESCE(po.number, '') AS po_number
-FROM lot l JOIN part p ON p.id = l.part_id
-LEFT JOIN po_line pol ON pol.id = l.po_line_id
-LEFT JOIN purchase_order po ON po.id = pol.po_id
-WHERE (sqlc.narg(part_id)::int IS NULL OR l.part_id = sqlc.narg(part_id)::int)
-ORDER BY l.created_at DESC, l.id DESC
-LIMIT sqlc.narg(n)::int;
-
--- name: GetLot :one
-SELECT l.id, l.lot_number, COALESCE(l.vendor_lot_number, '') AS vendor_lot, l.part_id,
-       COALESCE(p.part_number, '') AS part_number, COALESCE(p.description, '') AS part_description,
-       l.lot_description, COALESCE(l.notes, '') AS notes, l.created_at, l.is_active,
-       COALESCE(po.number, '') AS po_number
-FROM lot l JOIN part p ON p.id = l.part_id
-LEFT JOIN po_line pol ON pol.id = l.po_line_id
-LEFT JOIN purchase_order po ON po.id = pol.po_id
-WHERE l.id = sqlc.arg(id);
-
--- name: ListRecentPartLots :many
--- Part dashboard Lots card: the n newest lots plus the part's total lot count. The window runs
--- before LIMIT, so total_count ignores n; a part with no lots returns no rows (total 0).
+-- Newest first. A NULL id or part_id leaves that filter off; a NULL n means no limit. total_count is the
+-- number of matching lots before n applies (the part dashboard Lots card shows it; a part with no lots
+-- returns no rows, so its total is 0).
 SELECT l.id, l.lot_number, COALESCE(l.vendor_lot_number, '') AS vendor_lot, l.part_id,
        COALESCE(p.part_number, '') AS part_number, COALESCE(p.description, '') AS part_description,
        l.lot_description, COALESCE(l.notes, '') AS notes, l.created_at, l.is_active,
@@ -103,9 +81,10 @@ SELECT l.id, l.lot_number, COALESCE(l.vendor_lot_number, '') AS vendor_lot, l.pa
 FROM lot l JOIN part p ON p.id = l.part_id
 LEFT JOIN po_line pol ON pol.id = l.po_line_id
 LEFT JOIN purchase_order po ON po.id = pol.po_id
-WHERE l.part_id = sqlc.arg(part_id)
+WHERE (sqlc.narg(id)::int IS NULL OR l.id = sqlc.narg(id)::int)
+  AND (sqlc.narg(part_id)::int IS NULL OR l.part_id = sqlc.narg(part_id)::int)
 ORDER BY l.created_at DESC, l.id DESC
-LIMIT sqlc.arg(n)::int;
+LIMIT sqlc.narg(n)::int;
 
 -- name: UpdateLot :exec
 UPDATE lot SET lot_description = sqlc.arg(lot_description), vendor_lot_number = sqlc.narg(vendor_lot_number)::text,
@@ -171,42 +150,20 @@ ORDER BY 1, 2;
 
 -- ── Units ──────────────────────────────────────────────────────────────────────
 
--- name: ListPartUnits :many
-SELECT u.id, u.serial_number, u.part_id, COALESCE(p.part_number, '') AS part_number,
-       COALESCE(p.description, '') AS part_description, u.lot_id, COALESCE(l.lot_number, '') AS lot_number,
-       u.build_id, u.is_active, u.created_at, u.source
-FROM unit u
-JOIN part p ON p.id = u.part_id
-LEFT JOIN lot l ON l.id = u.lot_id
-WHERE u.part_id = sqlc.arg(part_id) ORDER BY u.created_at DESC, u.id DESC;
-
--- name: ListRecentPartUnits :many
--- Part dashboard Units card: the n newest units plus the part's total unit count; see ListRecentPartLots.
+-- name: ListUnits :many
+-- Newest first. A NULL id, part_id or lot_id leaves that filter off; a NULL n means no limit. total_count is
+-- the number of matching units before n applies (the part dashboard Units card shows it; no rows means 0).
 SELECT u.id, u.serial_number, u.part_id, COALESCE(p.part_number, '') AS part_number,
        COALESCE(p.description, '') AS part_description, u.lot_id, COALESCE(l.lot_number, '') AS lot_number,
        u.build_id, u.is_active, u.created_at, u.source, (COUNT(*) OVER ())::int AS total_count
 FROM unit u
 JOIN part p ON p.id = u.part_id
 LEFT JOIN lot l ON l.id = u.lot_id
-WHERE u.part_id = sqlc.arg(part_id) ORDER BY u.created_at DESC, u.id DESC LIMIT sqlc.arg(n)::int;
-
--- name: ListLotUnits :many
-SELECT u.id, u.serial_number, u.part_id, COALESCE(p.part_number, '') AS part_number,
-       COALESCE(p.description, '') AS part_description, u.lot_id, COALESCE(l.lot_number, '') AS lot_number,
-       u.build_id, u.is_active, u.created_at, u.source
-FROM unit u
-JOIN part p ON p.id = u.part_id
-LEFT JOIN lot l ON l.id = u.lot_id
-WHERE u.lot_id = sqlc.arg(lot_id) ORDER BY u.created_at DESC, u.id DESC;
-
--- name: GetUnit :one
-SELECT u.id, u.serial_number, u.part_id, COALESCE(p.part_number, '') AS part_number,
-       COALESCE(p.description, '') AS part_description, u.lot_id, COALESCE(l.lot_number, '') AS lot_number,
-       u.build_id, u.is_active, u.created_at, u.source
-FROM unit u
-JOIN part p ON p.id = u.part_id
-LEFT JOIN lot l ON l.id = u.lot_id
-WHERE u.id = sqlc.arg(id);
+WHERE (sqlc.narg(id)::int IS NULL OR u.id = sqlc.narg(id)::int)
+  AND (sqlc.narg(part_id)::int IS NULL OR u.part_id = sqlc.narg(part_id)::int)
+  AND (sqlc.narg(lot_id)::int IS NULL OR u.lot_id = sqlc.narg(lot_id)::int)
+ORDER BY u.created_at DESC, u.id DESC
+LIMIT sqlc.narg(n)::int;
 
 -- name: CountPartBuilds :one
 SELECT COUNT(*) FROM build WHERE part_id = sqlc.arg(part_id);
@@ -301,34 +258,16 @@ SELECT id FROM form_record WHERE id = sqlc.arg(id) FOR UPDATE;
 UPDATE form_record SET lot_id = sqlc.narg(lot_id), build_id = sqlc.arg(build_id), updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg(id) AND part_id = sqlc.arg(part_id) AND is_locked = FALSE;
 
--- name: ListAllUnits :many
--- Cross-part list (#362), newest first.
-SELECT u.id, u.serial_number, u.part_id, COALESCE(p.part_number, '') AS part_number,
-       COALESCE(p.description, '') AS part_description, u.lot_id, COALESCE(l.lot_number, '') AS lot_number,
-       u.build_id, u.is_active, u.created_at, u.source
-FROM unit u
-JOIN part p ON p.id = u.part_id
-LEFT JOIN lot l ON l.id = u.lot_id
-ORDER BY u.created_at DESC, u.id DESC;
-
--- name: ListAllBuilds :many
--- Cross-part list (#362), newest first; output lot is NULL for builds of non-lot-tracked parts.
-SELECT b.id, b.part_id, COALESCE(p.part_number, '') AS part_number, COALESCE(p.description, '') AS part_description,
-       b.qty, b.build_date, b.output_lot_id, COALESCE(l.lot_number, '') AS lot_number, COALESCE(b.note, '') AS note
-FROM build b
-JOIN part p ON p.id = b.part_id
-LEFT JOIN lot l ON l.id = b.output_lot_id
-ORDER BY b.build_date DESC, b.id DESC;
-
--- name: ListRecentBuilds :many
--- Dashboard Recent Builds card (#414): the n newest, same shape and ordering as ListAllBuilds.
+-- name: ListBuilds :many
+-- Cross-part list (#362), newest first; a NULL row_limit means no limit (the dashboard Recent Builds card, #414,
+-- passes n). Output lot is NULL for builds of non-lot-tracked parts.
 SELECT b.id, b.part_id, COALESCE(p.part_number, '') AS part_number, COALESCE(p.description, '') AS part_description,
        b.qty, b.build_date, b.output_lot_id, COALESCE(l.lot_number, '') AS lot_number, COALESCE(b.note, '') AS note
 FROM build b
 JOIN part p ON p.id = b.part_id
 LEFT JOIN lot l ON l.id = b.output_lot_id
 ORDER BY b.build_date DESC, b.id DESC
-LIMIT sqlc.arg(row_limit)::int;
+LIMIT sqlc.narg(row_limit)::int;
 
 -- name: GetBuildDetail :one
 -- Popout (#387): one build with its part and (nullable) output lot.

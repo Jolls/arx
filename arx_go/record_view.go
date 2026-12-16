@@ -247,10 +247,7 @@ func testResults(rows []records.ResultRow) map[int]*models.TestResult {
 			SpecMin: r.SpecMin, SpecNom: r.SpecNom, SpecMax: r.SpecMax, SpecUnits: r.SpecUnits,
 			PFType: r.PfType, Format: r.Format, Type: r.Type, HideFormula: r.HideFormula,
 			DefaultResult: r.DefaultResult, EvalMin: r.EvalMin, EvalNom: r.EvalNom, EvalMax: r.EvalMax,
-			UpdatedAt: r.UpdatedAt,
-		}
-		if r.PassFail.Valid {
-			res.PassFail = &r.PassFail.Bool
+			UpdatedAt: r.UpdatedAt, PassFail: r.PassFail,
 		}
 		results[res.TestID] = &res
 	}

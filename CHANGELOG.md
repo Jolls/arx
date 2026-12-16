@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.133] - 2026-12-16
+### Changed
+- PO `is_active` is derived from `status` in the `CreatePO`/`SetPOStatus` SQL instead of in Go. The Utilities "Purchase order is_active drift" check now finds mismatches in SQL and stays until older rows are backfilled ([#520](https://github.com/Jolls/arx/issues/520))
+- Inventory queries use `sqlc.narg` filters: `ListUnits`, `ListLots` and `ListBuilds` replace ten near-duplicate queries. Nullable `bool`/`timestamp` columns map to Go pointers, replacing the `nullTime`/`nullBool`/`optBool` helpers ([#520](https://github.com/Jolls/arx/issues/520))
+### Removed
+- The "Orphaned part pointers" Utilities check and its three queries: foreign keys already enforce those columns. Settings → Utilities drops from 8 to 5 round trips ([#520](https://github.com/Jolls/arx/issues/520))
+
 ## [0.8.131] - 2026-12-15
 ### Changed
 - Handlers call the inventory, reports, records and parts services directly instead of through one-line wrappers and type aliases; auth goes through a new `h.users()` accessor, the four Settings user toggles share one `toggleUser` factory, and `RequireAdmin`/`RequireAdminJSON` share one `requireAdmin` builder. Lint tests block new pass-through wrappers and aliases ([#512](https://github.com/Jolls/arx/issues/512))

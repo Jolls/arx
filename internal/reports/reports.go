@@ -435,49 +435,6 @@ func (s *Service) CompanyAttachmentLinks(ctx context.Context) ([]AttachmentLink,
 	return out, nil
 }
 
-// Orphan is a part whose soft-FK pointer (Value) references a row that no longer exists.
-type Orphan struct {
-	ID         int
-	PartNumber string
-	Value      int
-}
-
-func (s *Service) OrphanDefaultSuppliers(ctx context.Context) ([]Orphan, error) {
-	rows, err := s.q.ListOrphanDefaultSuppliers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Orphan, len(rows))
-	for i, r := range rows {
-		out[i] = Orphan(r)
-	}
-	return out, nil
-}
-
-func (s *Service) OrphanPrices(ctx context.Context) ([]Orphan, error) {
-	rows, err := s.q.ListOrphanPrices(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Orphan, len(rows))
-	for i, r := range rows {
-		out[i] = Orphan(r)
-	}
-	return out, nil
-}
-
-func (s *Service) OrphanPrimaryAttachments(ctx context.Context) ([]Orphan, error) {
-	rows, err := s.q.ListOrphanPrimaryAttachments(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Orphan, len(rows))
-	for i, r := range rows {
-		out[i] = Orphan(r)
-	}
-	return out, nil
-}
-
 // Labeled is an owner row (part or company) with its display label.
 type Labeled struct {
 	ID    int
@@ -518,8 +475,9 @@ type POActiveState struct {
 	IsActive bool
 }
 
-func (s *Service) POActiveStates(ctx context.Context) ([]POActiveState, error) {
-	rows, err := s.q.ListPOActiveStates(ctx)
+// POActiveDrift lists POs whose is_active disagrees with what their status implies.
+func (s *Service) POActiveDrift(ctx context.Context) ([]POActiveState, error) {
+	rows, err := s.q.ListPOActiveDrift(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -595,7 +595,7 @@ func (h *Handler) POCreate(w http.ResponseWriter, r *http.Request) {
 		pur := purchasing.New(tx)
 		partsSvc := parts.New(tx)
 		po := poFromForm(r)
-		po.Number, po.Status, po.IsActive = newNumber, newStatus, statusIsActive(newStatus)
+		po.Number, po.Status = newNumber, newStatus
 		newID, err := pur.CreatePO(r.Context(), po)
 		if err != nil {
 			abort = func() { h.renderError(w, r, "Error creating PO: "+err.Error()) }
@@ -1318,16 +1318,6 @@ func poActionClass(to string) string {
 	}
 }
 
-// statusIsActive returns true for statuses that represent an open/in-progress PO.
-// is_active is kept in sync with this value; status is authoritative.
-func statusIsActive(status string) bool {
-	switch status {
-	case "rfq", "draft", "open", "sent", "partially_received":
-		return true
-	}
-	return false
-}
-
 // actorName returns the logged-in user's username for audit fields, matching the
 // other audit/event tables (record_events.username, form_row_history.changed_by).
 // Falls back to "system" when there is no user.
@@ -1428,7 +1418,7 @@ func (h *Handler) POStatusTransition(w http.ResponseWriter, r *http.Request) {
 }
 
 // recordPOStatusChange writes the PO_history status event and updates the PO's
-// status/is_active/date_closed inside the caller's tx. Shared by the manual status
+// status/date_closed (is_active follows status in SQL) inside the caller's tx. Shared by the manual status
 // transition handler (#271) and PO receiving (#269) so both audit identically.
 // The caller is responsible for validating the transition (poCanTransition) first.
 func (h *Handler) recordPOStatusChange(r *http.Request, tx *txLogger, poID int, from, to string) error {
@@ -1438,7 +1428,7 @@ func (h *Handler) recordPOStatusChange(r *http.Request, tx *txLogger, poID int, 
 	}
 	// date_closed mirrors the closed state: set it when closing (if unset),
 	// clear it when reopening from closed.
-	return pur.SetPOStatus(r.Context(), poID, from, to, statusIsActive(to), h.userNow(r))
+	return pur.SetPOStatus(r.Context(), poID, from, to, h.userNow(r))
 }
 
 // ── PO receiving / goods receipt (issue #269) ────────────────────────────────

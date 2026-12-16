@@ -7,7 +7,6 @@ package dbq
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -1673,7 +1672,7 @@ SELECT p.id, p.part_number, COALESCE(p.revision, '') AS revision,
        COALESCE(p.is_active, TRUE) AS is_active,
        COALESCE(p.attachment_count, 0) AS attachment_count,
        COALESCE(p.po_line_count, 0) AS po_line_count,
-       (p.reorder_min IS NOT NULL AND p.stock_on_hand < p.reorder_min) AS below_min,
+       COALESCE(p.reorder_min IS NOT NULL AND p.stock_on_hand < p.reorder_min, FALSE)::bool AS below_min,
        COALESCE((SELECT MIN(a.file_name) FROM part_attachment a
                  WHERE a.part_id = p.id AND a.is_active = TRUE AND a.category = $1::text), '')::text AS thumb_file
 FROM part p ORDER BY p.part_number
@@ -1692,7 +1691,7 @@ type ListPartsRow struct {
 	IsActive        bool
 	AttachmentCount int
 	PoLineCount     int
-	BelowMin        sql.NullBool
+	BelowMin        bool
 	ThumbFile       string
 }
 

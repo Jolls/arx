@@ -189,138 +189,32 @@ func (q *Queries) ListCompanyAttachmentLinks(ctx context.Context) ([]ListCompany
 	return items, nil
 }
 
-const listOrphanDefaultSuppliers = `-- name: ListOrphanDefaultSuppliers :many
-SELECT p.id, p.part_number, p.default_supplier_id::int AS value
-FROM part p
-WHERE p.default_supplier_id > 0
-  AND NOT EXISTS (SELECT 1 FROM company t WHERE t.id = p.default_supplier_id)
-`
-
-type ListOrphanDefaultSuppliersRow struct {
-	ID         int
-	PartNumber string
-	Value      int
-}
-
-// The three orphan checks are enforced FKs today (#735), so they return nothing on a healthy schema.
-func (q *Queries) ListOrphanDefaultSuppliers(ctx context.Context) ([]ListOrphanDefaultSuppliersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOrphanDefaultSuppliers)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrphanDefaultSuppliersRow
-	for rows.Next() {
-		var i ListOrphanDefaultSuppliersRow
-		if err := rows.Scan(&i.ID, &i.PartNumber, &i.Value); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOrphanPrices = `-- name: ListOrphanPrices :many
-SELECT p.id, p.part_number, p.price_id::int AS value
-FROM part p
-WHERE p.price_id > 0
-  AND NOT EXISTS (SELECT 1 FROM price t WHERE t.id = p.price_id)
-`
-
-type ListOrphanPricesRow struct {
-	ID         int
-	PartNumber string
-	Value      int
-}
-
-func (q *Queries) ListOrphanPrices(ctx context.Context) ([]ListOrphanPricesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOrphanPrices)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrphanPricesRow
-	for rows.Next() {
-		var i ListOrphanPricesRow
-		if err := rows.Scan(&i.ID, &i.PartNumber, &i.Value); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOrphanPrimaryAttachments = `-- name: ListOrphanPrimaryAttachments :many
-SELECT p.id, p.part_number, p.primary_attachment_id::int AS value
-FROM part p
-WHERE p.primary_attachment_id > 0
-  AND NOT EXISTS (SELECT 1 FROM part_attachment t WHERE t.id = p.primary_attachment_id)
-`
-
-type ListOrphanPrimaryAttachmentsRow struct {
-	ID         int
-	PartNumber string
-	Value      int
-}
-
-func (q *Queries) ListOrphanPrimaryAttachments(ctx context.Context) ([]ListOrphanPrimaryAttachmentsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOrphanPrimaryAttachments)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrphanPrimaryAttachmentsRow
-	for rows.Next() {
-		var i ListOrphanPrimaryAttachmentsRow
-		if err := rows.Scan(&i.ID, &i.PartNumber, &i.Value); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPOActiveStates = `-- name: ListPOActiveStates :many
+const listPOActiveDrift = `-- name: ListPOActiveDrift :many
 SELECT id, number, COALESCE(status, '') AS status, COALESCE(is_active, FALSE) AS is_active
 FROM purchase_order
+WHERE COALESCE(is_active, FALSE) <> (COALESCE(status, '') IN ('rfq', 'draft', 'open', 'sent', 'partially_received'))
 `
 
-type ListPOActiveStatesRow struct {
+type ListPOActiveDriftRow struct {
 	ID       int
 	Number   string
 	Status   string
 	IsActive bool
 }
 
+// POs whose stored is_active disagrees with the value CreatePO/SetPOStatus derive from status
+// (same status list as purchasing.sql). Catches rows written before that, by older exes or by hand.
 // status and is_active are nullable on legacy rows: NULL reads as ” / FALSE rather than
-// aborting the whole check.
-func (q *Queries) ListPOActiveStates(ctx context.Context) ([]ListPOActiveStatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPOActiveStates)
+// aborting the whole check (#246).
+func (q *Queries) ListPOActiveDrift(ctx context.Context) ([]ListPOActiveDriftRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPOActiveDrift)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListPOActiveStatesRow
+	var items []ListPOActiveDriftRow
 	for rows.Next() {
-		var i ListPOActiveStatesRow
+		var i ListPOActiveDriftRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Number,

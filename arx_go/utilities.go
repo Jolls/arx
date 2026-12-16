@@ -13,11 +13,10 @@ import (
 )
 
 // utilCheck is one diagnostic on the Settings → Utilities page: a titled group of
-// offending rows. Count == 0 means the check passed. All checks are read-only.
+// offending rows. No rows means the check passed. All checks are read-only.
 type utilCheck struct {
 	Title string
 	Desc  string
-	Count int
 	Rows  []utilRow
 }
 
@@ -44,7 +43,6 @@ func (h *Handler) UtilitiesReport(w http.ResponseWriter, r *http.Request) {
 		checks = append(checks, c)
 	}
 	add(h.checkDeadLinks(ctx))
-	add(h.checkOrphanPointers(ctx))
 	add(h.checkSoftDeletedAttachmentPointers(ctx))
 	add(h.checkPOActiveDrift(ctx))
 
@@ -126,49 +124,13 @@ func (h *Handler) checkDeadLinks(ctx context.Context) (utilCheck, error) {
 	}
 	scan(compLinks, supplierRoot, "/supplier/")
 
-	check.Count = len(check.Rows)
-	return check, nil
-}
-
-// checkOrphanPointers flags parts whose soft-FK pointer references a row that no
-// longer exists. Unset values are NULL; the `> 0` guard excludes them since
-// `NULL > 0` is never true.
-func (h *Handler) checkOrphanPointers(ctx context.Context) (utilCheck, error) {
-	check := utilCheck{
-		Title: "Orphaned part pointers",
-		Desc:  "Parts whose supplier / price / primary-attachment pointer references a row that no longer exists.",
-	}
-	rpt := h.reports()
-	specs := []struct {
-		column, target string
-		list           func(context.Context) ([]reports.Orphan, error)
-	}{
-		{"default_supplier_id", "company", rpt.OrphanDefaultSuppliers},
-		{"price_id", "price", rpt.OrphanPrices},
-		{"primary_attachment_id", "part_attachment", rpt.OrphanPrimaryAttachments},
-	}
-	for _, s := range specs {
-		orphans, err := s.list(ctx)
-		if err != nil {
-			return check, err
-		}
-		for _, o := range orphans {
-			check.Rows = append(check.Rows, utilRow{
-				Label:  o.PartNumber,
-				Detail: fmt.Sprintf("%s → missing %s #%d", s.column, s.target, o.Value),
-				URL:    fmt.Sprintf("/part/%d", o.ID),
-			})
-		}
-	}
-	check.Count = len(check.Rows)
 	return check, nil
 }
 
 // checkSoftDeletedAttachmentPointers flags parts/companies whose primary
 // attachment points at an attachment row that still exists but is soft-deleted
-// (is_active = 0). Distinct from checkOrphanPointers, which catches rows that are
-// gone entirely; the enforced FK on company.primary_attachment_id prevents the
-// "gone entirely" case there but not this one.
+// (is_active = 0). The enforced FKs on the primary_attachment_id columns prevent a
+// pointer to a row that is gone entirely, but not this one.
 func (h *Handler) checkSoftDeletedAttachmentPointers(ctx context.Context) (utilCheck, error) {
 	check := utilCheck{
 		Title: "Primary attachment points at a deleted attachment",
@@ -198,31 +160,27 @@ func (h *Handler) checkSoftDeletedAttachmentPointers(ctx context.Context) (utilC
 	}
 	flag(companies, "/supplier/")
 
-	check.Count = len(check.Rows)
 	return check, nil
 }
 
 // checkPOActiveDrift flags POs whose is_active flag disagrees with what status
-// implies. status is authoritative; is_active is an app-maintained convenience
-// bit. Reuses statusIsActive so the expected mapping stays in one place.
+// implies. status is authoritative; CreatePO/SetPOStatus derive is_active from it,
+// so this only finds rows written before that (older exes, hand edits).
 func (h *Handler) checkPOActiveDrift(ctx context.Context) (utilCheck, error) {
 	check := utilCheck{
 		Title: "Purchase order is_active drift",
 		Desc:  "POs whose is_active flag disagrees with their status. status is authoritative; is_active should be kept in sync by the app.",
 	}
-	pos, err := h.reports().POActiveStates(ctx)
+	pos, err := h.reports().POActiveDrift(ctx)
 	if err != nil {
 		return check, err
 	}
 	for _, po := range pos {
-		if want := statusIsActive(po.Status); po.IsActive != want {
-			check.Rows = append(check.Rows, utilRow{
-				Label:  po.Number,
-				Detail: fmt.Sprintf("status %q implies is_active=%v, but stored value is %v", po.Status, want, po.IsActive),
-				URL:    fmt.Sprintf("/po/%d", po.ID),
-			})
-		}
+		check.Rows = append(check.Rows, utilRow{
+			Label:  po.Number,
+			Detail: fmt.Sprintf("status %q implies is_active=%v, but stored value is %v", po.Status, !po.IsActive, po.IsActive),
+			URL:    fmt.Sprintf("/po/%d", po.ID),
+		})
 	}
-	check.Count = len(check.Rows)
 	return check, nil
 }

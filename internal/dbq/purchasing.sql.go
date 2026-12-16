@@ -127,24 +127,24 @@ INSERT INTO purchase_order (number, status, is_active, orderer, account_id,
   tax1, shipping_cost, misc_cost, notes, internal_notes,
   date_ordered, date_requested, date_closed, total_cost,
   supplier_contact_id, receiver_contact_id)
-VALUES ($1, $2::text, $3::boolean,
-  $4::text, $5::text,
-  $6::int, $7::text, $8::text, $9::text,
-  $10::text, $11::text, $12::text, $13::text,
-  $14::text, $15::text, $16::text,
-  $17::int, $18::text, $19::text, $20::text,
-  $21::text, $22::text, $23::text, $24::text,
-  $25::text, $26::text, $27::text,
-  $28, $29, $30, $31::text, $32::text,
-  $33, $34, $35, 0,
-  $36::int, $37::int)
+VALUES ($1, $2::text,
+  $2::text IN ('rfq', 'draft', 'open', 'sent', 'partially_received'),
+  $3::text, $4::text,
+  $5::int, $6::text, $7::text, $8::text,
+  $9::text, $10::text, $11::text, $12::text,
+  $13::text, $14::text, $15::text,
+  $16::int, $17::text, $18::text, $19::text,
+  $20::text, $21::text, $22::text, $23::text,
+  $24::text, $25::text, $26::text,
+  $27, $28, $29, $30::text, $31::text,
+  $32, $33, $34, 0,
+  $35::int, $36::int)
 RETURNING id
 `
 
 type CreatePOParams struct {
 	Number              string
 	Status              string
-	IsActive            bool
 	Orderer             string
 	AccountID           string
 	SupplierID          *int
@@ -181,11 +181,11 @@ type CreatePOParams struct {
 	ReceiverContactID   *int
 }
 
+// is_active is derived from status (the open/in-progress statuses; status is authoritative).
 func (q *Queries) CreatePO(ctx context.Context, arg CreatePOParams) (int, error) {
 	row := q.db.QueryRowContext(ctx, createPO,
 		arg.Number,
 		arg.Status,
-		arg.IsActive,
 		arg.Orderer,
 		arg.AccountID,
 		arg.SupplierID,
@@ -1810,27 +1810,27 @@ func (q *Queries) SetPOApproval(ctx context.Context, arg SetPOApprovalParams) er
 }
 
 const setPOStatus = `-- name: SetPOStatus :exec
-UPDATE purchase_order SET status = $1::text, is_active = $2::boolean,
+UPDATE purchase_order SET status = $1::text,
+  is_active = $1::text IN ('rfq', 'draft', 'open', 'sent', 'partially_received'),
   date_modified = CURRENT_TIMESTAMP,
-  date_closed = CASE WHEN $1::text = 'closed' THEN COALESCE(date_closed, $3::date)
-                     WHEN $4::text = 'closed' THEN NULL
+  date_closed = CASE WHEN $1::text = 'closed' THEN COALESCE(date_closed, $2::date)
+                     WHEN $3::text = 'closed' THEN NULL
                      ELSE date_closed END
-WHERE id = $5
+WHERE id = $4
 `
 
 type SetPOStatusParams struct {
 	ToStatus   string
-	IsActive   bool
 	Today      time.Time
 	FromStatus string
 	ID         int
 }
 
 // Also mirrors date_closed: set to today (the caller's local day, #265) when closing (if unset), cleared when reopening from closed.
+// is_active is derived from the new status (the open/in-progress statuses; status is authoritative).
 func (q *Queries) SetPOStatus(ctx context.Context, arg SetPOStatusParams) error {
 	_, err := q.db.ExecContext(ctx, setPOStatus,
 		arg.ToStatus,
-		arg.IsActive,
 		arg.Today,
 		arg.FromStatus,
 		arg.ID,

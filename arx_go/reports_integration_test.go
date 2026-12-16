@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"arx/internal/parts"
+	"arx/internal/purchasing"
 	"arx/internal/reports"
 )
 
@@ -401,50 +402,56 @@ func TestIntegration_ActiveFormOptions(t *testing.T) {
 	}
 }
 
-func TestIntegration_UtilitiesPOActiveDrift(t *testing.T) {
+// is_active is derived from status in the CreatePO and SetPOStatus SQL (B3#16): open statuses are
+// active, closed and cancelled are not.
+func TestIntegration_POIsActiveDerivedFromStatus(t *testing.T) {
 	h, done := liveHandler(t)
 	t.Cleanup(done)
+	ctx := context.Background()
 	co, _ := repCompany(t, h)
-	driftID, driftNum := repPO(t, h, co, strp("open"), boolp(false), nil)
-	_, okNum := repPO(t, h, co, strp("closed"), boolp(false), nil)
-
-	c, err := h.checkPOActiveDrift(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		status string
+		want   bool
+	}{
+		{"rfq", true}, {"draft", true}, {"open", true}, {"sent", true}, {"partially_received", true},
+		{"closed", false}, {"cancelled", false},
 	}
-	var hit *utilRow
-	for i := range c.Rows {
-		if c.Rows[i].Label == okNum {
-			t.Errorf("in-sync PO %s flagged: %+v", okNum, c.Rows[i])
+	active := map[string]bool{}
+	for _, c := range cases {
+		active[c.status] = c.want
+	}
+	isActive := func(id int) bool {
+		var got bool
+		if err := h.queryRowContext(ctx, `SELECT is_active FROM purchase_order WHERE id=$1`, id).Scan(&got); err != nil {
+			t.Fatal(err)
 		}
-		if c.Rows[i].Label == driftNum {
-			hit = &c.Rows[i]
+		return got
+	}
+	for _, c := range cases {
+		pur := h.purchasing()
+		id, err := pur.CreatePO(ctx, purchasing.PO{Number: smokeUniq("RP"), Status: c.status, SupplierID: &co, SupplierName: "rpt"})
+		if err != nil {
+			t.Fatalf("CreatePO(%q): %v", c.status, err)
 		}
-	}
-	if hit == nil || hit.URL != fmt.Sprintf("/po/%d", driftID) ||
-		hit.Detail != `status "open" implies is_active=true, but stored value is false` {
-		t.Errorf("drift row = %+v", hit)
-	}
-	if c.Count != len(c.Rows) {
-		t.Errorf("Count %d != len(Rows) %d", c.Count, len(c.Rows))
-	}
-}
-
-// A legacy PO with NULL status/is_active (both columns are nullable) used to abort the whole
-// drift check on the row scan (#246); NULL now reads as an empty status / false and the check completes.
-func TestIntegration_UtilitiesPOActiveDriftNullStatus(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
-	co, _ := repCompany(t, h)
-	_, num := repPO(t, h, co, nil, nil, nil)
-
-	c, err := h.checkPOActiveDrift(context.Background())
-	if err != nil {
-		t.Fatalf("a NULL-status PO must not abort the check: %v", err)
-	}
-	for _, r := range c.Rows {
-		if r.Label == num {
-			t.Errorf("NULL status/is_active reads as ''/false, which is in sync; flagged: %+v", r)
+		t.Cleanup(func() {
+			smokeExec(ctx, h, `DELETE FROM purchase_order_history WHERE po_id=$1`, id)
+			smokeExec(ctx, h, `DELETE FROM purchase_order WHERE id=$1`, id)
+		})
+		if got := isActive(id); got != c.want {
+			t.Errorf("CreatePO status %q: is_active = %v, want %v", c.status, got, c.want)
+		}
+		// Flip it the other way through SetPOStatus, then onto c.status again.
+		other := "closed"
+		if !c.want {
+			other = "open"
+		}
+		for _, to := range []string{other, c.status} {
+			if err := pur.SetPOStatus(ctx, id, "x", to, time.Now()); err != nil {
+				t.Fatalf("SetPOStatus(%q): %v", to, err)
+			}
+			if got := isActive(id); got != active[to] {
+				t.Errorf("SetPOStatus to %q: is_active = %v, want %v", to, got, active[to])
+			}
 		}
 	}
 }
@@ -541,22 +548,6 @@ func TestIntegration_UtilitiesDeadLinks(t *testing.T) {
 	if len(coRows) != 1 || coRows[0].Detail != "missing on disk: LOCAL:rpt-co-missing.pdf" || coRows[0].URL != fmt.Sprintf("/supplier/%d", co) {
 		t.Errorf("company rows = %+v", coRows)
 	}
-	if c.Count != len(c.Rows) {
-		t.Errorf("Count %d != len(Rows) %d", c.Count, len(c.Rows))
-	}
-}
-
-// The three part pointers are enforced FKs (#735), so the orphan check cannot find a row.
-func TestIntegration_UtilitiesOrphanPointersEmpty(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
-	c, err := h.checkOrphanPointers(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Count != 0 || len(c.Rows) != 0 {
-		t.Errorf("orphan rows = %+v", c.Rows)
-	}
 }
 
 func TestIntegration_FetchUnits(t *testing.T) {
@@ -650,5 +641,50 @@ func TestIntegration_CheckSchemaVersionStates(t *testing.T) {
 	h2.CheckSchemaVersion(ctx)
 	if s := h2.st(); s.schemaMismatch != "" || !strings.HasPrefix(s.dbConnError, "could not read schema_version (") {
 		t.Errorf("closed DB: mismatch=%q connErr=%q", s.schemaMismatch, s.dbConnError)
+	}
+}
+
+func TestIntegration_UtilitiesPOActiveDrift(t *testing.T) {
+	h, done := liveHandler(t)
+	t.Cleanup(done)
+	co, _ := repCompany(t, h)
+	driftID, driftNum := repPO(t, h, co, strp("open"), boolp(false), nil)
+	_, okNum := repPO(t, h, co, strp("closed"), boolp(false), nil)
+
+	c, err := h.checkPOActiveDrift(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hit *utilRow
+	for i := range c.Rows {
+		if c.Rows[i].Label == okNum {
+			t.Errorf("in-sync PO %s flagged: %+v", okNum, c.Rows[i])
+		}
+		if c.Rows[i].Label == driftNum {
+			hit = &c.Rows[i]
+		}
+	}
+	if hit == nil || hit.URL != fmt.Sprintf("/po/%d", driftID) ||
+		hit.Detail != `status "open" implies is_active=true, but stored value is false` {
+		t.Errorf("drift row = %+v", hit)
+	}
+}
+
+// A legacy PO with NULL status/is_active (both columns are nullable) used to abort the whole
+// drift check on the row scan (#246); NULL now reads as an empty status / false and the check completes.
+func TestIntegration_UtilitiesPOActiveDriftNullStatus(t *testing.T) {
+	h, done := liveHandler(t)
+	t.Cleanup(done)
+	co, _ := repCompany(t, h)
+	_, num := repPO(t, h, co, nil, nil, nil)
+
+	c, err := h.checkPOActiveDrift(context.Background())
+	if err != nil {
+		t.Fatalf("a NULL-status PO must not abort the check: %v", err)
+	}
+	for _, r := range c.Rows {
+		if r.Label == num {
+			t.Errorf("NULL status/is_active reads as ''/false, which is in sync; flagged: %+v", r)
+		}
 	}
 }
