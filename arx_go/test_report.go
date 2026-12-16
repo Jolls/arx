@@ -40,7 +40,7 @@ func (h *Handler) TestReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.renderRecords(w, r, "test_report.html", map[string]any{
+	h.render(w, r, "records/test_report.html", map[string]any{
 		"Form":      form,
 		"Step":      step,
 		"ActiveTab": "records",

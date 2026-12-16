@@ -34,7 +34,7 @@ func TestIntegration_DashboardRecentBuilds(t *testing.T) {
 	h, done := liveHandler(t)
 	defer done()
 
-	items, err := h.dashboardRecentBuilds(t.Context(), 2)
+	items, err := h.inventory().ListRecentBuilds(t.Context(), 2)
 	if err != nil {
 		t.Fatal(err)
 	}

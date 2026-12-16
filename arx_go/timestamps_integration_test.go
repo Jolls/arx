@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"arx/internal/inventory"
 )
 
 // auditTimestampColumns is every audit/event column #192 moves to a
@@ -123,7 +125,7 @@ func TestIntegration_AuditTimestampsAreDBAssigned(t *testing.T) {
 	}
 
 	inTx("lot.created_at", func(tx *txLogger) []time.Time {
-		id, err := h.createLot(ctx, tx, 3007, lotCreateArgs{Description: "itest-192"}, nil)
+		id, err := inventory.New(tx).CreateLot(ctx, 3007, inventory.LotCreate{Description: "itest-192"}, nil)
 		if err != nil {
 			t.Fatalf("createLot: %v", err)
 		}

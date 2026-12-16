@@ -24,7 +24,7 @@ func TestParseTemplates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"login", "recordsprint:record_print.html", "records:yield.html", "layout:shared/error.html", "layout:shared/not_found.html", "layout:shared/local_dir.html", "popouts"}
+	want := []string{"login", "layout:shared/error.html", "layout:shared/not_found.html", "layout:shared/local_dir.html", "popouts"}
 	for _, p := range corePrintPages {
 		want = append(want, "print:"+p)
 	}
@@ -59,39 +59,13 @@ func TestCoreTemplatesParse(t *testing.T) {
 			if strings.HasSuffix(base, "_print.html") {
 				continue
 			}
-			if _, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS,
-				"templates/shared/layout.html",
-				"templates/shared/partials.html",
-				page,
-			); err != nil {
+			files := []string{"templates/shared/layout.html", "templates/shared/partials.html", page}
+			if dir == "records" {
+				files = append(files, "templates/shared/audit_log.html")
+			}
+			if _, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, files...); err != nil {
 				t.Errorf("parse %s: %v", base, err)
 			}
-		}
-	}
-}
-
-// TestRecordsTemplatesParse parses every records page template the way renderRecords does
-// (with layout), and standalone print templates the way renderPrintRecords does.
-func TestRecordsTemplatesParse(t *testing.T) {
-	pages, err := fs.Glob(templatesFS, "templates/records/*.html")
-	if err != nil {
-		t.Fatalf("glob: %v", err)
-	}
-	for _, page := range pages {
-		base := strings.TrimPrefix(page, "templates/records/")
-		if base == "layout.html" {
-			continue
-		}
-		if strings.HasSuffix(base, "_print.html") {
-			if _, err := template.New("").Funcs(recordsTemplateFuncs()).ParseFS(templatesFS, page); err != nil {
-				t.Errorf("parse %s: %v", base, err)
-			}
-			continue
-		}
-		if _, err := template.New("").Funcs(recordsTemplateFuncs()).ParseFS(templatesFS,
-			"templates/shared/layout.html", "templates/shared/audit_log.html", page,
-		); err != nil {
-			t.Errorf("parse %s: %v", base, err)
 		}
 	}
 }
@@ -118,7 +92,7 @@ func TestCorePrintTemplatesParse(t *testing.T) {
 // not_found.html/local_dir.html via render()'s usual layout+partials+
 // coreTemplateFuncs call (files.go, render.go, pos.go, suppliers.go). Zero
 // parse coverage here means a renamed {{define}} block would break these
-// pages silently while TestCoreTemplatesParse/TestRecordsTemplatesParse stay
+// pages silently while TestCoreTemplatesParse stays
 // green (#758).
 // renderToString executes tmpl (by name) with data and returns the output,
 // failing the test on any execution error.
@@ -131,7 +105,7 @@ func renderToString(t *testing.T, tmpl *template.Template, name string, data any
 	return buf.String()
 }
 
-// coreLayoutFakeData returns the zero-value keys render()/renderRecords() inject
+// coreLayoutFakeData returns the zero-value keys render() injects
 // into every page (AppVersion, CurrentUser, CSRFToken, etc.) on top of extra,
 // so layout.html can execute without a live Handler.
 func coreLayoutFakeData(extra map[string]any) map[string]any {
@@ -189,8 +163,9 @@ func TestContactDetailTemplateRenders(t *testing.T) {
 func TestYieldTemplateRenders(t *testing.T) {
 	form := models.TestForm{ID: 7, PartNumber: "PN-TEST-YIELD", Description: "Widget"}
 	total := yieldBucket{Label: "Total", Total: 10, Passed: 8, Failed: 2}
-	tmpl, err := template.New("").Funcs(recordsTemplateFuncs()).ParseFS(templatesFS,
+	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS,
 		"templates/shared/layout.html",
+		"templates/shared/partials.html",
 		"templates/records/yield.html",
 	)
 	if err != nil {

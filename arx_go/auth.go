@@ -30,7 +30,7 @@ type User = auth.User
 // --- DB helpers ---
 
 func (h *Handler) userByID(ctx context.Context, id int) (*User, error) {
-	return auth.New(handlerDB{h}).ByID(ctx, id)
+	return h.users().ByID(ctx, id)
 }
 
 // userCacheEntry holds a cached session user with a TTL-based expiry.
@@ -118,11 +118,11 @@ func (h *Handler) invalidateUserCache(id int) {
 }
 
 func (h *Handler) userByUsername(ctx context.Context, username string) (*User, string, error) {
-	return auth.New(handlerDB{h}).ByUsername(ctx, username)
+	return h.users().ByUsername(ctx, username)
 }
 
 func (h *Handler) userCount(ctx context.Context) (int, error) {
-	return auth.New(handlerDB{h}).CountActive(ctx)
+	return h.users().CountActive(ctx)
 }
 
 // serverError logs the full error and sends the client only msg — driver errors
@@ -364,11 +364,11 @@ func (h *Handler) createUser(ctx context.Context, username, displayName, passwor
 	if err != nil {
 		return err
 	}
-	return auth.New(handlerDB{h}).Create(ctx, username, displayName, string(hash), admin)
+	return h.users().Create(ctx, username, displayName, string(hash), admin)
 }
 
 func (h *Handler) listUsers(ctx context.Context) ([]map[string]any, error) {
-	users, err := auth.New(handlerDB{h}).List(ctx)
+	users, err := h.users().List(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -434,77 +434,57 @@ func (h *Handler) SettingsUsersResetPassword(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "hashing error", http.StatusInternalServerError)
 		return
 	}
-	if err := auth.New(handlerDB{h}).SetPassword(r.Context(), id, string(hash)); err != nil {
+	if err := h.users().SetPassword(r.Context(), id, string(hash)); err != nil {
 		http.Redirect(w, r, "/settings?tab=users&error=could+not+reset+password", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/settings?tab=users", http.StatusSeeOther)
 }
 
+// toggleUser builds a user-admin toggle handler: flip one flag on the user in the
+// path, then evict their cached row so the change applies on their next request.
+// A non-empty selfGuardMsg refuses the caller's own account with that error.
+func (h *Handler) toggleUser(flip func(*auth.Service, context.Context, int) error, selfGuardMsg string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := h.pathID(w, r, "userID")
+		if !ok {
+			return
+		}
+		if selfGuardMsg != "" {
+			if cu := h.currentUser(r); cu != nil && cu.ID == id {
+				http.Redirect(w, r, "/settings?tab=users&error="+selfGuardMsg, http.StatusSeeOther)
+				return
+			}
+		}
+		if err := flip(h.users(), r.Context(), id); err != nil {
+			http.Redirect(w, r, "/settings?tab=users&error=could+not+update+user", http.StatusSeeOther)
+			return
+		}
+		h.invalidateUserCache(id)
+		http.Redirect(w, r, "/settings?tab=users", http.StatusSeeOther)
+	}
+}
+
 // POST /settings/users/{userID}/toggle-active — toggle is_active.
 func (h *Handler) SettingsUsersToggleActive(w http.ResponseWriter, r *http.Request) {
-	id, ok := h.pathID(w, r, "userID")
-	if !ok {
-		return
-	}
-	if cu := h.currentUser(r); cu != nil && cu.ID == id {
-		http.Redirect(w, r, "/settings?tab=users&error=cannot+deactivate+your+own+account", http.StatusSeeOther)
-		return
-	}
-	if err := auth.New(handlerDB{h}).ToggleActive(r.Context(), id); err != nil {
-		http.Redirect(w, r, "/settings?tab=users&error=could+not+update+user", http.StatusSeeOther)
-		return
-	}
-	h.invalidateUserCache(id)
-	http.Redirect(w, r, "/settings?tab=users", http.StatusSeeOther)
+	h.toggleUser((*auth.Service).ToggleActive, "cannot+deactivate+your+own+account")(w, r)
 }
 
 // POST /settings/users/{userID}/toggle-approve — toggle can_approve_po (PO approver, #267).
 func (h *Handler) SettingsUsersToggleApprove(w http.ResponseWriter, r *http.Request) {
-	id, ok := h.pathID(w, r, "userID")
-	if !ok {
-		return
-	}
-	if err := auth.New(handlerDB{h}).ToggleApprovePO(r.Context(), id); err != nil {
-		http.Redirect(w, r, "/settings?tab=users&error=could+not+update+user", http.StatusSeeOther)
-		return
-	}
-	h.invalidateUserCache(id)
-	http.Redirect(w, r, "/settings?tab=users", http.StatusSeeOther)
+	h.toggleUser((*auth.Service).ToggleApprovePO, "")(w, r)
 }
 
 // POST /settings/users/{userID}/toggle-approve-records — toggle can_approve_records (TR reviewer, #249).
 func (h *Handler) SettingsUsersToggleApproveRecords(w http.ResponseWriter, r *http.Request) {
-	id, ok := h.pathID(w, r, "userID")
-	if !ok {
-		return
-	}
-	if err := auth.New(handlerDB{h}).ToggleApproveRecords(r.Context(), id); err != nil {
-		http.Redirect(w, r, "/settings?tab=users&error=could+not+update+user", http.StatusSeeOther)
-		return
-	}
-	h.invalidateUserCache(id)
-	http.Redirect(w, r, "/settings?tab=users", http.StatusSeeOther)
+	h.toggleUser((*auth.Service).ToggleApproveRecords, "")(w, r)
 }
 
 // POST /settings/users/{userID}/toggle-admin — toggle is_admin (issue #750).
 // An admin can't remove their own admin rights, mirroring the self-deactivate
 // guard, so the last admin can't accidentally lock everyone out of user admin.
 func (h *Handler) SettingsUsersToggleAdmin(w http.ResponseWriter, r *http.Request) {
-	id, ok := h.pathID(w, r, "userID")
-	if !ok {
-		return
-	}
-	if cu := h.currentUser(r); cu != nil && cu.ID == id {
-		http.Redirect(w, r, "/settings?tab=users&error=cannot+remove+your+own+admin+rights", http.StatusSeeOther)
-		return
-	}
-	if err := auth.New(handlerDB{h}).ToggleAdmin(r.Context(), id); err != nil {
-		http.Redirect(w, r, "/settings?tab=users&error=could+not+update+user", http.StatusSeeOther)
-		return
-	}
-	h.invalidateUserCache(id)
-	http.Redirect(w, r, "/settings?tab=users", http.StatusSeeOther)
+	h.toggleUser((*auth.Service).ToggleAdmin, "cannot+remove+your+own+admin+rights")(w, r)
 }
 
 // --- Login template ---

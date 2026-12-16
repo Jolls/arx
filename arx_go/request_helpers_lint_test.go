@@ -19,7 +19,7 @@ func TestNoLegacyRequestBoilerplate(t *testing.T) {
 		return string(b)
 	}
 	// Renderers that do not set TestMode/CSRFToken themselves: the map literal opened on the call line keeps the keys.
-	keepKeys := regexp.MustCompile(`h\.(renderLogin|renderPrint|renderPrintRecords)\(.*\{\s*$`)
+	keepKeys := regexp.MustCompile(`h\.(renderLogin|renderPrint)\(.*\{\s*$`)
 	sources, _ := filepath.Glob("*.go")
 	for _, f := range sources {
 		if strings.HasSuffix(f, "_test.go") {
@@ -37,7 +37,7 @@ func TestNoLegacyRequestBoilerplate(t *testing.T) {
 				t.Errorf("%s:%d: parse path ids with pathID/pathIDJSON", f, i+1)
 			}
 			if !inAllowed && (strings.Contains(line, `"TestMode":`) || strings.Contains(line, `"CSRFToken":`)) {
-				t.Errorf("%s:%d: render/renderRecords already set TestMode and CSRFToken", f, i+1)
+				t.Errorf("%s:%d: render already sets TestMode and CSRFToken", f, i+1)
 			}
 		}
 	}

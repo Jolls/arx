@@ -140,6 +140,12 @@ type PartBasic struct {
 	StockOnHand         decimal.Decimal
 	TrackingMode        string
 	ThumbFile           string
+	// The primary attachment row; PrimaryAttID is nil when none is set or it
+	// belongs to another part (#514).
+	PrimaryAttID       *int
+	PrimaryAttFileName string
+	PrimaryAttCategory string
+	PrimaryAttRevision string
 }
 
 // Part is a whole part row plus its unit abbreviation; NULL text reads as "",
@@ -569,7 +575,9 @@ func (s *Service) GetPartBasic(ctx context.Context, id int, thumbCategory string
 	}
 	return PartBasic{ID: r.ID, PartNumber: r.PartNumber, Description: r.Description, Category: r.Category,
 		HasBOM: r.HasBom, PrimaryAttachmentID: r.PrimaryAttachmentID, StockOnHand: r.StockOnHand,
-		TrackingMode: r.TrackingMode, ThumbFile: r.ThumbFile}, nil
+		TrackingMode: r.TrackingMode, ThumbFile: r.ThumbFile,
+		PrimaryAttID: r.PrimaryAttID, PrimaryAttFileName: r.PrimaryAttFileName,
+		PrimaryAttCategory: r.PrimaryAttCategory, PrimaryAttRevision: r.PrimaryAttPartRevision}, nil
 }
 
 // GetPart returns sql.ErrNoRows when no part has the id.

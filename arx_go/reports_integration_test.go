@@ -14,6 +14,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"arx/internal/parts"
+	"arx/internal/reports"
 )
 
 // Characterization tests for the reports/utilities/misc handlers (#246, #248, #225): gaps the
@@ -92,7 +95,7 @@ func TestIntegration_ReportsDateRangeBounds(t *testing.T) {
 	// Precision 2026-05-01 (60.00) and 2026-06-01 (24.00). Rows are looked up by name so
 	// other data in the database can't matter.
 	supplierTotal := func(rng reportDateRange, name string) (float64, bool) {
-		rows, err := h.querySpendBySupplier(ctx, rng)
+		rows, err := h.reports().SpendBySupplier(ctx, rng.serviceRange())
 		if err != nil {
 			t.Fatalf("querySpendBySupplier: %v", err)
 		}
@@ -141,7 +144,7 @@ func TestIntegration_ReportsDateRangeBounds(t *testing.T) {
 		}
 	})
 	t.Run("spend_part_to_only", func(t *testing.T) {
-		rows, err := h.querySpendByPart(ctx, reportDateRange{To: repDay(2026, 1, 31)})
+		rows, err := h.reports().SpendByPart(ctx, reportDateRange{To: repDay(2026, 1, 31)}.serviceRange())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,8 +162,8 @@ func TestIntegration_ReportsDateRangeBounds(t *testing.T) {
 		}
 	})
 	t.Run("on_time", func(t *testing.T) {
-		find := func(rng reportDateRange) *onTimeSupplierRow {
-			rows, err := h.queryOnTimeDelivery(ctx, rng)
+		find := func(rng reportDateRange) *reports.OnTimeSupplier {
+			rows, err := h.reports().OnTimeDelivery(ctx, rng.serviceRange())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -183,8 +186,8 @@ func TestIntegration_ReportsDateRangeBounds(t *testing.T) {
 	t.Run("cycle_time", func(t *testing.T) {
 		// 5002's status history: draft entered 2026-04-28, exited into open on 2026-05-01.
 		// Other seeded POs enter draft earlier (5004: 2026-01-08) or never exit it (#312).
-		find := func(rng reportDateRange) *cycleTimeStageRow {
-			rows, err := h.queryPOCycleTime(ctx, rng)
+		find := func(rng reportDateRange) *reports.CycleStage {
+			rows, err := h.reports().POCycleTime(ctx, rng.serviceRange())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -216,7 +219,7 @@ func TestIntegration_DashboardPOCounts(t *testing.T) {
 	ctx := context.Background()
 	co, _ := repCompany(t, h)
 
-	openBefore, err := h.dashboardOpenPOCount(ctx)
+	openBefore, err := h.reports().OpenPOCount(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +242,7 @@ func TestIntegration_DashboardPOCounts(t *testing.T) {
 	repExec(t, h, `INSERT INTO po_line (po_id, line_number, qty, unit_cost, date_received)
 		VALUES ($1,1,1,1,$2)`, lastMonthPO, lastMonth.Format("2006-01-02")) // last month: not counted
 
-	openAfter, err := h.dashboardOpenPOCount(ctx)
+	openAfter, err := h.reports().OpenPOCount(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +267,7 @@ func TestIntegration_DashboardFailureModesAndYield(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var found *dashboardFailureModeItem
+	var found *reports.FailureMode
 	for i := range modes {
 		if modes[i].FormID == 6001 && modes[i].Parameter == "Current Draw" {
 			found = &modes[i]
@@ -281,11 +284,11 @@ func TestIntegration_DashboardFailureModesAndYield(t *testing.T) {
 		t.Errorf("limit 1: %d rows, err %v", len(limited), err)
 	}
 
-	forms, err := h.dashboardLowestYieldForms(ctx, 50)
+	forms, err := h.reports().LowestYieldForms(ctx, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var yf *dashboardYieldItem
+	var yf *reports.FormYield
 	for i := range forms {
 		if forms[i].FormID == 6001 {
 			yf = &forms[i]
@@ -361,7 +364,7 @@ func TestIntegration_ActiveFormOptions(t *testing.T) {
 		[]any{nullDescPN}, `DELETE FROM part WHERE id=$1`)
 	addForm(nullDescPart, true)
 
-	forms, err := h.loadActiveFormOptions(ctx)
+	forms, err := h.reports().ActiveFormOptions(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -559,7 +562,7 @@ func TestIntegration_UtilitiesOrphanPointersEmpty(t *testing.T) {
 func TestIntegration_FetchUnits(t *testing.T) {
 	h, done := liveHandler(t)
 	t.Cleanup(done)
-	units, err := h.fetchUnits(context.Background())
+	units, err := h.parts().ListUOMs(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -581,7 +584,7 @@ func TestIntegration_FetchUnits(t *testing.T) {
 	if first.UnitType != "count" || first.ID == 0 {
 		t.Errorf("first unit = %+v, want a count unit", first)
 	}
-	var ea *UnitOption
+	var ea *parts.UOM
 	for i := range units {
 		if units[i].Abbreviation == "EA" {
 			ea = &units[i]

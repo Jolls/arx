@@ -9,19 +9,18 @@ import (
 )
 
 // coreTabDirs are the tab-based template subfolders rendered via render()/renderPrint()
-// (i.e. everything except templates/shared and templates/records).
-var coreTabDirs = []string{"parts", "suppliers", "pos", "contacts", "settings", "reports"}
+// (i.e. everything except templates/shared).
+var coreTabDirs = []string{"parts", "suppliers", "pos", "contacts", "settings", "reports", "records"}
 
 // corePrintPages are core-tab pages rendered standalone via renderPrint (no layout).
-var corePrintPages = []string{"parts/part_bom_paste_preview.html", "pos/po_print.html"}
+var corePrintPages = []string{"parts/part_bom_paste_preview.html", "pos/po_print.html", "records/record_print.html"}
 
 // parseTemplates parses every page once. Keys: "layout:<dir>/<page>" (render),
-// "records:<page>" (renderRecords), "print:<dir>/<page>" (renderPrint),
-// "recordsprint:<page>" (renderPrintRecords), "login" (renderLogin),
-// "popouts" (renderPopout fragments).
+// "print:<dir>/<page>" (renderPrint), "login" (renderLogin),
+// "popouts" (renderPopout fragments). Record pages also get the shared audit log.
 func parseTemplates(fsys fs.FS) (map[string]*template.Template, error) {
 	out := map[string]*template.Template{}
-	core, records := coreTemplateFuncs(), recordsTemplateFuncs()
+	core := coreTemplateFuncs()
 	add := func(key string, funcs template.FuncMap, files ...string) error {
 		t, err := template.New("").Funcs(funcs).ParseFS(fsys, files...)
 		if err != nil {
@@ -62,25 +61,13 @@ func parseTemplates(fsys fs.FS) (map[string]*template.Template, error) {
 			if standalone[rel] {
 				continue
 			}
-			if err := add("layout:"+rel, core, "templates/shared/layout.html", "templates/shared/partials.html", page); err != nil {
+			files := []string{"templates/shared/layout.html", "templates/shared/partials.html", page}
+			if dir == "records" {
+				files = append(files, "templates/shared/audit_log.html")
+			}
+			if err := add("layout:"+rel, core, files...); err != nil {
 				return nil, err
 			}
-		}
-	}
-	pages, err := fs.Glob(fsys, "templates/records/*.html")
-	if err != nil {
-		return nil, err
-	}
-	for _, page := range pages {
-		base := strings.TrimPrefix(page, "templates/records/")
-		if base == "record_print.html" {
-			if err := add("recordsprint:"+base, records, page); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if err := add("records:"+base, records, "templates/shared/layout.html", "templates/shared/audit_log.html", page); err != nil {
-			return nil, err
 		}
 	}
 	return out, nil

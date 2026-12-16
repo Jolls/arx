@@ -23,7 +23,7 @@ import (
 func (h *Handler) PartSourcing(w http.ResponseWriter, r *http.Request) {
 	digiKeyEnabled := h.cfg().DigiKeyEnabled()
 	var links []parts.SupplierPart
-	var units []UnitOption
+	var units []parts.UOM
 	var manufacturers []parts.Manufacturer
 	var pricesBySupplier map[int][]parts.Price
 	var attsByLink map[int][]models.Attachment
@@ -37,7 +37,7 @@ func (h *Handler) PartSourcing(w http.ResponseWriter, r *http.Request) {
 				return nil
 			},
 			func(ctx context.Context) error {
-				units, _ = h.fetchUnits(ctx)
+				units, _ = h.parts().ListUOMs(ctx)
 				return nil
 			},
 			func(ctx context.Context) error {
@@ -330,7 +330,7 @@ func (h *Handler) SupplierPartEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error retrieving supplier links: "+err.Error())
 		return
 	}
-	units, _ := h.fetchUnits(r.Context())
+	units, _ := h.parts().ListUOMs(r.Context())
 	digiKeyEnabled := h.cfg().DigiKeyEnabled()
 	var manufacturers []parts.Manufacturer
 	if digiKeyEnabled {
@@ -450,7 +450,7 @@ func (h *Handler) renderSourcingWithError(w http.ResponseWriter, r *http.Request
 		return
 	}
 	links, _ := h.fetchSupplierLinks(r, p.ID)
-	units, _ := h.fetchUnits(r.Context())
+	units, _ := h.parts().ListUOMs(r.Context())
 	digiKeyEnabled := h.cfg().DigiKeyEnabled()
 	var manufacturers []parts.Manufacturer
 	if digiKeyEnabled {

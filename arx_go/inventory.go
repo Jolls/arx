@@ -61,11 +61,26 @@ func ledgerWithBalances(asc []InventoryTxnView) []InventoryTxnView {
 
 func (h *Handler) PartTransactions(w http.ResponseWriter, r *http.Request) {
 	var rows []inventory.LedgerRow
-	data, p, ok := h.partTab(w, r, "transactions", func(ctx context.Context, pid int) (err error) {
-		rows, err = h.inventory().ListLedger(ctx, pid)
-		return pageErr("Error retrieving transactions", err)
+	var lots []inventory.LotOption
+	var lotsErr error
+	// Lots are read alongside the ledger, before the part says whether it is
+	// lot-tracked, so they cost no extra round trip (#514); the result is
+	// discarded below for untracked parts.
+	data, p, ok := h.partTab(w, r, "transactions", func(ctx context.Context, pid int) error {
+		var ledgerErr error
+		_ = parallel(ctx,
+			func(ctx context.Context) error { rows, ledgerErr = h.inventory().ListLedger(ctx, pid); return nil },
+			func(ctx context.Context) error { lots, lotsErr = h.inventory().ListActiveLots(ctx, pid); return nil },
+		)
+		return pageErr("Error retrieving transactions", ledgerErr)
 	})
 	if !ok {
+		return
+	}
+	if !p.IsLotTracked {
+		lots = nil
+	} else if lotsErr != nil {
+		h.renderError(w, r, "Error retrieving lots: "+lotsErr.Error())
 		return
 	}
 	asc := make([]InventoryTxnView, len(rows))
@@ -76,16 +91,6 @@ func (h *Handler) PartTransactions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	txns := ledgerWithBalances(asc)
-
-	var lots []LotOption
-	if p.IsLotTracked {
-		var err error
-		lots, err = h.activeLotsForPart(r.Context(), p.ID)
-		if err != nil {
-			h.renderError(w, r, "Error retrieving lots: "+err.Error())
-			return
-		}
-	}
 
 	data["Txns"] = txns
 	data["Lots"] = lots
@@ -139,7 +144,7 @@ func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
 				if err != nil {
 					return errors.New("Invalid lot selection.")
 				}
-				okLot, err := h.lotBelongsToPart(r.Context(), tx, picked, partID)
+				okLot, err := inventory.New(tx).LotBelongsToPart(r.Context(), picked, partID)
 				if err != nil {
 					return fmt.Errorf("Error validating lot: %w", err)
 				}
@@ -148,8 +153,8 @@ func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
 				}
 				lotID = &picked
 			case newLotNumber != "":
-				created, err := h.createLot(r.Context(), tx, partID,
-					lotCreateArgs{LotNumber: newLotNumber, Description: "Manual entry"}, nil)
+				created, err := inventory.New(tx).CreateLot(r.Context(), partID,
+					inventory.LotCreate{LotNumber: newLotNumber, Description: "Manual entry"}, nil)
 				if err != nil {
 					return fmt.Errorf("Error creating lot: %w", err)
 				}

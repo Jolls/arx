@@ -255,7 +255,7 @@
       <td data-col="col-pf" class="text-center">{{pfBadge .}}</td>
       <td data-col="col-comment" style="word-break:break-word">{{if .Result}}{{.Result.Comment}}{{end}}</td>
       <td data-col="col-updated" class="text-nowrap small text-muted">
-        {{if .Result}}{{formatDateTime (localTimePtr $.UserLoc .Result.UpdatedAt)}}{{end}}
+        {{if .Result}}{{formatDateTimePtr (localTimePtr $.UserLoc .Result.UpdatedAt)}}{{end}}
       </td>
     </tr>
     {{if $.DebugMode}}
@@ -280,8 +280,8 @@
             <tr><th class="text-muted fw-normal">instrument_types</th>      <td>{{.Step.InstrumentTypes}}</td></tr>
             <tr><th class="text-muted fw-normal">format</th>                <td>{{.Step.Format}}</td></tr>
             <tr><th class="text-muted fw-normal">comment</th>               <td>{{.Step.StepComment}}</td></tr>
-            <tr><th class="text-muted fw-normal">created_at</th>            <td>{{formatDateTime (localTimePtr $.UserLoc .Step.StepCreatedAt)}}</td></tr>
-            <tr><th class="text-muted fw-normal">updated_at</th>            <td>{{formatDateTime (localTimePtr $.UserLoc .Step.StepUpdatedAt)}}</td></tr>
+            <tr><th class="text-muted fw-normal">created_at</th>            <td>{{formatDateTimePtr (localTimePtr $.UserLoc .Step.StepCreatedAt)}}</td></tr>
+            <tr><th class="text-muted fw-normal">updated_at</th>            <td>{{formatDateTimePtr (localTimePtr $.UserLoc .Step.StepUpdatedAt)}}</td></tr>
           </tbody>
         </table>
         </div>

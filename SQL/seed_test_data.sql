@@ -302,6 +302,8 @@ END $$;
     INSERT INTO part_attachment (id, part_id, file_name, category, part_revision, sort_order, comment, hash) VALUES
         (8101, 3002, 'https://example.com/datasheets/m3x8-shcs.pdf', 'Datasheet', 'A', 1, 'Confirmed torque spec with vendor 2026-06-01', 'f5a466c6da42bbf7a1414f0bf831c7d749ea3870c98e54fba4272ef325c42214'),
         (8102, 3004, 'https://example.com/drawings/widget-housing.pdf', 'Drawing', 'B', 1, NULL, 'f1dbb7a5fe4577841cabc0ec7a3a995a10b73033ef9bffb422d3888f828322a7');
+    -- MFG-1001's drawing is its primary attachment (#514: part BOM header fixture).
+    UPDATE part SET primary_attachment_id = 8102 WHERE id = 3004;
 
     -- ============================================================
     -- 7. BOM (3005 Skyrunner Standard Drone = 3002 + 3003 + OPS labor 3006 + sub-assembly 3012)

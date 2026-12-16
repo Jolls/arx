@@ -2,6 +2,7 @@ package main
 
 import (
 	"arx/internal/attachments"
+	"arx/internal/auth"
 	"arx/internal/contacts"
 	"arx/internal/inventory"
 	"arx/internal/parts"
@@ -23,3 +24,5 @@ func (h *Handler) purchasing() *purchasing.Service { return purchasing.New(handl
 func (h *Handler) records() *records.Service { return records.New(handlerDB{h}) }
 
 func (h *Handler) reports() *reports.Service { return reports.New(handlerDB{h}) }
+
+func (h *Handler) users() *auth.Service { return auth.New(handlerDB{h}) }

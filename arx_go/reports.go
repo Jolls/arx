@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"arx/arx_go/models"
-	"arx/internal/inventory"
 	"arx/internal/records"
 	"arx/internal/reports"
 )
@@ -24,14 +23,6 @@ type dashboardActivityItem struct {
 	When      string
 	Timestamp time.Time
 }
-
-// dashboardFailureModeItem is one row in the Reports dashboard's top-failing-
-// steps summary — a single test step on a single form (issue #245).
-type dashboardFailureModeItem = reports.FailureMode
-
-// dashboardYieldItem is one row in the Reports dashboard's lowest-yield
-// summary — a single form's all-time first-pass yield (issue #244).
-type dashboardYieldItem = reports.FormYield
 
 // dashboardStaleWIPItem is one row in the Reports dashboard's Stale WIP
 // Records summary — a test record left unlocked (in progress) longer than
@@ -64,11 +55,6 @@ type dashboardPendingApprovalItem struct {
 	AgeDays int
 }
 
-// dashboardBelowReorderItem is one row in the Reports dashboard's Below Reorder
-// Point card — a part whose on-hand stock has fallen below its reorder minimum
-// (issue #273, INV-2).
-type dashboardBelowReorderItem = reports.BelowReorder
-
 // staleWIPThresholdDays is the age (in days since creation) past which an
 // unlocked test record is flagged as stale on the Reports dashboard.
 const staleWIPThresholdDays = 14
@@ -88,7 +74,7 @@ func (h *Handler) ReportsDashboard(w http.ResponseWriter, r *http.Request) {
 
 	var openPOs, receivedThisMonth int
 	err := parallel(r.Context(),
-		func(ctx context.Context) (err error) { openPOs, err = h.dashboardOpenPOCount(ctx); return },
+		func(ctx context.Context) (err error) { openPOs, err = h.reports().OpenPOCount(ctx); return },
 		func(ctx context.Context) (err error) { receivedThisMonth, err = h.dashboardPOsReceivedThisMonth(ctx); return },
 	)
 	if err != nil {
@@ -142,7 +128,7 @@ func (h *Handler) ReportsDashboardLowestYield(w http.ResponseWriter, r *http.Req
 		h.renderDashboardCard(w, "dashboard_card_lowest_yield", map[string]any{})
 		return
 	}
-	items, err := h.dashboardLowestYieldForms(r.Context(), 5)
+	items, err := h.reports().LowestYieldForms(r.Context(), 5)
 	if err != nil {
 		h.renderDashboardCardError(w, err)
 		return
@@ -215,7 +201,7 @@ func (h *Handler) ReportsDashboardBelowReorder(w http.ResponseWriter, r *http.Re
 		h.renderDashboardCard(w, "dashboard_card_below_reorder", map[string]any{})
 		return
 	}
-	items, err := h.dashboardBelowReorderParts(r.Context(), 5)
+	items, err := h.reports().BelowReorderParts(r.Context(), 5)
 	if err != nil {
 		h.renderDashboardCardError(w, err)
 		return
@@ -245,7 +231,7 @@ func (h *Handler) ReportsDashboardRecentBuilds(w http.ResponseWriter, r *http.Re
 		h.renderDashboardCard(w, "dashboard_card_recent_builds", map[string]any{})
 		return
 	}
-	items, err := h.dashboardRecentBuilds(r.Context(), 5)
+	items, err := h.inventory().ListRecentBuilds(r.Context(), 5)
 	if err != nil {
 		h.renderDashboardCardError(w, err)
 		return
@@ -268,12 +254,6 @@ func (h *Handler) ReportsDashboardRecentActivity(w http.ResponseWriter, r *http.
 	h.renderDashboardCard(w, "dashboard_card_recent_activity", map[string]any{"RecentActivity": items})
 }
 
-// dashboardOpenPOCount counts POs in the 'open' lifecycle status (#271),
-// matching the filter offered on the PO list's Status column.
-func (h *Handler) dashboardOpenPOCount(ctx context.Context) (int, error) {
-	return h.reports().OpenPOCount(ctx)
-}
-
 // dashboardPOsReceivedThisMonth counts distinct POs with at least one line
 // received since the first of the current calendar month.
 func (h *Handler) dashboardPOsReceivedThisMonth(ctx context.Context) (int, error) {
@@ -284,7 +264,7 @@ func (h *Handler) dashboardPOsReceivedThisMonth(ctx context.Context) (int, error
 // all-time, ranked by failure count descending — a dashboard-level summary of
 // the per-form Failure Modes report (arx_go/records_failure_modes.go, issue
 // #245).
-func (h *Handler) dashboardTopFailureModes(ctx context.Context, limit int) ([]dashboardFailureModeItem, error) {
+func (h *Handler) dashboardTopFailureModes(ctx context.Context, limit int) ([]reports.FailureMode, error) {
 	items, err := h.reports().TopFailureModes(ctx, limit)
 	if err != nil {
 		return nil, err
@@ -296,16 +276,6 @@ func (h *Handler) dashboardTopFailureModes(ctx context.Context, limit int) ([]da
 			&models.TestForm{ID: m.FormID, PartNumberID: m.PartNumberID, PartNumber: m.PartNumber})
 	}
 	return items, nil
-}
-
-// dashboardLowestYieldForms lists the forms with the lowest all-time
-// first-pass yield, worst first — a dashboard-level summary of the per-form
-// Yield Summary report (arx_go/records_yield.go, issue #244). Forms with no
-// records are excluded. Per-record pass/fail is aggregated in Go since a
-// record's outcome depends on all of its result rows (any failure fails the
-// record), matching computeYieldBuckets in records_yield.go.
-func (h *Handler) dashboardLowestYieldForms(ctx context.Context, limit int) ([]dashboardYieldItem, error) {
-	return h.reports().LowestYieldForms(ctx, limit)
 }
 
 // dashboardStaleWIPRecords lists unlocked test records older than
@@ -344,13 +314,6 @@ func (h *Handler) dashboardPendingApprovalPOs(ctx context.Context, limit int) ([
 	return items, nil
 }
 
-// dashboardBelowReorderParts lists parts whose on-hand stock has fallen below
-// their reorder minimum, most-depleted first (issue #273, INV-2). Parts with no
-// reorder point set (reorder_min IS NULL) are excluded.
-func (h *Handler) dashboardBelowReorderParts(ctx context.Context, limit int) ([]dashboardBelowReorderItem, error) {
-	return h.reports().BelowReorderParts(ctx, limit)
-}
-
 // dashboardRecentLotItem is one row in the Reports dashboard's Recent Lots card (#414).
 type dashboardRecentLotItem struct {
 	ID         int
@@ -373,11 +336,6 @@ func (h *Handler) dashboardRecentLots(ctx context.Context, limit int) ([]dashboa
 			Created: localTime(loc, l.CreatedAt).Format("2006-01-02")}
 	}
 	return items, nil
-}
-
-// dashboardRecentBuilds lists the newest builds across all parts.
-func (h *Handler) dashboardRecentBuilds(ctx context.Context, limit int) ([]inventory.BuildListRow, error) {
-	return h.inventory().ListRecentBuilds(ctx, limit)
 }
 
 // dashboardRecentActivity merges the most recently modified parts with the
@@ -497,24 +455,6 @@ func (rng reportDateRange) serviceRange() reports.DateRange {
 	return reports.DateRange{From: rng.From, To: rng.To}
 }
 
-type spendSupplierRow = reports.SupplierSpend
-
-type spendPartRow = reports.PartSpend
-
-// querySpendBySupplier totals PO line spend (qty * unit_cost) by supplier
-// name over the given date range, sorted by total spend descending.
-func (h *Handler) querySpendBySupplier(ctx context.Context, rng reportDateRange) ([]spendSupplierRow, error) {
-	return h.reports().SpendBySupplier(ctx, rng.serviceRange())
-}
-
-// querySpendByPart totals PO line spend (qty * unit_cost) by part over the
-// given date range, sorted by total spend descending. Lines with no linked
-// part_id (freeform PO lines) are grouped by their part_number_snapshot
-// text so their spend stays accounted for.
-func (h *Handler) querySpendByPart(ctx context.Context, rng reportDateRange) ([]spendPartRow, error) {
-	return h.reports().SpendByPart(ctx, rng.serviceRange())
-}
-
 // ReportsSpend is the Spend Analysis report page — GET /reports/spend.
 func (h *Handler) ReportsSpend(w http.ResponseWriter, r *http.Request) {
 	rng := resolveSpendDateRange(r.URL.Query(), h.userNow(r))
@@ -524,12 +464,12 @@ func (h *Handler) ReportsSpend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bySupplier, err := h.querySpendBySupplier(r.Context(), rng)
+	bySupplier, err := h.reports().SpendBySupplier(r.Context(), rng.serviceRange())
 	if err != nil {
 		h.renderError(w, r, "Error loading spend by supplier: "+err.Error())
 		return
 	}
-	byPart, err := h.querySpendByPart(r.Context(), rng)
+	byPart, err := h.reports().SpendByPart(r.Context(), rng.serviceRange())
 	if err != nil {
 		h.renderError(w, r, "Error loading spend by part: "+err.Error())
 		return
@@ -541,19 +481,6 @@ func (h *Handler) ReportsSpend(w http.ResponseWriter, r *http.Request) {
 
 // ── Supplier On-Time Delivery (issue #659, RPT-8) ───────────────────────────
 
-// onTimeSupplierRow is one supplier's on-time delivery aggregate. Only
-// po_line rows with both a quoted lead_time_days and a date_received are
-// evaluated; lines with no quote or not yet received are excluded, not
-// counted late.
-type onTimeSupplierRow = reports.OnTimeSupplier
-
-// queryOnTimeDelivery ranks suppliers by on-time delivery performance over
-// the given date range (filtered on purchase_order.date_ordered), worst
-// on-time % first since this is a watchlist/exception report.
-func (h *Handler) queryOnTimeDelivery(ctx context.Context, rng reportDateRange) ([]onTimeSupplierRow, error) {
-	return h.reports().OnTimeDelivery(ctx, rng.serviceRange())
-}
-
 // ReportsOnTime is the Supplier On-Time Delivery report page — GET /reports/on-time.
 func (h *Handler) ReportsOnTime(w http.ResponseWriter, r *http.Request) {
 	rng := resolveSpendDateRange(r.URL.Query(), h.userNow(r))
@@ -563,7 +490,7 @@ func (h *Handler) ReportsOnTime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows, err := h.queryOnTimeDelivery(r.Context(), rng)
+	rows, err := h.reports().OnTimeDelivery(r.Context(), rng.serviceRange())
 	if err != nil {
 		h.renderError(w, r, "Error loading on-time delivery: "+err.Error())
 		return
@@ -576,7 +503,7 @@ func (h *Handler) ReportsOnTime(w http.ResponseWriter, r *http.Request) {
 // — GET /reports/on-time/export.csv.
 func (h *Handler) ReportsOnTimeExportCSV(w http.ResponseWriter, r *http.Request) {
 	rng := resolveSpendDateRange(r.URL.Query(), h.userNow(r))
-	rows, err := h.queryOnTimeDelivery(r.Context(), rng)
+	rows, err := h.reports().OnTimeDelivery(r.Context(), rng.serviceRange())
 	if err != nil {
 		serverError(w, "database error", err)
 		return
@@ -596,25 +523,6 @@ func (h *Handler) ReportsOnTimeExportCSV(w http.ResponseWriter, r *http.Request)
 
 // ── PO Cycle Time (issue #659, RPT-8) ───────────────────────────────────────
 
-// cycleTimeStageRow is one lifecycle stage's average dwell time. Only
-// transitions with a recorded exit (a later purchase_order_history row for
-// the same po_id) are averaged — POs still sitting in a stage are excluded
-// (open-ended, no end date to measure).
-type cycleTimeStageRow = reports.CycleStage
-
-// queryPOCycleTime computes the average time POs spend in each lifecycle
-// stage, filtered on the stage-entry date (entered_at) over the given date
-// range. The date filter is applied in the outer query, after LEAD() has
-// paired each stage's entered_at with its exited_at over each PO's full,
-// unfiltered history — filtering inside the CTE would prune rows out of a
-// PO's history before pairing, silently mis-pairing stages near the window
-// boundary (issue #659 review). Results are ordered by natural PO lifecycle
-// progression (not alphabetical or by avg_days) via the CASE expression
-// below; GROUP BY already omits any stage absent from the data.
-func (h *Handler) queryPOCycleTime(ctx context.Context, rng reportDateRange) ([]cycleTimeStageRow, error) {
-	return h.reports().POCycleTime(ctx, rng.serviceRange())
-}
-
 // ReportsCycleTime is the PO Cycle Time report page — GET /reports/cycle-time.
 func (h *Handler) ReportsCycleTime(w http.ResponseWriter, r *http.Request) {
 	rng := resolveSpendDateRange(r.URL.Query(), time.Now().In(h.userLocation(r)))
@@ -624,7 +532,7 @@ func (h *Handler) ReportsCycleTime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows, err := h.queryPOCycleTime(r.Context(), rng)
+	rows, err := h.reports().POCycleTime(r.Context(), rng.serviceRange())
 	if err != nil {
 		h.renderError(w, r, "Error loading PO cycle time: "+err.Error())
 		return
@@ -637,7 +545,7 @@ func (h *Handler) ReportsCycleTime(w http.ResponseWriter, r *http.Request) {
 // /reports/cycle-time/export.csv.
 func (h *Handler) ReportsCycleTimeExportCSV(w http.ResponseWriter, r *http.Request) {
 	rng := resolveSpendDateRange(r.URL.Query(), time.Now().In(h.userLocation(r)))
-	rows, err := h.queryPOCycleTime(r.Context(), rng)
+	rows, err := h.reports().POCycleTime(r.Context(), rng.serviceRange())
 	if err != nil {
 		serverError(w, "database error", err)
 		return
@@ -651,35 +559,6 @@ func (h *Handler) ReportsCycleTimeExportCSV(w http.ResponseWriter, r *http.Reque
 
 // ── Attachment / Data Quality Gaps (issue #659, RPT-8) ──────────────────────
 
-// dataQualityPartRow is one part flagged by the Attachment / Data Quality
-// Gaps report — shared shape for all three gap checks (Category is
-// redundant/unused for the missing-default-supplier check, which is already
-// scoped to BUY only).
-type dataQualityPartRow = reports.DataQualityPart
-
-// queryPartsNoAttachments lists active BUY/ASM/DWG parts with no attachments
-// (part.attachment_count is a trigger-maintained denormalized column, so it's
-// selected directly rather than re-COUNTing part_attachment).
-func (h *Handler) queryPartsNoAttachments(ctx context.Context) ([]dataQualityPartRow, error) {
-	return h.reports().PartsNoAttachments(ctx)
-}
-
-// queryPartsMissingDefaultSupplier lists active BUY parts with no default
-// supplier set. Scoped to BUY only — ASM/DWG parts are typically manufactured
-// in-house and don't need a direct purchasing default supplier.
-func (h *Handler) queryPartsMissingDefaultSupplier(ctx context.Context) ([]dataQualityPartRow, error) {
-	return h.reports().PartsMissingDefaultSupplier(ctx)
-}
-
-// queryPartsStaleRollup lists active parts with no cost rollup ever computed.
-// NULL-only, no age threshold — the codebase has no existing staleness-by-age
-// convention to anchor an arbitrary number on, and "never rolled up" is the
-// unambiguous reading of "missing." Not scoped to BUY/ASM/DWG since any
-// active part can carry a rollup cost.
-func (h *Handler) queryPartsStaleRollup(ctx context.Context) ([]dataQualityPartRow, error) {
-	return h.reports().PartsStaleRollup(ctx)
-}
-
 // ReportsDataQuality is the Attachment / Data Quality Gaps report page — GET
 // /reports/data-quality. Point-in-time snapshot; no date range.
 func (h *Handler) ReportsDataQuality(w http.ResponseWriter, r *http.Request) {
@@ -690,17 +569,17 @@ func (h *Handler) ReportsDataQuality(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	noAttach, err := h.queryPartsNoAttachments(ctx)
+	noAttach, err := h.reports().PartsNoAttachments(ctx)
 	if err != nil {
 		h.renderError(w, r, "Error loading parts missing attachments: "+err.Error())
 		return
 	}
-	noSupplier, err := h.queryPartsMissingDefaultSupplier(ctx)
+	noSupplier, err := h.reports().PartsMissingDefaultSupplier(ctx)
 	if err != nil {
 		h.renderError(w, r, "Error loading parts missing default supplier: "+err.Error())
 		return
 	}
-	staleRollup, err := h.queryPartsStaleRollup(ctx)
+	staleRollup, err := h.reports().PartsStaleRollup(ctx)
 	if err != nil {
 		h.renderError(w, r, "Error loading parts with no/stale cost rollup: "+err.Error())
 		return
@@ -711,7 +590,7 @@ func (h *Handler) ReportsDataQuality(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "reports/data_quality.html", data)
 }
 
-func dataQualityCSVRows(rows []dataQualityPartRow) [][]string {
+func dataQualityCSVRows(rows []reports.DataQualityPart) [][]string {
 	var csvRows [][]string
 	for _, row := range rows {
 		csvRows = append(csvRows, []string{row.PartNumber, row.Description, row.Category})
@@ -722,7 +601,7 @@ func dataQualityCSVRows(rows []dataQualityPartRow) [][]string {
 // ReportsDataQualityNoAttachmentsExportCSV streams the missing-attachments
 // table as CSV — GET /reports/data-quality/export-no-attachments.csv.
 func (h *Handler) ReportsDataQualityNoAttachmentsExportCSV(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.queryPartsNoAttachments(r.Context())
+	rows, err := h.reports().PartsNoAttachments(r.Context())
 	if err != nil {
 		serverError(w, "database error", err)
 		return
@@ -733,7 +612,7 @@ func (h *Handler) ReportsDataQualityNoAttachmentsExportCSV(w http.ResponseWriter
 // ReportsDataQualityMissingSupplierExportCSV streams the missing-default-
 // supplier table as CSV — GET /reports/data-quality/export-missing-supplier.csv.
 func (h *Handler) ReportsDataQualityMissingSupplierExportCSV(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.queryPartsMissingDefaultSupplier(r.Context())
+	rows, err := h.reports().PartsMissingDefaultSupplier(r.Context())
 	if err != nil {
 		serverError(w, "database error", err)
 		return
@@ -744,22 +623,12 @@ func (h *Handler) ReportsDataQualityMissingSupplierExportCSV(w http.ResponseWrit
 // ReportsDataQualityStaleRollupExportCSV streams the no/stale-rollup table as
 // CSV — GET /reports/data-quality/export-stale-rollup.csv.
 func (h *Handler) ReportsDataQualityStaleRollupExportCSV(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.queryPartsStaleRollup(r.Context())
+	rows, err := h.reports().PartsStaleRollup(r.Context())
 	if err != nil {
 		serverError(w, "database error", err)
 		return
 	}
 	writeSpendCSV(w, "data_quality_stale_rollup.csv", []string{"Part Number", "Description", "Category"}, dataQualityCSVRows(rows))
-}
-
-// formOption is one form listed on a per-form report picker (e.g. Reports >
-// Yield Summary, issue #244; Reports > Failure Modes, issue #245).
-type formOption = reports.FormOption
-
-// loadActiveFormOptions lists active forms for a per-form report picker,
-// shared by ReportsYieldPicker and ReportsFailureModesPicker.
-func (h *Handler) loadActiveFormOptions(ctx context.Context) ([]formOption, error) {
-	return h.reports().ActiveFormOptions(ctx)
 }
 
 // ReportsYieldPicker is the Reports tab's entry point into the per-form yield
@@ -772,7 +641,7 @@ func (h *Handler) ReportsYieldPicker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	forms, err := h.loadActiveFormOptions(r.Context())
+	forms, err := h.reports().ActiveFormOptions(r.Context())
 	if err != nil {
 		h.renderError(w, r, "Error loading forms: "+err.Error())
 		return
@@ -793,7 +662,7 @@ func (h *Handler) ReportsFailureModesPicker(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	forms, err := h.loadActiveFormOptions(r.Context())
+	forms, err := h.reports().ActiveFormOptions(r.Context())
 	if err != nil {
 		h.renderError(w, r, "Error loading forms: "+err.Error())
 		return
@@ -817,7 +686,7 @@ func writeSpendCSV(w http.ResponseWriter, filename string, header []string, rows
 // — GET /reports/spend/export-suppliers.csv.
 func (h *Handler) ReportsSpendBySupplierExportCSV(w http.ResponseWriter, r *http.Request) {
 	rng := resolveSpendDateRange(r.URL.Query(), h.userNow(r))
-	rows, err := h.querySpendBySupplier(r.Context(), rng)
+	rows, err := h.reports().SpendBySupplier(r.Context(), rng.serviceRange())
 	if err != nil {
 		serverError(w, "database error", err)
 		return
@@ -833,7 +702,7 @@ func (h *Handler) ReportsSpendBySupplierExportCSV(w http.ResponseWriter, r *http
 // /reports/spend/export-parts.csv.
 func (h *Handler) ReportsSpendByPartExportCSV(w http.ResponseWriter, r *http.Request) {
 	rng := resolveSpendDateRange(r.URL.Query(), h.userNow(r))
-	rows, err := h.querySpendByPart(r.Context(), rng)
+	rows, err := h.reports().SpendByPart(r.Context(), rng.serviceRange())
 	if err != nil {
 		serverError(w, "database error", err)
 		return

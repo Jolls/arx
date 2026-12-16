@@ -91,7 +91,7 @@ func TestIntegration_InventoryCreateLot(t *testing.T) {
 		return s
 	}
 
-	id, err := h.createLot(ctx, tx, 3007, lotCreateArgs{LotNumber: "ITEST-222", VendorLot: "V-9", Description: "PO ITEST"}, &[]int{5504}[0])
+	id, err := inventory.New(tx).CreateLot(ctx, 3007, inventory.LotCreate{LotNumber: "ITEST-222", VendorLot: "V-9", Description: "PO ITEST"}, &[]int{5504}[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestIntegration_InventoryCreateLot(t *testing.T) {
 		t.Errorf("explicit lot = %+v", s)
 	}
 
-	auto, err := h.createLot(ctx, tx, 3012, lotCreateArgs{Description: "Build #1"}, nil)
+	auto, err := inventory.New(tx).CreateLot(ctx, 3012, inventory.LotCreate{Description: "Build #1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestIntegration_InventoryAppendLotNote(t *testing.T) {
 	ctx := context.Background()
 	tx := invTx(t, h)
 
-	id, err := h.createLot(ctx, tx, 3007, lotCreateArgs{Description: "itest-222 note"}, nil)
+	id, err := inventory.New(tx).CreateLot(ctx, 3007, inventory.LotCreate{Description: "itest-222 note"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestIntegration_InventoryDescendantTrace(t *testing.T) {
 		Qty    float64
 		Vendor bool
 	}
-	flat := func(ns []TraceNode) (out []node) {
+	flat := func(ns []inventory.TraceNode) (out []node) {
 		for _, n := range ns {
 			out = append(out, node{n.NodeType, n.ID, n.Number, n.Depth, n.Qty.InexactFloat64(), n.IsVendorLot})
 		}
@@ -263,23 +263,23 @@ func TestIntegration_InventoryPartCards(t *testing.T) {
 	t.Cleanup(done)
 	ctx := context.Background()
 
-	lots, n, err := h.recentPartLots(ctx, 3007, 1)
+	lots, n, err := h.inventory().ListRecentPartLots(ctx, 3007, 1)
 	if err != nil || len(lots) != 1 || lots[0].ID != 8303 || lots[0].PartNumber == "" || lots[0].LotDescription != "Cycle count - unlabeled found lot" || lots[0].VendorLot != "" {
 		t.Errorf("recentPartLots(3007,1) = %+v, %v; want just lot 8303 with part fields", lots, err)
 	}
 	if n != 2 { // total ignores the limit
 		t.Errorf("recentPartLots(3007,1) total = %d; want 2", n)
 	}
-	if lots, n, err := h.recentPartLots(ctx, 3005, 5); err != nil || len(lots) != 0 || n != 0 {
+	if lots, n, err := h.inventory().ListRecentPartLots(ctx, 3005, 5); err != nil || len(lots) != 0 || n != 0 {
 		t.Errorf("recentPartLots(3005,5) = %+v, %d, %v; want empty, 0", lots, n, err)
 	}
-	if units, n, err := h.recentPartUnits(ctx, 3005, 1); err != nil || len(units) != 1 || n != 2 {
+	if units, n, err := h.inventory().ListRecentPartUnits(ctx, 3005, 1); err != nil || len(units) != 1 || n != 2 {
 		t.Errorf("recentPartUnits(3005,1) = %+v, %d, %v; want one row, total 2", units, n, err)
 	}
-	if units, n, err := h.recentPartUnits(ctx, 3002, 5); err != nil || len(units) != 0 || n != 0 {
+	if units, n, err := h.inventory().ListRecentPartUnits(ctx, 3002, 5); err != nil || len(units) != 0 || n != 0 {
 		t.Errorf("recentPartUnits(3002,5) = %+v, %d, %v; want empty, 0", units, n, err)
 	}
-	units, _, err := h.recentPartUnits(ctx, 3005, 5)
+	units, _, err := h.inventory().ListRecentPartUnits(ctx, 3005, 5)
 	if err != nil || len(units) != 2 || units[0].ID != 8504 || units[1].ID != 8503 {
 		t.Fatalf("recentPartUnits(3005,5) = %+v, %v; want [8504 8503]", units, err)
 	}
@@ -289,11 +289,11 @@ func TestIntegration_InventoryPartCards(t *testing.T) {
 	if u := units[1]; u.IsManual() || u.LotID != nil || u.BuildID == nil || *u.BuildID != 8201 {
 		t.Errorf("test unit 8503 = %+v", u)
 	}
-	u, found, err := h.fetchUnitRow(ctx, 8501)
+	u, found, err := h.inventory().GetUnit(ctx, 8501)
 	if err != nil || !found || u.LotID == nil || *u.LotID != 8306 || u.LotNumber != "8306" || u.PartNumber == "" {
 		t.Errorf("fetchUnitRow(8501) = %+v, %v, %v; want lot 8306 joined", u, found, err)
 	}
-	if _, found, err := h.fetchUnitRow(ctx, 999999999); err != nil || found {
+	if _, found, err := h.inventory().GetUnit(ctx, 999999999); err != nil || found {
 		t.Errorf("fetchUnitRow(missing) found=%v err=%v", found, err)
 	}
 }
@@ -303,7 +303,7 @@ func TestIntegration_InventoryBuildOptions(t *testing.T) {
 	t.Cleanup(done)
 	ctx := context.Background()
 
-	builds, err := h.activeBuildsForPart(ctx, 3005)
+	builds, err := h.inventory().ListBuildOptions(ctx, 3005)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,11 +316,11 @@ func TestIntegration_InventoryBuildOptions(t *testing.T) {
 	if label != "Build #8201 — qty 1 — 2026-05-25" {
 		t.Errorf("activeBuildsForPart(3005) label for 8201 = %q", label)
 	}
-	b, err := h.fetchBuildOption(ctx, 8202)
+	b, err := h.inventory().GetBuildOption(ctx, 8202)
 	if err != nil || b == nil || b.Label != "Build #8202 — qty 1 — 2026-05-25" {
 		t.Errorf("fetchBuildOption(8202) = %+v, %v", b, err)
 	}
-	if b, err := h.fetchBuildOption(ctx, 999999999); err != nil || b != nil {
+	if b, err := h.inventory().GetBuildOption(ctx, 999999999); err != nil || b != nil {
 		t.Errorf("fetchBuildOption(missing) = %+v, %v; want nil, nil", b, err)
 	}
 }

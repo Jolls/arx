@@ -30,7 +30,9 @@ import (
 
 	arxbase "arx/internal/config"
 	arxdb "arx/internal/db"
+	"arx/internal/inventory"
 	"arx/internal/records"
+	"arx/internal/reports"
 	"arx/internal/urlutil"
 )
 
@@ -1407,12 +1409,12 @@ func TestIntegration_DashboardBelowReorderParts(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 
-	items, err := h.dashboardBelowReorderParts(ctx, 50)
+	items, err := h.reports().BelowReorderParts(ctx, 50)
 	if err != nil {
 		t.Fatalf("dashboardBelowReorderParts: %v", err)
 	}
 
-	var found *dashboardBelowReorderItem
+	var found *reports.BelowReorder
 	for i := range items {
 		if items[i].PartID == 3007 {
 			found = &items[i]
@@ -2567,7 +2569,7 @@ func TestIntegration_UnitSerialLocked(t *testing.T) {
 	}
 	defer smokeExec(ctx, h, `DELETE FROM form_record WHERE id = $1`, recID)
 
-	locked, err := h.unitSerialLocked(ctx, lockedUnit)
+	locked, err := h.inventory().UnitSerialLocked(ctx, lockedUnit)
 	if err != nil {
 		t.Fatalf("unitSerialLocked(%d): %v", lockedUnit, err)
 	}
@@ -2575,7 +2577,7 @@ func TestIntegration_UnitSerialLocked(t *testing.T) {
 		t.Errorf("unitSerialLocked(%d) = false, want true (locked record %d points at it)", lockedUnit, recID)
 	}
 
-	unlocked, err := h.unitSerialLocked(ctx, unlockedUnit)
+	unlocked, err := h.inventory().UnitSerialLocked(ctx, unlockedUnit)
 	if err != nil {
 		t.Fatalf("unitSerialLocked(%d): %v", unlockedUnit, err)
 	}
@@ -4755,7 +4757,7 @@ func TestIntegration_LotsForPart(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 
-	lots, err := h.lotsForPart(ctx, 3007)
+	lots, err := h.inventory().ListPartLots(ctx, 3007)
 	if err != nil {
 		t.Fatalf("lotsForPart(3007): %v", err)
 	}
@@ -4784,7 +4786,7 @@ func TestIntegration_LotsForPart(t *testing.T) {
 		t.Errorf("lot 8303.LotDescription = %q, want %q", lots[0].LotDescription, "Cycle count - unlabeled found lot")
 	}
 
-	empty, err := h.lotsForPart(ctx, 3099999)
+	empty, err := h.inventory().ListPartLots(ctx, 3099999)
 	if err != nil {
 		t.Fatalf("lotsForPart(no lots): %v", err)
 	}
@@ -4817,7 +4819,7 @@ func TestIntegration_FetchLotRow(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 
-	lr, found, err := h.fetchLotRow(ctx, 8301)
+	lr, found, err := h.inventory().GetLot(ctx, 8301)
 	if err != nil {
 		t.Fatalf("fetchLotRow(8301): %v", err)
 	}
@@ -4828,7 +4830,7 @@ func TestIntegration_FetchLotRow(t *testing.T) {
 		t.Errorf("fetchLotRow(8301) = %+v, want PartID=3007 LotNumber=8301 IsActive=true", lr)
 	}
 
-	_, found2, err := h.fetchLotRow(ctx, 999999999)
+	_, found2, err := h.inventory().GetLot(ctx, 999999999)
 	if err != nil {
 		t.Fatalf("fetchLotRow(nonexistent): %v", err)
 	}
@@ -4860,16 +4862,16 @@ func TestIntegration_LotBelongsToPart(t *testing.T) {
 	}
 	defer tx.Rollback()
 
-	if ok, err := h.lotBelongsToPart(ctx, tx, 8301, 3007); err != nil || !ok {
+	if ok, err := inventory.New(tx).LotBelongsToPart(ctx, 8301, 3007); err != nil || !ok {
 		t.Errorf("lotBelongsToPart(8301,3007) = %v,%v, want true,nil", ok, err)
 	}
-	if ok, err := h.lotBelongsToPart(ctx, tx, 8301, 3012); err != nil || ok {
+	if ok, err := inventory.New(tx).LotBelongsToPart(ctx, 8301, 3012); err != nil || ok {
 		t.Errorf("lotBelongsToPart(8301,3012) = %v,%v, want false,nil (wrong part)", ok, err)
 	}
-	if ok, err := h.lotBelongsToPart(ctx, tx, 999999999, 3007); err != nil || ok {
+	if ok, err := inventory.New(tx).LotBelongsToPart(ctx, 999999999, 3007); err != nil || ok {
 		t.Errorf("lotBelongsToPart(nonexistent,3007) = %v,%v, want false,nil", ok, err)
 	}
-	if ok, err := h.lotBelongsToPart(ctx, tx, inactiveLotID, 3007); err != nil || ok {
+	if ok, err := inventory.New(tx).LotBelongsToPart(ctx, inactiveLotID, 3007); err != nil || ok {
 		t.Errorf("lotBelongsToPart(inactive,3007) = %v,%v, want false,nil (inactive)", ok, err)
 	}
 }
@@ -7007,7 +7009,7 @@ func TestIntegration_QuerySpendBySupplier(t *testing.T) {
 	h, cleanup := liveHandler(t)
 	defer cleanup()
 
-	rows, err := h.querySpendBySupplier(context.Background(), reportDateRange{})
+	rows, err := h.reports().SpendBySupplier(context.Background(), reports.DateRange{})
 	if err != nil {
 		t.Fatalf("querySpendBySupplier: %v", err)
 	}
@@ -7040,7 +7042,7 @@ func TestIntegration_QuerySpendByPart(t *testing.T) {
 	h, cleanup := liveHandler(t)
 	defer cleanup()
 
-	rows, err := h.querySpendByPart(context.Background(), reportDateRange{})
+	rows, err := h.reports().SpendByPart(context.Background(), reports.DateRange{})
 	if err != nil {
 		t.Fatalf("querySpendByPart: %v", err)
 	}
@@ -7078,7 +7080,7 @@ func TestIntegration_QueryOnTimeDelivery(t *testing.T) {
 	h, cleanup := liveHandler(t)
 	defer cleanup()
 
-	rows, err := h.queryOnTimeDelivery(context.Background(), reportDateRange{})
+	rows, err := h.reports().OnTimeDelivery(context.Background(), reports.DateRange{})
 	if err != nil {
 		t.Fatalf("queryOnTimeDelivery: %v", err)
 	}
@@ -7106,7 +7108,7 @@ func TestIntegration_QueryPOCycleTime(t *testing.T) {
 	h, cleanup := liveHandler(t)
 	defer cleanup()
 
-	rows, err := h.queryPOCycleTime(context.Background(), reportDateRange{})
+	rows, err := h.reports().POCycleTime(context.Background(), reports.DateRange{})
 	if err != nil {
 		t.Fatalf("queryPOCycleTime: %v", err)
 	}
@@ -7135,7 +7137,7 @@ func TestIntegration_QueryDataQualityParts(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 
-	containsPN := func(rows []dataQualityPartRow, pn string) bool {
+	containsPN := func(rows []reports.DataQualityPart, pn string) bool {
 		for _, r := range rows {
 			if r.PartNumber == pn {
 				return true
@@ -7145,7 +7147,7 @@ func TestIntegration_QueryDataQualityParts(t *testing.T) {
 	}
 
 	t.Run("no_attachments", func(t *testing.T) {
-		rows, err := h.queryPartsNoAttachments(ctx)
+		rows, err := h.reports().PartsNoAttachments(ctx)
 		if err != nil {
 			t.Fatalf("queryPartsNoAttachments: %v", err)
 		}
@@ -7162,7 +7164,7 @@ func TestIntegration_QueryDataQualityParts(t *testing.T) {
 	})
 
 	t.Run("missing_default_supplier", func(t *testing.T) {
-		rows, err := h.queryPartsMissingDefaultSupplier(ctx)
+		rows, err := h.reports().PartsMissingDefaultSupplier(ctx)
 		if err != nil {
 			t.Fatalf("queryPartsMissingDefaultSupplier: %v", err)
 		}
@@ -7172,7 +7174,7 @@ func TestIntegration_QueryDataQualityParts(t *testing.T) {
 	})
 
 	t.Run("stale_rollup", func(t *testing.T) {
-		rows, err := h.queryPartsStaleRollup(ctx)
+		rows, err := h.reports().PartsStaleRollup(ctx)
 		if err != nil {
 			t.Fatalf("queryPartsStaleRollup: %v", err)
 		}

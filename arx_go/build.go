@@ -23,22 +23,6 @@ type BuildView struct {
 	TestedCount int // # of serialized units created for this build so far (#745, Q6 completeness numerator; denominator is Qty)
 }
 
-// BuildOption is one past build of a part, offered when linking a test record to
-// the build that produced its unit (#677). Label is a human-readable identifier.
-type BuildOption = inventory.BuildOption
-
-// activeBuildsForPart returns a part's builds, newest first, for the test-record
-// build picker (#677). Empty (not an error) when the part has no builds.
-func (h *Handler) activeBuildsForPart(ctx context.Context, partID int) ([]BuildOption, error) {
-	return h.inventory().ListBuildOptions(ctx, partID)
-}
-
-// fetchBuildOption loads a single build for a linked-build display. Returns nil
-// (no error) when the build does not exist.
-func (h *Handler) fetchBuildOption(ctx context.Context, buildID int) (*BuildOption, error) {
-	return h.inventory().GetBuildOption(ctx, buildID)
-}
-
 // buildComponent is one inventory-tracked BOM line of the output part, shown on the
 // Build tab so the user sees what a build will consume before running it: quantity
 // per assembly, current on-hand, and (for lot-tracked components, when the output is
@@ -51,7 +35,7 @@ type buildComponent struct {
 	QtyPer       decimal.Decimal
 	StockOnHand  decimal.Decimal
 	IsLotTracked bool
-	Lots         []LotOption // active lots to choose from; only populated when a lot pick is needed
+	Lots         []inventory.LotOption // active lots to choose from; only populated when a lot pick is needed
 }
 
 // loadBuildComponents returns the output part's inventory-tracked BOM lines for the
@@ -80,7 +64,7 @@ func (h *Handler) loadBuildComponents(ctx context.Context, outputPartID int) ([]
 		if !comps[i].IsLotTracked {
 			continue
 		}
-		lots, err := h.activeLotsForPart(ctx, comps[i].PartID)
+		lots, err := h.inventory().ListActiveLots(ctx, comps[i].PartID)
 		if err != nil {
 			return nil, err
 		}
@@ -209,8 +193,8 @@ func (h *Handler) performBuild(r *http.Request, tx *txLogger, partID int, output
 
 	// Lot-tracked output (#676): create the produced lot and link the build to it.
 	if outputLotTracked {
-		outputLotID, err = h.createLot(r.Context(), tx, partID,
-			lotCreateArgs{Description: fmt.Sprintf("Build #%d", buildID)}, nil)
+		outputLotID, err = inv.CreateLot(r.Context(), partID,
+			inventory.LotCreate{Description: fmt.Sprintf("Build #%d", buildID)}, nil)
 		if err != nil {
 			return 0, 0, fmt.Errorf("creating output lot: %w", err)
 		}
@@ -238,7 +222,7 @@ func (h *Handler) performBuild(r *http.Request, tx *txLogger, partID int, output
 		var lotID *int
 		if l.isLotTracked {
 			picked := lotPicks[l.componentPartID]
-			okLot, lerr := h.lotBelongsToPart(r.Context(), tx, picked, l.componentPartID)
+			okLot, lerr := inv.LotBelongsToPart(r.Context(), picked, l.componentPartID)
 			if lerr != nil {
 				return 0, 0, fmt.Errorf("validating component lot: %w", lerr)
 			}
@@ -251,7 +235,7 @@ func (h *Handler) performBuild(r *http.Request, tx *txLogger, partID int, output
 			return 0, 0, fmt.Errorf("issuing component stock: %w", err)
 		}
 		if outputLotTracked && l.isLotTracked {
-			if err := h.recordGenealogy(r.Context(), tx, *lotID, outputLotID, consumed); err != nil {
+			if err := inv.RecordGenealogy(r.Context(), *lotID, outputLotID, consumed); err != nil {
 				return 0, 0, fmt.Errorf("recording lot genealogy: %w", err)
 			}
 		}

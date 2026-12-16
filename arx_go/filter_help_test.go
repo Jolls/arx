@@ -62,7 +62,7 @@ func TestFilterHelp_RendersSharedContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var filterOut, searchOut []string
-	for _, key := range []string{"layout:suppliers/suppliers.html", "records:index.html"} {
+	for _, key := range []string{"layout:suppliers/suppliers.html", "layout:records/index.html"} {
 		tm := tmpls[key]
 		if tm == nil {
 			t.Fatalf("template %s not parsed", key)

@@ -1028,7 +1028,7 @@ func TestIntegration_RecordsWrites_NamedQueryCRUD(t *testing.T) {
 	if gotA == nil || gotA.Active || gotA.SQL != "SELECT 2" || gotA.Updated == "" || gotB == nil || gotB.Description != "" || gotB.Params != "" || !gotB.Active {
 		t.Errorf("full list A %+v B %+v", gotA, gotB)
 	}
-	list, err := h.listNamedQueries(context.Background())
+	list, err := h.records().ListActiveNamedQueries(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

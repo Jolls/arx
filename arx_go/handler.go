@@ -196,6 +196,18 @@ func (h *Handler) loadDigiKeyCredentials(ctx context.Context) {
 	})
 }
 
+// reloadDBState refreshes everything cached from the database after a connect or a
+// connection change. The loaders write separate state fields through update
+// (serialised by stateMu), so they run in one parallel group (#514).
+func (h *Handler) reloadDBState(ctx context.Context) {
+	_ = parallel(ctx,
+		func(ctx context.Context) error { h.CheckSchemaVersion(ctx); return nil },
+		func(ctx context.Context) error { h.loadCompanyLogo(ctx); return nil },
+		func(ctx context.Context) error { h.loadPartCategories(ctx); return nil },
+		func(ctx context.Context) error { h.loadDigiKeyCredentials(ctx); return nil },
+	)
+}
+
 // companyLogoURL returns the cached company logo as a template.URL. html/template's
 // URL-context filter defangs any src/href value whose scheme isn't http(s)/mailto,
 // which would otherwise strip our data: URI; template.URL marks it as pre-vetted.

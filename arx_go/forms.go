@@ -14,7 +14,7 @@ import (
 
 // FormsList — GET /
 func (h *Handler) FormsList(w http.ResponseWriter, r *http.Request) {
-	h.renderRecords(w, r, "index.html", map[string]any{
+	h.render(w, r, "records/index.html", map[string]any{
 		"ActiveTab": "records",
 	})
 }
@@ -171,7 +171,7 @@ func (h *Handler) NewForm(w http.ResponseWriter, r *http.Request) {
 		sourceForms = append(sourceForms, models.TestForm{ID: f.ID, PartNumber: f.PartNumber, Description: f.Description})
 	}
 
-	h.renderRecords(w, r, "form_new.html", map[string]any{
+	h.render(w, r, "records/form_new.html", map[string]any{
 		"PNs":         pns,
 		"SourceForms": sourceForms,
 		"ActiveTab":   "records",
@@ -260,7 +260,7 @@ func (h *Handler) DuplicateForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.renderRecords(w, r, "form_duplicate.html", map[string]any{
+	h.render(w, r, "records/form_duplicate.html", map[string]any{
 		"Form":      form,
 		"StepCount": stepCount,
 		"PNs":       pns,

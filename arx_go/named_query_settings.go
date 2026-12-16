@@ -38,7 +38,7 @@ func validResultType(rt string) bool {
 
 // loadNamedQueriesFull returns all named queries (active and inactive) with their
 // SQL bodies and ids, for the Settings → Named Queries editor. Distinct from
-// listNamedQueries, which is the view-only active-only reference used elsewhere.
+// records.ListActiveNamedQueries, which is the view-only active-only reference used elsewhere.
 func (h *Handler) loadNamedQueriesFull(ctx context.Context) ([]NamedQueryRow, error) {
 	rows, err := h.records().ListNamedQueries(ctx)
 	if err != nil {

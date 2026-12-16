@@ -127,7 +127,7 @@ func (h *Handler) RecordsList(w http.ResponseWriter, r *http.Request) {
 		log.Printf("RecordsList: type filter error: %v", terr)
 	}
 
-	h.renderRecords(w, r, "records_index.html", map[string]any{
+	h.render(w, r, "records/records_index.html", map[string]any{
 		"Form":        form,
 		"TypeOptions": typeOptions,
 		"LockedCount": lockedCount,
@@ -421,7 +421,7 @@ func (h *Handler) RecordDetail(w http.ResponseWriter, r *http.Request) {
 		canApproveRecords = u.CanApproveRecords
 	}
 
-	h.renderRecords(w, r, "records_show.html", map[string]any{
+	h.render(w, r, "records/records_show.html", map[string]any{
 		"Form":              form,
 		"Record":            record,
 		"DueStatus":         recordDueStatus(record),
@@ -475,7 +475,7 @@ func (h *Handler) RecordPrint(w http.ResponseWriter, r *http.Request) {
 
 	imageRows, fileRows := splitAttachRows(resultRows)
 
-	h.renderPrintRecords(w, "record_print.html", map[string]any{
+	h.renderPrint(w, "records/record_print.html", map[string]any{
 		"Form":      form,
 		"Record":    record,
 		"Rows":      resultRows,
@@ -501,12 +501,12 @@ type RecordTrace struct {
 	IsLotTracked  bool
 	TracksSerials bool             // the record's part is serial/lot_serial → tested records mint a unit (#745)
 	Buildable     bool             // the record's part has a BOM → offer "Build this unit"
-	LinkedLot     *LotRow          // currently linked lot, nil if none
-	LinkedBuild   *BuildOption     // currently linked build, nil if none
-	SelectedLot   int              // record.LotID (0 = none) — for the picker's selected option
-	SelectedBuild int              // record.BuildID (0 = none)
-	Lots          []LotOption      // active lots to pick (editable view only)
-	Builds        []BuildOption    // builds to pick (editable view only)
+	LinkedLot     *inventory.LotRow        // currently linked lot, nil if none
+	LinkedBuild   *inventory.BuildOption   // currently linked build, nil if none
+	SelectedLot   int                      // record.LotID (0 = none) — for the picker's selected option
+	SelectedBuild int                      // record.BuildID (0 = none)
+	Lots          []inventory.LotOption    // active lots to pick (editable view only)
+	Builds        []inventory.BuildOption  // builds to pick (editable view only)
 	Components    []buildComponent // BOM lines for the inline build-at-test-time panel (#747; editable + Buildable)
 }
 
@@ -557,14 +557,14 @@ func (h *Handler) loadRecordTrace(ctx context.Context, record *models.TestRecord
 	t.Buildable = tracking.BomCount > 0
 
 	if lotID != nil {
-		if lr, found, err := h.fetchLotRow(ctx, *lotID); err != nil {
+		if lr, found, err := h.inventory().GetLot(ctx, *lotID); err != nil {
 			return nil, err
 		} else if found {
 			t.LinkedLot = &lr
 		}
 	}
 	if buildID != nil {
-		b, err := h.fetchBuildOption(ctx, *buildID)
+		b, err := h.inventory().GetBuildOption(ctx, *buildID)
 		if err != nil {
 			return nil, err
 		}
@@ -573,7 +573,7 @@ func (h *Handler) loadRecordTrace(ctx context.Context, record *models.TestRecord
 
 	if editable {
 		if t.IsLotTracked {
-			lots, err := h.activeLotsForPart(ctx, record.PartNumberID)
+			lots, err := h.inventory().ListActiveLots(ctx, record.PartNumberID)
 			if err != nil {
 				return nil, err
 			}
@@ -581,11 +581,11 @@ func (h *Handler) loadRecordTrace(ctx context.Context, record *models.TestRecord
 			// options (it's the selected one) so saving the form doesn't silently clear
 			// a still-valid link the user never touched.
 			if t.SelectedLot != 0 && t.LinkedLot != nil && !containsLotOption(lots, t.SelectedLot) {
-				lots = append(lots, LotOption{ID: t.LinkedLot.ID, Label: t.LinkedLot.LotNumber + " (inactive)"})
+				lots = append(lots, inventory.LotOption{ID: t.LinkedLot.ID, Label: t.LinkedLot.LotNumber + " (inactive)"})
 			}
 			t.Lots = lots
 		}
-		builds, err := h.activeBuildsForPart(ctx, record.PartNumberID)
+		builds, err := h.inventory().ListBuildOptions(ctx, record.PartNumberID)
 		if err != nil {
 			return nil, err
 		}
@@ -604,7 +604,7 @@ func (h *Handler) loadRecordTrace(ctx context.Context, record *models.TestRecord
 }
 
 // containsLotOption reports whether lots already includes the lot with id lotID.
-func containsLotOption(lots []LotOption, lotID int) bool {
+func containsLotOption(lots []inventory.LotOption, lotID int) bool {
 	for _, o := range lots {
 		if o.ID == lotID {
 			return true
@@ -688,7 +688,7 @@ func (h *Handler) EditRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	namedQueryDescs := map[string]string{}
-	if nqs, err := h.listNamedQueries(r.Context()); err == nil {
+	if nqs, err := h.records().ListActiveNamedQueries(r.Context()); err == nil {
 		for _, nq := range nqs {
 			namedQueryDescs[nq.Name] = nq.Description
 		}
@@ -728,7 +728,7 @@ func (h *Handler) EditRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.renderRecords(w, r, "record_edit.html", map[string]any{
+	h.render(w, r, "records/record_edit.html", map[string]any{
 		"Form":                form,
 		"Record":              record,
 		"Rows":                resultRows,
