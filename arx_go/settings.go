@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -338,7 +339,7 @@ func (h *Handler) SettingsDigiKeySave(w http.ResponseWriter, r *http.Request) {
 	} else if clientSecret == "" {
 		clientSecret = h.appConfigGetOr(r.Context(), digikeyClientSecretKey, "")
 	}
-	if err := h.appConfigSet(r.Context(), "digikey_client_id", clientID); err != nil {
+	if err := h.appConfigSet(r.Context(), digikeyClientIDKey, clientID); err != nil {
 		log.Printf("warning: could not save digikey_client_id: %v", err)
 	}
 	if err := h.appConfigSet(r.Context(), digikeyClientSecretKey, clientSecret); err != nil {
@@ -348,26 +349,54 @@ func (h *Handler) SettingsDigiKeySave(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings#configuration", http.StatusFound)
 }
 
-// SettingsAccentColorSave persists the logged-in user's accent color theme
-// preference (Settings → My Preferences tab, issue #537). It has its own
-// endpoint so this partial form can't blank the fields the main settings
-// form writes.
-func (h *Handler) SettingsAccentColorSave(w http.ResponseWriter, r *http.Request) {
+// prefSetter writes one per-user preference for the user with the given id.
+type prefSetter func(ctx context.Context, id int) error
+
+// logPrefError is the savePref failure policy for preferences whose write error is
+// only logged: the save carries on and the user lands back on Settings.
+func logPrefError(field string) func(http.ResponseWriter, *http.Request, error) bool {
+	return func(_ http.ResponseWriter, _ *http.Request, err error) bool {
+		log.Printf("warning: could not save %s: %v", field, err)
+		return false
+	}
+}
+
+// savePref is the shared skeleton of the per-user preference saves: a signed-out
+// caller goes to /login; parse reads the form and returns the setter, or nil for
+// invalid input (back to Settings, nothing saved); onFail handles a setter error
+// and returns true when it has already written the response; otherwise the user
+// cache entry is dropped (rows are cached, see auth.go) and the user is redirected
+// back to the My Preferences tab with status.
+func (h *Handler) savePref(w http.ResponseWriter, r *http.Request, status int, onFail func(http.ResponseWriter, *http.Request, error) bool, parse func(*http.Request) prefSetter) {
 	u := h.currentUser(r)
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	color := r.FormValue("accent_color")
-	if !isValidAccentTheme(color) {
+	set := parse(r)
+	if set == nil {
 		http.Redirect(w, r, "/settings#preferences", http.StatusFound)
 		return
 	}
-	if err := h.users().SetAccentColor(r.Context(), u.ID, color); err != nil {
-		log.Printf("warning: could not save accent_color: %v", err)
+	if err := set(r.Context(), u.ID); err != nil && onFail(w, r, err) {
+		return
 	}
 	h.invalidateUserCache(u.ID)
-	http.Redirect(w, r, "/settings#preferences", http.StatusFound)
+	http.Redirect(w, r, "/settings#preferences", status)
+}
+
+// SettingsAccentColorSave persists the logged-in user's accent color theme
+// preference (Settings → My Preferences tab, issue #537). It has its own
+// endpoint so this partial form can't blank the fields the main settings
+// form writes.
+func (h *Handler) SettingsAccentColorSave(w http.ResponseWriter, r *http.Request) {
+	h.savePref(w, r, http.StatusFound, logPrefError("accent_color"), func(r *http.Request) prefSetter {
+		color := r.FormValue("accent_color")
+		if !isValidAccentTheme(color) {
+			return nil
+		}
+		return func(ctx context.Context, id int) error { return h.users().SetAccentColor(ctx, id, color) }
+	})
 }
 
 // SettingsTimezoneSave persists the logged-in user's timezone preference
@@ -376,21 +405,13 @@ func (h *Handler) SettingsAccentColorSave(w http.ResponseWriter, r *http.Request
 // view. It has its own endpoint so this partial form can't blank the fields the
 // main settings form writes.
 func (h *Handler) SettingsTimezoneSave(w http.ResponseWriter, r *http.Request) {
-	u := h.currentUser(r)
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	tz := r.FormValue("timezone")
-	if !isValidTimezone(tz) {
-		http.Redirect(w, r, "/settings#preferences", http.StatusFound)
-		return
-	}
-	if err := h.users().SetTimezone(r.Context(), u.ID, tz); err != nil {
-		log.Printf("warning: could not save timezone: %v", err)
-	}
-	h.invalidateUserCache(u.ID)
-	http.Redirect(w, r, "/settings#preferences", http.StatusFound)
+	h.savePref(w, r, http.StatusFound, logPrefError("timezone"), func(r *http.Request) prefSetter {
+		tz := r.FormValue("timezone")
+		if !isValidTimezone(tz) {
+			return nil
+		}
+		return func(ctx context.Context, id int) error { return h.users().SetTimezone(ctx, id, tz) }
+	})
 }
 
 // SettingsDefaultRouteSave persists the logged-in user's post-login landing
@@ -399,31 +420,22 @@ func (h *Handler) SettingsTimezoneSave(w http.ResponseWriter, r *http.Request) {
 // endpoint so this partial form can't blank the fields the main settings
 // form writes.
 func (h *Handler) SettingsDefaultRouteSave(w http.ResponseWriter, r *http.Request) {
-	u := h.currentUser(r)
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	var route string
-	choice := r.FormValue("landing_choice")
-	if choice == "custom" {
-		s, ok := sanitizeLandingRoute(r.FormValue("custom_route"))
-		if !ok {
-			http.Redirect(w, r, "/settings#preferences", http.StatusFound)
-			return
+	h.savePref(w, r, http.StatusFound, logPrefError("default_route"), func(r *http.Request) prefSetter {
+		var route string
+		choice := r.FormValue("landing_choice")
+		if choice == "custom" {
+			s, ok := sanitizeLandingRoute(r.FormValue("custom_route"))
+			if !ok {
+				return nil
+			}
+			route = s
+		} else if isPresetLanding(choice) {
+			route = choice
+		} else {
+			return nil
 		}
-		route = s
-	} else if isPresetLanding(choice) {
-		route = choice
-	} else {
-		http.Redirect(w, r, "/settings#preferences", http.StatusFound)
-		return
-	}
-	if err := h.users().SetDefaultRoute(r.Context(), u.ID, route); err != nil {
-		log.Printf("warning: could not save default_route: %v", err)
-	}
-	h.invalidateUserCache(u.ID)
-	http.Redirect(w, r, "/settings#preferences", http.StatusFound)
+		return func(ctx context.Context, id int) error { return h.users().SetDefaultRoute(ctx, id, route) }
+	})
 }
 
 // SettingsCompanyLogoSave stores an uploaded logo as a base64 data URI in
@@ -458,7 +470,7 @@ func (h *Handler) SettingsCompanyLogoSave(w http.ResponseWriter, r *http.Request
 		return
 	}
 	dataURI := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
-	if err := h.appConfigSet(r.Context(), "company_logo", dataURI); err != nil {
+	if err := h.appConfigSet(r.Context(), companyLogoKey, dataURI); err != nil {
 		log.Printf("warning: could not save company_logo: %v", err)
 	}
 	h.update(func(s *runtimeState) { s.companyLogo = dataURI })
@@ -468,7 +480,7 @@ func (h *Handler) SettingsCompanyLogoSave(w http.ResponseWriter, r *http.Request
 // SettingsCompanyLogoRemove clears the stored company logo.
 func (h *Handler) SettingsCompanyLogoRemove(w http.ResponseWriter, r *http.Request) {
 	if h.database() != nil {
-		if err := h.appConfigSet(r.Context(), "company_logo", ""); err != nil {
+		if err := h.appConfigSet(r.Context(), companyLogoKey, ""); err != nil {
 			log.Printf("warning: could not clear company_logo: %v", err)
 		}
 		h.update(func(s *runtimeState) { s.companyLogo = "" })
@@ -476,245 +488,295 @@ func (h *Handler) SettingsCompanyLogoRemove(w http.ResponseWriter, r *http.Reque
 	http.Redirect(w, r, "/settings", http.StatusFound)
 }
 
-func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
-	// Signed out on a live connection (#401): only the passwords and Test Mode can
-	// change. The connection target (server/name/user), file paths and debug mode are
-	// left as they are, and nothing is persisted or applied unless the connect
-	// succeeds. Repointing the app stays an admin / broken-connection action.
-	restricted := h.signedOutConnection(r)
+// settingsForm is the main Settings form (connection, file paths, debug and test mode)
+// after parsing. restricted is true for a signed-out caller on a live connection
+// (#401): only the passwords and Test Mode can change. The connection target
+// (server/name/user), file paths and debug mode are left as they are, and nothing is
+// persisted or applied unless the connect succeeds. Repointing the app stays an
+// admin / broken-connection action.
+type settingsForm struct {
+	restricted bool
 
-	dbServer := strings.TrimSpace(r.FormValue("db_server"))
-	dbName := strings.TrimSpace(r.FormValue("db_name"))
-	dbUser := strings.TrimSpace(r.FormValue("db_user"))
-	password := strings.TrimSpace(r.FormValue("db_password"))
+	dbServer, dbName, dbUser, password string
 	// Test-mode connection profile. Server/user are blank-clearable so a
 	// test override can be removed; a blank field then inherits the prod value.
-	testDBServer := strings.TrimSpace(r.FormValue("test_db_server"))
-	testDBName := strings.TrimSpace(r.FormValue("test_db_name"))
-	testDBUser := strings.TrimSpace(r.FormValue("test_db_user"))
-	testPassword := strings.TrimSpace(r.FormValue("test_db_password"))
-	docRoot := strings.TrimSpace(r.FormValue("doc_control_root"))
-	poRoot := strings.TrimSpace(r.FormValue("po_folder_root"))
-	supplierFilesRoot := strings.TrimSpace(r.FormValue("supplier_files_root"))
-	imageRoot := strings.TrimSpace(r.FormValue("image_root"))
+	testDBServer, testDBName, testDBUser, testPassword string
 
-	if restricted {
-		// The form shows the target read-only, so a mismatch means a stale or forged
-		// post (e.g. an admin whose session expired). Say so instead of silently
-		// discarding their edits and reporting success.
-		if connectionTargetChanged(h.cfg(), dbServer, dbName, dbUser, testDBServer, testDBName, testDBUser) {
-			h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{
-				"Error": "Nothing was saved: sign in as an admin to change the server, database or user.",
-			}))
-			return
-		}
-		// Blank prod fields and a blank test name mean "keep"; the test server/user
-		// are written verbatim, so pin them to the current values.
-		dbServer, dbName, dbUser, testDBName = "", "", "", ""
-		testDBServer, testDBUser = h.cfg().TestDBServer, h.cfg().TestDBUser
-	}
+	docRoot, poRoot, supplierFilesRoot, imageRoot string
 
-	// Load errors are kept per file: a corrupt file is set aside and rewritten on save,
-	// an unreadable one is left alone and reported (#507).
-	local, localLoadErr := arxbase.LoadLocal()
-	if local == nil {
-		local = &arxbase.LocalConfig{}
-	}
-	secrets, secretsLoadErr := arxbase.LoadSecrets()
-	if secrets == nil {
-		secrets = &arxbase.SecretsConfig{}
-	}
+	debugMode, testMode bool
+}
 
-	// The live config is republished as one snapshot after local is built.
-	if dbServer != "" {
-		local.DBServer = dbServer
+func parseSettingsForm(r *http.Request, restricted bool) *settingsForm {
+	val := func(name string) string { return strings.TrimSpace(r.FormValue(name)) }
+	return &settingsForm{
+		restricted:        restricted,
+		dbServer:          val("db_server"),
+		dbName:            val("db_name"),
+		dbUser:            val("db_user"),
+		password:          val("db_password"),
+		testDBServer:      val("test_db_server"),
+		testDBName:        val("test_db_name"),
+		testDBUser:        val("test_db_user"),
+		testPassword:      val("test_db_password"),
+		docRoot:           val("doc_control_root"),
+		poRoot:            val("po_folder_root"),
+		supplierFilesRoot: val("supplier_files_root"),
+		imageRoot:         val("image_root"),
+		debugMode:         r.FormValue("debug_mode") == "1",
+		testMode:          r.FormValue("test_mode") == "1",
 	}
-	if dbName != "" {
-		local.DBName = dbName
+}
+
+// restrict pins everything a restricted caller may not change to cur's values. It
+// returns an error (shown on the Settings page) when the post tries to change the
+// connection target. No-op for an unrestricted caller.
+func (f *settingsForm) restrict(cur *arxbase.Config) error {
+	if !f.restricted {
+		return nil
 	}
-	if dbUser != "" {
-		local.DBUser = dbUser
+	// The form shows the target read-only, so a mismatch means a stale or forged
+	// post (e.g. an admin whose session expired). Say so instead of silently
+	// discarding their edits and reporting success.
+	if connectionTargetChanged(cur, f.dbServer, f.dbName, f.dbUser, f.testDBServer, f.testDBName, f.testDBUser) {
+		return errors.New("Nothing was saved: sign in as an admin to change the server, database or user.")
+	}
+	// Blank prod fields and a blank test name mean "keep"; the test server/user
+	// are written verbatim, so pin them to the current values.
+	f.dbServer, f.dbName, f.dbUser, f.testDBName = "", "", "", ""
+	f.testDBServer, f.testDBUser = cur.TestDBServer, cur.TestDBUser
+	f.debugMode = cur.DebugMode
+	return nil
+}
+
+// applyToLocal copies the form onto the config/local.json contents.
+func (f *settingsForm) applyToLocal(local *arxbase.LocalConfig) {
+	if f.dbServer != "" {
+		local.DBServer = f.dbServer
+	}
+	if f.dbName != "" {
+		local.DBName = f.dbName
+	}
+	if f.dbUser != "" {
+		local.DBUser = f.dbUser
 	}
 
 	// Test-profile server/user are written verbatim (blank clears the
 	// override). TestDBName keeps the "only if non-empty" guard so the ArxDev
 	// default is never wiped by an empty submit.
-	local.TestDBServer = testDBServer
-	local.TestDBUser = testDBUser
-	if testDBName != "" {
-		local.TestDBName = testDBName
+	local.TestDBServer = f.testDBServer
+	local.TestDBUser = f.testDBUser
+	if f.testDBName != "" {
+		local.TestDBName = f.testDBName
 	}
 
-	debugMode := r.FormValue("debug_mode") == "1"
-	if restricted {
-		debugMode = h.cfg().DebugMode
-	}
-	testMode := r.FormValue("test_mode") == "1"
-	testModeChanged := testMode != h.cfg().TestMode
-	if !restricted {
+	if !f.restricted {
 		// Tokenize a leading %USERPROFILE% before persisting so a shared
 		// config/local.json stays portable across users (#731); the live config keeps
 		// the expanded, absolute path the handlers already expect.
-		local.DocControlRoot = arxbase.TokenizeUserPath(docRoot)
-		local.POFolderRoot = arxbase.TokenizeUserPath(poRoot)
-		local.SupplierFilesRoot = arxbase.TokenizeUserPath(supplierFilesRoot)
-		local.ImageRoot = arxbase.TokenizeUserPath(imageRoot)
-		local.DebugMode = debugMode
+		local.DocControlRoot = arxbase.TokenizeUserPath(f.docRoot)
+		local.POFolderRoot = arxbase.TokenizeUserPath(f.poRoot)
+		local.SupplierFilesRoot = arxbase.TokenizeUserPath(f.supplierFilesRoot)
+		local.ImageRoot = arxbase.TokenizeUserPath(f.imageRoot)
+		local.DebugMode = f.debugMode
 	}
-	local.TestMode = &testMode
-	applyCfg := func(c *arxbase.Config) {
-		if dbServer != "" {
-			c.DBServer = dbServer
-		}
-		if dbName != "" {
-			c.DBName = dbName
-		}
-		if dbUser != "" {
-			c.DBUser = dbUser
-		}
-		c.TestDBServer = testDBServer
-		c.TestDBUser = testDBUser
-		if testDBName != "" {
-			c.TestDBName = testDBName
-		}
-		if !restricted {
-			c.DocControlRoot = docRoot
-			c.POFolderRoot = poRoot
-			c.SupplierFilesRoot = supplierFilesRoot
-			c.ImageRoot = imageRoot
-		}
-		c.DebugMode = debugMode
-		c.TestMode = testMode
-	}
-	// Dial with a candidate copy so the live snapshot only changes once, together
-	// with the connection swap (or on its own if there's nothing to connect).
-	cfg := *h.cfg()
-	applyCfg(&cfg)
+	local.TestMode = &f.testMode
+}
 
-	// Connect with the active profile's password: prefer a freshly-entered value,
-	// then the stored one. This lets test-mode toggles take effect immediately
-	// without re-entering credentials. In test mode the test password wins and
-	// falls back to the prod password when unset (mirrors Base.activePassword).
-	//
-	// An unauthenticated caller reaches this handler when the DB is unusable — no
-	// connection at all, or h.dbConnError set (#852) — or, since #401, when signed
-	// out on a live connection (RequireConnectionEditor). Such a
-	// caller must not be able to point db_server at an arbitrary host and have
-	// the app dial it with the *stored* password: that hands the secret to the
-	// attacker's endpoint, which is exactly what #748 blocked. So the
-	// blank-means-reuse-stored-password convenience is limited to a logged-in
-	// admin; anonymous callers must type the password to trigger any connect.
-	//
-	//
-	// Signed out on a live connection (#401) must type the password too: a blank
-	// one would let anyone with local access reconnect or flip Test Mode — swapping
-	// the database under every signed-in session — using the stored secret.
-	authenticated := h.currentUser(r) != nil
-	connectWith := selectConnectPassword(cfg.TestMode, authenticated, testPassword, cfg.TestDBPassword, password, cfg.DBPassword)
-	if restricted {
+// applyToConfig copies the form onto a live config snapshot.
+func (f *settingsForm) applyToConfig(c *arxbase.Config) {
+	if f.dbServer != "" {
+		c.DBServer = f.dbServer
+	}
+	if f.dbName != "" {
+		c.DBName = f.dbName
+	}
+	if f.dbUser != "" {
+		c.DBUser = f.dbUser
+	}
+	c.TestDBServer = f.testDBServer
+	c.TestDBUser = f.testDBUser
+	if f.testDBName != "" {
+		c.TestDBName = f.testDBName
+	}
+	if !f.restricted {
+		c.DocControlRoot = f.docRoot
+		c.POFolderRoot = f.poRoot
+		c.SupplierFilesRoot = f.supplierFilesRoot
+		c.ImageRoot = f.imageRoot
+	}
+	c.DebugMode = f.debugMode
+	c.TestMode = f.testMode
+}
+
+// settingsFiles holds config/local.json and the per-user secrets file as loaded for
+// one save. Load errors are kept per file: a corrupt file is set aside and rewritten
+// on save, an unreadable one is left alone and reported (#507).
+type settingsFiles struct {
+	local      *arxbase.LocalConfig
+	localErr   error
+	secrets    *arxbase.SecretsConfig
+	secretsErr error
+}
+
+func loadSettingsFiles() *settingsFiles {
+	var s settingsFiles
+	s.local, s.localErr = arxbase.LoadLocal()
+	if s.local == nil {
+		s.local = &arxbase.LocalConfig{}
+	}
+	s.secrets, s.secretsErr = arxbase.LoadSecrets()
+	if s.secrets == nil {
+		s.secrets = &arxbase.SecretsConfig{}
+	}
+	return &s
+}
+
+// settingsConnectResult is what the connect phase did. attempted is false when
+// there was no password to connect with.
+type settingsConnectResult struct {
+	attempted bool
+	connErr   *arxdb.ConnectErrorInfo
+	swapped   bool
+}
+
+// connectAndSwap dials the database with the candidate config cfg and, on success,
+// swaps the connection in together with the new live config and records the typed
+// passwords in secrets.
+//
+// It connects with the active profile's password: prefer a freshly-entered value,
+// then the stored one. This lets test-mode toggles take effect immediately
+// without re-entering credentials. In test mode the test password wins and
+// falls back to the prod password when unset (mirrors Base.activePassword).
+//
+// An unauthenticated caller reaches this handler when the DB is unusable — no
+// connection at all, or h.dbConnError set (#852) — or, since #401, when signed
+// out on a live connection (RequireConnectionEditor). Such a
+// caller must not be able to point db_server at an arbitrary host and have
+// the app dial it with the *stored* password: that hands the secret to the
+// attacker's endpoint, which is exactly what #748 blocked. So the
+// blank-means-reuse-stored-password convenience is limited to a logged-in
+// admin; anonymous callers must type the password to trigger any connect.
+//
+// Signed out on a live connection (#401) must type the password too: a blank
+// one would let anyone with local access reconnect or flip Test Mode — swapping
+// the database under every signed-in session — using the stored secret.
+func (h *Handler) connectAndSwap(ctx context.Context, f *settingsForm, cfg *arxbase.Config, secrets *arxbase.SecretsConfig, authenticated bool) settingsConnectResult {
+	connectWith := selectConnectPassword(cfg.TestMode, authenticated, f.testPassword, cfg.TestDBPassword, f.password, cfg.DBPassword)
+	if f.restricted {
 		// Persist only the password that belongs to the profile this connect used, so
 		// the unchecked one for the inactive profile can't be overwritten.
 		if cfg.TestMode {
-			password = ""
+			f.password = ""
 		} else {
-			testPassword = ""
+			f.testPassword = ""
 		}
 	}
-
-	var connErr *arxdb.ConnectErrorInfo
-	dbSwapped := false
-	if connectWith != "" {
-		dsn := cfg.BuildDSN(connectWith)
-		newDB, err := h.connectDB(dsn)
-		if err != nil {
-			info := arxdb.ClassifyConnectError(err, cfg.ActiveUser(), connectWith, dsn)
-			connErr = &info
-			log.Printf("settings: database connection failed [%s]: %s", info.Code, info.Details)
-		} else {
-			var old *dbConn
-			if password != "" {
-				secrets.DBPassword = password
-			}
-			if testPassword != "" {
-				secrets.TestDBPassword = testPassword
-			}
-			h.update(func(s *runtimeState) {
-				old = s.conn
-				applyCfg(s.cfg)
-				s.conn = newDBConn(newDB, dsn)
-				if password != "" {
-					s.cfg.DBPassword = password
-				}
-				if testPassword != "" {
-					s.cfg.TestDBPassword = testPassword
-				}
-			})
-			dbSwapped = true
-			h.reloadDBState(r.Context())
-			old.close()
+	res := settingsConnectResult{attempted: connectWith != ""}
+	if !res.attempted {
+		return res
+	}
+	dsn := cfg.BuildDSN(connectWith)
+	newDB, err := h.connectDB(dsn)
+	if err != nil {
+		info := arxdb.ClassifyConnectError(err, cfg.ActiveUser(), connectWith, dsn)
+		res.connErr = &info
+		log.Printf("settings: database connection failed [%s]: %s", info.Code, info.Details)
+		return res
+	}
+	var old *dbConn
+	if f.password != "" {
+		secrets.DBPassword = f.password
+	}
+	if f.testPassword != "" {
+		secrets.TestDBPassword = f.testPassword
+	}
+	h.update(func(s *runtimeState) {
+		old = s.conn
+		f.applyToConfig(s.cfg)
+		s.conn = newDBConn(newDB, dsn)
+		if f.password != "" {
+			s.cfg.DBPassword = f.password
 		}
-	}
-	if !dbSwapped && !restricted {
-		h.update(func(s *runtimeState) { applyCfg(s.cfg) })
-	}
+		if f.testPassword != "" {
+			s.cfg.TestDBPassword = f.testPassword
+		}
+	})
+	res.swapped = true
+	h.reloadDBState(ctx)
+	old.close()
+	return res
+}
 
+// persistSettingsFiles writes config/local.json and the secrets file, clears the
+// matching load warnings, and returns the failures joined for display ("" when both
+// were written).
+func (h *Handler) persistSettingsFiles(files *settingsFiles) string {
 	var saveErrs []string
-	if dbSwapped || !restricted {
-		localErr := arxbase.SaveLocalAfterLoad(local, localLoadErr)
-		if localErr != nil {
-			log.Printf("warning: could not save local config: %v", localErr)
-			saveErrs = append(saveErrs, "Could not save config/local.json: "+localErr.Error())
-		}
-		secretsErr := arxbase.SaveSecretsAfterLoad(secrets, secretsLoadErr)
-		if secretsErr != nil {
-			log.Printf("warning: could not save secrets config: %v", secretsErr)
-			saveErrs = append(saveErrs, "Could not save the per-user secrets file: "+secretsErr.Error())
-		}
-		h.update(func(s *runtimeState) {
-			if localErr == nil {
-				s.cfg.LocalLoadError = ""
-			}
-			if secretsErr == nil {
-				s.cfg.SecretsLoadError = ""
-			}
-		})
+	localErr := arxbase.SaveLocalAfterLoad(files.local, files.localErr)
+	if localErr != nil {
+		log.Printf("warning: could not save local config: %v", localErr)
+		saveErrs = append(saveErrs, "Could not save config/local.json: "+localErr.Error())
 	}
-	saveErr := strings.Join(saveErrs, "; ")
+	secretsErr := arxbase.SaveSecretsAfterLoad(files.secrets, files.secretsErr)
+	if secretsErr != nil {
+		log.Printf("warning: could not save secrets config: %v", secretsErr)
+		saveErrs = append(saveErrs, "Could not save the per-user secrets file: "+secretsErr.Error())
+	}
+	h.update(func(s *runtimeState) {
+		if localErr == nil {
+			s.cfg.LocalLoadError = ""
+		}
+		if secretsErr == nil {
+			s.cfg.SecretsLoadError = ""
+		}
+	})
+	return strings.Join(saveErrs, "; ")
+}
 
-	if connErr != nil {
+// settingsSaveOutcome is everything the final response of SettingsSave depends on.
+type settingsSaveOutcome struct {
+	restricted, authenticated, testModeChanged bool
+	connect                                    settingsConnectResult
+	saveErr                                    string
+}
+
+// respondSettingsSave renders or redirects once the connect and file writes are done.
+func (h *Handler) respondSettingsSave(w http.ResponseWriter, r *http.Request, o settingsSaveOutcome) {
+	if o.connect.connErr != nil {
 		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{
-			"Error":          connErr.Message,
-			"ConnErrCode":    connErr.Code,
-			"ConnErrDetails": connErr.Details,
-			"SaveError":      saveErr,
+			"Error":          o.connect.connErr.Message,
+			"ConnErrCode":    o.connect.connErr.Code,
+			"ConnErrDetails": o.connect.connErr.Details,
+			"SaveError":      o.saveErr,
 		}))
 		return
 	}
 
-	if !authenticated && connectWith == "" {
+	if !o.authenticated && !o.connect.attempted {
 		// No connect was attempted: the other fields are saved, but an
-		// anonymous caller has to supply the password (see above).
+		// anonymous caller has to supply the password (see connectAndSwap).
 		msg := "Settings saved, but not connected: enter your database password to connect."
-		if restricted {
+		if o.restricted {
 			msg = "Nothing was saved: enter your database password to change the connection."
 		}
-		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": msg, "SaveError": saveErr}))
+		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": msg, "SaveError": o.saveErr}))
 		return
 	}
 
-	if restricted {
+	if o.restricted {
 		msg := "Connection settings saved."
-		if testModeChanged {
+		if o.testModeChanged {
 			msg = "Connection settings saved. Active database is now " + h.cfg().ActiveDBName() + "."
 		}
-		if saveErr != "" {
-			msg += " " + saveErr
+		if o.saveErr != "" {
+			msg += " " + o.saveErr
 		}
 		http.Redirect(w, r, "/login?notice="+url.QueryEscape(msg), http.StatusSeeOther)
 		return
 	}
 
-	if testModeChanged && dbSwapped {
+	if o.testModeChanged && o.connect.swapped {
 		// Auth is per-database: each DB has its own users table, so the
 		// current session does not identify a real user in the database we
 		// just switched to. Clear it and force a re-login so writes are
@@ -724,8 +786,8 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 		delete(sess.Values, "csrf_token")
 		sess.Save(r, w)
 		msg := "Test Mode switched the active database to " + h.cfg().ActiveDBName() + ". Please sign in again."
-		if saveErr != "" {
-			msg += " " + saveErr
+		if o.saveErr != "" {
+			msg += " " + o.saveErr
 		}
 		http.Redirect(w, r, "/login?notice="+url.QueryEscape(msg), http.StatusSeeOther)
 		return
@@ -736,37 +798,68 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 	// when h.database() != nil (RequireAuthOnceConnected only stashes a user
 	// once the connection is usable) — so this is always a redirect home, unless a
 	// config file could not be saved.
-	if saveErr != "" {
-		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"SaveError": saveErr}))
+	if o.saveErr != "" {
+		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"SaveError": o.saveErr}))
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// SettingsSave saves the main Settings form in phases: parse, pin restricted fields,
+// update the local config file contents, connect and swap, write the files, respond.
+func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
+	f := parseSettingsForm(r, h.signedOutConnection(r))
+	if err := f.restrict(h.cfg()); err != nil {
+		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": err.Error()}))
+		return
+	}
+
+	files := loadSettingsFiles()
+	f.applyToLocal(files.local)
+	testModeChanged := f.testMode != h.cfg().TestMode
+
+	// Dial with a candidate copy so the live snapshot only changes once, together
+	// with the connection swap (or on its own if there's nothing to connect).
+	cfg := *h.cfg()
+	f.applyToConfig(&cfg)
+	authenticated := h.currentUser(r) != nil
+	connect := h.connectAndSwap(r.Context(), f, &cfg, files.secrets, authenticated)
+	if !connect.swapped && !f.restricted {
+		h.update(func(s *runtimeState) { f.applyToConfig(s.cfg) })
+	}
+
+	var saveErr string
+	if connect.swapped || !f.restricted {
+		saveErr = h.persistSettingsFiles(files)
+	}
+
+	h.respondSettingsSave(w, r, settingsSaveOutcome{
+		restricted:      f.restricted,
+		authenticated:   authenticated,
+		testModeChanged: testModeChanged,
+		connect:         connect,
+		saveErr:         saveErr,
+	})
 }
 
 // SettingsPreferencesSave persists the logged-in user's per-user PO defaults
 // (Settings → My Preferences tab, issue #463). It has its own endpoint so this
 // partial form can't blank the fields the main settings form writes.
 func (h *Handler) SettingsPreferencesSave(w http.ResponseWriter, r *http.Request) {
-	u := h.currentUser(r)
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	contactID, _ := strconv.Atoi(r.FormValue("po_default_contact_id"))
-	receiverID, _ := strconv.Atoi(r.FormValue("po_default_receiver_id"))
-
-	// The service stores 0 as NULL so an unset default leaves new POs' receiver/contact blank.
-	if err := h.users().SetPODefaults(r.Context(), u.ID, contactID, receiverID); err != nil {
+	renderErr := func(w http.ResponseWriter, r *http.Request, err error) bool {
 		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{
 			"Error": "Could not save preferences: " + err.Error(),
 		}))
-		return
+		return true
 	}
-
-	// User rows are cached (auth.go); drop the stale entry so the redirect below
-	// re-reads the new defaults (currentUser is resolved once per request).
-	h.invalidateUserCache(u.ID)
-	http.Redirect(w, r, "/settings#preferences", http.StatusSeeOther)
+	h.savePref(w, r, http.StatusSeeOther, renderErr, func(r *http.Request) prefSetter {
+		contactID, _ := strconv.Atoi(r.FormValue("po_default_contact_id"))
+		receiverID, _ := strconv.Atoi(r.FormValue("po_default_receiver_id"))
+		// The service stores 0 as NULL so an unset default leaves new POs' receiver/contact blank.
+		return func(ctx context.Context, id int) error {
+			return h.users().SetPODefaults(ctx, id, contactID, receiverID)
+		}
+	})
 }
 
 func (h *Handler) SettingsBackup(w http.ResponseWriter, r *http.Request) {
@@ -796,6 +889,13 @@ func (h *Handler) SettingsBackup(w http.ResponseWriter, r *http.Request) {
 // starting with it is excluded from the backup (#119); name new credential keys
 // with it.
 const appConfigSecretPrefix = "secret_"
+
+// app_config keys written by the handlers in this file. digikeyClientSecretKey,
+// partNumberingKey and numberingDocKey are declared next to the code that owns them.
+const (
+	companyLogoKey     = "company_logo"
+	digikeyClientIDKey = "digikey_client_id"
+)
 
 // digikeyClientSecretKey is the app_config key the DigiKey OAuth client secret is
 // stored under. Note this is the storage key, not the form field of the same name
