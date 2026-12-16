@@ -9,7 +9,6 @@ import (
 
 	"arx/internal/inventory"
 	"arx/internal/records"
-	"github.com/shopspring/decimal"
 )
 
 // Lot control (#676, part of the #568 lot epic). A lot is one batch instance of a
@@ -19,73 +18,7 @@ import (
 // (#687); lot_description carries the human-readable provenance. The genealogy
 // table records which parent (component) lots were consumed into a child (output) lot.
 
-// LotOption is one active lot of a part, offered in the build form's per-component
-// lot picker. Label is a human-readable identifier (lot number + vendor/PO hint).
-type LotOption = inventory.LotOption
-
-// lotCreateArgs groups createLot's free-text fields so a positional call can't
-// silently swap VendorLot and Description (both are plain strings).
-type lotCreateArgs = inventory.LotCreate
-
-// createLot inserts one lot row inside the caller's tx and returns its new id.
-// poLineID is nil for manufactured (build) lots. args.LotNumber == "" (auto-issued
-// lots) defers to the lot's own id, guaranteed unique by construction (#687) — a
-// second UPDATE sets it once the id is known post-insert.
-func (h *Handler) createLot(ctx context.Context, tx *txLogger, partID int, args lotCreateArgs, poLineID *int) (int, error) {
-	return inventory.New(tx).CreateLot(ctx, partID, args, poLineID)
-}
-
-// activeLotsForPart returns a part's active lots, newest first, for the build
-// form's component lot picker. Empty (not an error) when the part has no active lot.
-func (h *Handler) activeLotsForPart(ctx context.Context, partID int) ([]LotOption, error) {
-	return h.inventory().ListActiveLots(ctx, partID)
-}
-
-// lotBelongsToPart reports whether lotID is an active lot of partID — guards the
-// build's genealogy writes against a forged or stale lot selection in the POST.
-func (h *Handler) lotBelongsToPart(ctx context.Context, tx *txLogger, lotID, partID int) (bool, error) {
-	return inventory.New(tx).LotBelongsToPart(ctx, lotID, partID)
-}
-
-// recordGenealogy inserts one genealogy edge linking a consumed parent (component)
-// lot to the child (output) lot it fed, inside the caller's tx. Lot→lot only; unit
-// endpoints (parent_unit_id/child_unit_id) are written from slice 8 (#736).
-func (h *Handler) recordGenealogy(ctx context.Context, tx *txLogger, parentLotID, childLotID int, qtyConsumed decimal.Decimal) error {
-	return inventory.New(tx).RecordGenealogy(ctx, parentLotID, childLotID, qtyConsumed)
-}
-
 // ── Lots view (#676) ─────────────────────────────────────────────────────────
-
-// LotRow is one lot in the Lots detail tab list and the header of a genealogy trace.
-// LotDescription is the human-readable provenance stored at creation (#687): "PO
-// <number>" for a purchased lot, "Build #<id>" for a manufactured one, "Manual
-// entry" for one created directly on the inventory adjustment tab.
-type LotRow = inventory.LotRow
-
-// lotsForPart returns every lot of a part, newest first, for the Lots detail tab list.
-func (h *Handler) lotsForPart(ctx context.Context, partID int) ([]LotRow, error) {
-	return h.inventory().ListPartLots(ctx, partID)
-}
-
-// recentPartLots returns the most recent lots for a part, newest first, capped
-// at limit, and the part's total lot count, for the Part dashboard "Lots" card (#798).
-func (h *Handler) recentPartLots(ctx context.Context, partID int, limit int) ([]LotRow, int, error) {
-	return h.inventory().ListRecentPartLots(ctx, partID, limit)
-}
-
-func (h *Handler) buildCountForPart(ctx context.Context, partID int) (int, error) {
-	return h.inventory().CountPartBuilds(ctx, partID)
-}
-
-// fetchLotRow loads a single lot for the genealogy trace header. ok=false (nil
-// error) when the lot does not exist.
-func (h *Handler) fetchLotRow(ctx context.Context, lotID int) (LotRow, bool, error) {
-	return h.inventory().GetLot(ctx, lotID)
-}
-
-// TraceNode is one lot OR unit in a genealogy trace (#746), flattened with Depth for
-// indented rendering — see inventory.TraceNode.
-type TraceNode = inventory.TraceNode
 
 // traceRoot is one starting node (a lot or a unit) for a genealogy walk.
 type traceRoot struct {
@@ -94,7 +27,7 @@ type traceRoot struct {
 }
 
 // genealogyTrace walks the genealogy table from a single root — see genealogyTraceRoots.
-func (h *Handler) genealogyTrace(ctx context.Context, rootID int, rootType string, ancestors bool) ([]TraceNode, error) {
+func (h *Handler) genealogyTrace(ctx context.Context, rootID int, rootType string, ancestors bool) ([]inventory.TraceNode, error) {
 	return h.genealogyTraceRoots(ctx, []traceRoot{{rootID, rootType}}, ancestors)
 }
 
@@ -106,7 +39,7 @@ func (h *Handler) genealogyTrace(ctx context.Context, rootID int, rootType strin
 // falsely conflate a lot and a unit that share the same id. Multiple roots let a unit
 // be traced together with its lot (#746): a lot_serial unit's as-built components are
 // its lot's, so its birth certificate seeds from both the unit and the lot it belongs to.
-func (h *Handler) genealogyTraceRoots(ctx context.Context, roots []traceRoot, ancestors bool) ([]TraceNode, error) {
+func (h *Handler) genealogyTraceRoots(ctx context.Context, roots []traceRoot, ancestors bool) ([]inventory.TraceNode, error) {
 	rs := make([]inventory.TraceRoot, len(roots))
 	for i, rt := range roots {
 		rs[i] = inventory.TraceRoot{ID: rt.id, NodeType: rt.nodeType}
@@ -117,10 +50,10 @@ func (h *Handler) genealogyTraceRoots(ctx context.Context, roots []traceRoot, an
 // PartLots — GET /part/{id}/lots. Lists a lot-controlled part's lots, each linking
 // to its genealogy trace.
 func (h *Handler) PartLots(w http.ResponseWriter, r *http.Request) {
-	var lots []LotRow
+	var lots []inventory.LotRow
 	var hasSources map[int]bool
 	data, _, ok := h.partTab(w, r, "lots", func(ctx context.Context, pid int) (err error) {
-		if lots, err = h.lotsForPart(ctx, pid); err != nil {
+		if lots, err = h.inventory().ListPartLots(ctx, pid); err != nil {
 			return pageErr("Error retrieving lots", err)
 		}
 		lotIDs := make([]int, len(lots))
@@ -149,7 +82,7 @@ func (h *Handler) PartLotTrace(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	lot, found, err := h.fetchLotRow(r.Context(), lotID)
+	lot, found, err := h.inventory().GetLot(r.Context(), lotID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving lot: "+err.Error())
 		return
@@ -158,9 +91,9 @@ func (h *Handler) PartLotTrace(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Lot not found for this part")
 		return
 	}
-	var ancestors, descendants []TraceNode
+	var ancestors, descendants []inventory.TraceNode
 	var typeOptions []string
-	var units []UnitRow
+	var units []inventory.UnitRow
 	if err := parallel(r.Context(),
 		func(ctx context.Context) (err error) {
 			ancestors, err = h.genealogyTrace(ctx, lotID, "lot", true)
@@ -216,7 +149,7 @@ func (h *Handler) LotEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	lot, found, err := h.fetchLotRow(r.Context(), lotID)
+	lot, found, err := h.inventory().GetLot(r.Context(), lotID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving lot: "+err.Error())
 		return
@@ -240,7 +173,7 @@ func (h *Handler) LotUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	lot, found, err := h.fetchLotRow(r.Context(), lotID)
+	lot, found, err := h.inventory().GetLot(r.Context(), lotID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving lot: "+err.Error())
 		return
@@ -305,7 +238,7 @@ type lotListRow struct {
 	Active   bool   `json:"active"`
 }
 
-func lotListRows(lots []LotRow, loc *time.Location) []lotListRow {
+func lotListRows(lots []inventory.LotRow, loc *time.Location) []lotListRow {
 	out := make([]lotListRow, len(lots))
 	for i, l := range lots {
 		out[i] = lotListRow{ID: l.ID, PartID: l.PartID, Lot: l.LotNumber, Vendor: l.VendorLot, LotDesc: l.LotDescription,
@@ -327,7 +260,7 @@ type unitListRow struct {
 	Active   bool   `json:"active"`
 }
 
-func unitListRows(units []UnitRow, loc *time.Location) []unitListRow {
+func unitListRows(units []inventory.UnitRow, loc *time.Location) []unitListRow {
 	out := make([]unitListRow, len(units))
 	for i, u := range units {
 		out[i] = unitListRow{ID: u.ID, PartID: u.PartID, SN: u.SerialNumber, PN: u.PartNumber, PartDesc: u.PartDescription,

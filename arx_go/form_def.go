@@ -94,7 +94,7 @@ func (h *Handler) FormDef(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.renderRecords(w, r, "form_def.html", map[string]any{
+	h.render(w, r, "records/form_def.html", map[string]any{
 		"Form":        form,
 		"Steps":       steps,
 		"HasArchived": hasArchived,
@@ -305,12 +305,12 @@ func (h *Handler) EditFormDef(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	namedQueries, err := h.listNamedQueries(r.Context())
+	namedQueries, err := h.records().ListActiveNamedQueries(r.Context())
 	if err != nil {
 		log.Printf("warning: could not load named queries for def editor: %v", err)
 	}
 
-	h.renderRecords(w, r, "form_def_edit.html", map[string]any{
+	h.render(w, r, "records/form_def_edit.html", map[string]any{
 		"Form":         form,
 		"Steps":        steps,
 		"HasArchived":  hasArchived,

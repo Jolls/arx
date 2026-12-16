@@ -61,6 +61,10 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, da
 			data["Favicon"] = icon
 			data["FaviconType"] = "image/svg+xml"
 		}
+		if tab == "records" {
+			data["Title"] = "Arx: Test Records"
+			data["ExtraScript"] = "/static/records/app.js"
+		}
 	}
 	tmpl := h.tmpl(w, "layout:"+page)
 	if tmpl == nil {

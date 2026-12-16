@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.131] - 2026-12-15
+### Changed
+- Handlers call the inventory, reports, records and parts services directly instead of through one-line wrappers and type aliases; auth goes through a new `h.users()` accessor, the four Settings user toggles share one `toggleUser` factory, and `RequireAdmin`/`RequireAdminJSON` share one `requireAdmin` builder. Lint tests block new pass-through wrappers and aliases ([#512](https://github.com/Jolls/arx/issues/512))
+- Test-record pages render through the core template set with `render`/`renderPrint`; the separate records template set and its `renderRecords`/`renderPrintRecords` renderers are gone, and the records date helpers are renamed `formatDateTimePtr`/`formatDateTimeInput` ([#511](https://github.com/Jolls/arx/issues/511))
+- Fewer database round trips on page loads: Settings drops from 8 to 2 by reading everything in one parallel group; the part BOM tab loads the primary attachment with the part header, and the part transactions tab reads lots alongside the ledger (1 round trip each); startup and a connection change reload cached state in parallel ([#514](https://github.com/Jolls/arx/issues/514))
+
 ## [0.8.130] - 2026-12-15
 ### Changed
 - The non-parts domains (records, forms, suppliers, contacts, POs, settings users) use `pathID`/`pathIDJSON`/`loadErr`, and page maps no longer pass the `TestMode`/`CSRFToken` keys that `render`/`renderRecords` already set; a lint test enforces both across `arx_go`. A non-numeric path id on the converted endpoints (records, forms, popouts, PO-line rows, supplier attachment delete, settings users) now shows the 404 page (JSON endpoints: 404 `{"error":"Not found"}`) instead of a plain-text 404, or a 400 for the form-history and record attach-step endpoints. Supplier/contact load failures read "Error loading supplier/contact: …" ([#531](https://github.com/Jolls/arx/issues/531))

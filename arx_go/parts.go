@@ -26,6 +26,7 @@ import (
 
 	"arx/arx_go/models"
 	"arx/internal/attachments"
+	"arx/internal/inventory"
 	"arx/internal/parts"
 	"arx/internal/records"
 	"arx/internal/urlutil"
@@ -45,6 +46,10 @@ func (h *Handler) fetchPartBasic(ctx context.Context, id int) (models.Part, erro
 		TrackingMode: b.TrackingMode, IsLotTracked: models.TracksLots(b.TrackingMode)}
 	if urlutil.IsLocalFile(b.ThumbFile) {
 		p.ThumbnailURL = urlutil.LocalFileURL(b.ThumbFile, "/local/")
+	}
+	if b.PrimaryAttID != nil {
+		p.PrimaryAtt = &models.Attachment{ID: *b.PrimaryAttID, FileName: b.PrimaryAttFileName,
+			Category: b.PrimaryAttCategory, PartRevision: b.PrimaryAttRevision}
 	}
 	return p, nil
 }
@@ -174,9 +179,9 @@ func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
 		prefPrice    *decimal.Decimal
 		recentPOs    []parts.RecentPO
 		recentTxns   []partTxnSummary
-		recentLots   []LotRow
+		recentLots   []inventory.LotRow
 		lotCount     int
-		recentUnits  []UnitRow
+		recentUnits  []inventory.UnitRow
 		unitCount    int
 		buildCount   int
 		prefSupplier *preferredSupplierSummary
@@ -211,19 +216,19 @@ func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
 		},
 		func(ctx context.Context) error {
 			if p.ShowLots() {
-				recentLots, lotCount, _ = h.recentPartLots(ctx, p.ID, 5)
+				recentLots, lotCount, _ = h.inventory().ListRecentPartLots(ctx, p.ID, 5)
 			}
 			return nil
 		},
 		func(ctx context.Context) error {
 			if p.ShowUnits() {
-				recentUnits, unitCount, _ = h.recentPartUnits(ctx, p.ID, 5)
+				recentUnits, unitCount, _ = h.inventory().ListRecentPartUnits(ctx, p.ID, 5)
 			}
 			return nil
 		},
 		func(ctx context.Context) error {
 			if p.ShowBuild() {
-				buildCount, _ = h.buildCountForPart(ctx, p.ID)
+				buildCount, _ = h.inventory().CountPartBuilds(ctx, p.ID)
 			}
 			return nil
 		},
@@ -312,9 +317,9 @@ func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
 
 // newPartFormLookups loads what the create form needs besides the part itself.
 // Both are optional on the page, so failures leave them empty.
-func (h *Handler) newPartFormLookups(ctx context.Context) (units []UnitOption, doc *parts.PartRef) {
+func (h *Handler) newPartFormLookups(ctx context.Context) (units []parts.UOM, doc *parts.PartRef) {
 	_ = parallel(ctx,
-		func(ctx context.Context) error { units, _ = h.fetchUnits(ctx); return nil },
+		func(ctx context.Context) error { units, _ = h.parts().ListUOMs(ctx); return nil },
 		func(ctx context.Context) error { doc, _ = h.numberingDoc(ctx); return nil },
 	)
 	return units, doc
@@ -448,7 +453,7 @@ func (h *Handler) PartEdit(w http.ResponseWriter, r *http.Request) {
 	// fetchPartFull doesn't select this (#56); carry it over from the
 	// fetchPartBasic-backed p above rather than a third query.
 	full.ThumbnailURL = p.ThumbnailURL
-	units, _ := h.fetchUnits(r.Context())
+	units, _ := h.parts().ListUOMs(r.Context())
 	data["Part"] = full
 	data["IsNew"] = false
 	data["Units"] = units
@@ -482,7 +487,7 @@ func (h *Handler) renderPartEditError(w http.ResponseWriter, r *http.Request, ms
 	if !ok {
 		return
 	}
-	units, _ := h.fetchUnits(r.Context())
+	units, _ := h.parts().ListUOMs(r.Context())
 	pf := partFromForm(r)
 	h.applyCategoryTabs(r.Context(), &pf)
 	pf.ThumbnailURL = p.ThumbnailURL
@@ -661,7 +666,7 @@ func (h *Handler) PartBOM(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data["PrimaryAtt"] = h.partPrimaryAttachment(r.Context(), p)
+	data["PrimaryAtt"] = p.PrimaryAtt
 	data["BOMItems"] = items
 	data["BOMTotal"] = bomTotal
 	h.render(w, r, "parts/part_bom.html", data)

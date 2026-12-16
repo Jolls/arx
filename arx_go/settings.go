@@ -17,7 +17,6 @@ import (
 	"arx/arx_go/models"
 	"arx/internal/folderpick"
 	"arx/internal/parts"
-	"arx/internal/auth"
 	arxbase "arx/internal/config"
 	arxdb "arx/internal/db"
 	"arx/internal/settings"
@@ -108,23 +107,19 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-type contactOption = settings.Option
-
-type supplierOption = settings.Option
-
 // fetchContactOptions returns active contacts for the Default Contact dropdown.
 // When companyID > 0 it is scoped to that company's contacts (the configured
 // default receiver); companyID == 0 returns all contacts as a fallback.
-func (h *Handler) fetchContactOptions(r *http.Request, companyID int) []contactOption {
-	opts, err := settings.New(handlerDB{h}).ContactOptions(r.Context(), companyID)
+func (h *Handler) fetchContactOptions(ctx context.Context, companyID int) []settings.Option {
+	opts, err := settings.New(handlerDB{h}).ContactOptions(ctx, companyID)
 	if err != nil {
 		return nil
 	}
 	return opts
 }
 
-func (h *Handler) fetchSupplierOptions(r *http.Request) []supplierOption {
-	opts, err := settings.New(handlerDB{h}).SupplierOptions(r.Context())
+func (h *Handler) fetchSupplierOptions(ctx context.Context) []settings.Option {
+	opts, err := settings.New(handlerDB{h}).SupplierOptions(ctx)
 	if err != nil {
 		return nil
 	}
@@ -138,8 +133,8 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 	var namedQueriesError string
 	var partNumberingPreview string
 	// Per-user PO defaults for the My Preferences tab (issue #463).
-	var poContacts []contactOption
-	var poSuppliers []supplierOption
+	var poContacts []settings.Option
+	var poSuppliers []settings.Option
 	var poReceiverName string
 	var poContactID, poReceiverID int
 	var attachmentCategories string
@@ -154,19 +149,10 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 	landingRoutePref := "/"
 	timezonePref := defaultTimezone
 	if h.database() != nil && !connectionOnly {
-		attachmentCategories = strings.Join(h.loadAttachmentCategories(r.Context()), ",")
-		partNumbering = h.loadBaseNumberConfig(r.Context())
-		if u := h.currentUser(r); u != nil {
+		u := h.currentUser(r)
+		if u != nil {
 			poContactID = u.DefaultPOContactID
 			poReceiverID = u.DefaultPOReceiverID
-			poContacts = h.fetchContactOptions(r, poReceiverID)
-			poSuppliers = h.fetchSupplierOptions(r)
-			for _, s := range poSuppliers {
-				if s.ID == poReceiverID {
-					poReceiverName = s.Name
-					break
-				}
-			}
 			if isValidAccentTheme(u.AccentColor) {
 				accentColor = u.AccentColor
 			}
@@ -175,20 +161,49 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 				timezonePref = u.Timezone
 			}
 		}
-		var err error
-		users, err = h.listUsers(r.Context())
-		if err != nil {
-			usersError = "could not load users: " + err.Error()
-		}
-		namedQueries, err = h.loadNamedQueriesFull(r.Context())
-		if err != nil {
-			namedQueriesError = "could not load named queries: " + err.Error()
-		}
-		// Neither read is fatal to the page, so both branches return nil.
+		// One parallel group (#514). No read is fatal to the page, so every branch
+		// returns nil and a failure degrades only its own card.
 		_ = parallel(r.Context(),
+			func(ctx context.Context) error {
+				attachmentCategories = strings.Join(h.loadAttachmentCategories(ctx), ",")
+				return nil
+			},
+			func(ctx context.Context) error { partNumbering = h.loadBaseNumberConfig(ctx); return nil },
+			func(ctx context.Context) error {
+				if u != nil {
+					poContacts = h.fetchContactOptions(ctx, poReceiverID)
+				}
+				return nil
+			},
+			func(ctx context.Context) error {
+				if u != nil {
+					poSuppliers = h.fetchSupplierOptions(ctx)
+				}
+				return nil
+			},
+			func(ctx context.Context) error {
+				var err error
+				if users, err = h.listUsers(ctx); err != nil {
+					usersError = "could not load users: " + err.Error()
+				}
+				return nil
+			},
+			func(ctx context.Context) error {
+				var err error
+				if namedQueries, err = h.loadNamedQueriesFull(ctx); err != nil {
+					namedQueriesError = "could not load named queries: " + err.Error()
+				}
+				return nil
+			},
 			func(ctx context.Context) error { partNumberingPreview, _ = h.nextBaseNumber(ctx); return nil },
 			func(ctx context.Context) error { numberingDoc, numberingDocErr = h.numberingDoc(ctx); return nil },
 		)
+		for _, s := range poSuppliers {
+			if s.ID == poReceiverID {
+				poReceiverName = s.Name
+				break
+			}
+		}
 	}
 
 	connected := h.database() != nil
@@ -348,7 +363,7 @@ func (h *Handler) SettingsAccentColorSave(w http.ResponseWriter, r *http.Request
 		http.Redirect(w, r, "/settings#preferences", http.StatusFound)
 		return
 	}
-	if err := auth.New(handlerDB{h}).SetAccentColor(r.Context(), u.ID, color); err != nil {
+	if err := h.users().SetAccentColor(r.Context(), u.ID, color); err != nil {
 		log.Printf("warning: could not save accent_color: %v", err)
 	}
 	h.invalidateUserCache(u.ID)
@@ -371,7 +386,7 @@ func (h *Handler) SettingsTimezoneSave(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/settings#preferences", http.StatusFound)
 		return
 	}
-	if err := auth.New(handlerDB{h}).SetTimezone(r.Context(), u.ID, tz); err != nil {
+	if err := h.users().SetTimezone(r.Context(), u.ID, tz); err != nil {
 		log.Printf("warning: could not save timezone: %v", err)
 	}
 	h.invalidateUserCache(u.ID)
@@ -404,7 +419,7 @@ func (h *Handler) SettingsDefaultRouteSave(w http.ResponseWriter, r *http.Reques
 		http.Redirect(w, r, "/settings#preferences", http.StatusFound)
 		return
 	}
-	if err := auth.New(handlerDB{h}).SetDefaultRoute(r.Context(), u.ID, route); err != nil {
+	if err := h.users().SetDefaultRoute(r.Context(), u.ID, route); err != nil {
 		log.Printf("warning: could not save default_route: %v", err)
 	}
 	h.invalidateUserCache(u.ID)
@@ -635,10 +650,7 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 				}
 			})
 			dbSwapped = true
-			h.CheckSchemaVersion(r.Context())
-			h.loadCompanyLogo(r.Context())
-			h.loadPartCategories(r.Context())
-			h.loadDigiKeyCredentials(r.Context())
+			h.reloadDBState(r.Context())
 			old.close()
 		}
 	}
@@ -744,7 +756,7 @@ func (h *Handler) SettingsPreferencesSave(w http.ResponseWriter, r *http.Request
 	receiverID, _ := strconv.Atoi(r.FormValue("po_default_receiver_id"))
 
 	// The service stores 0 as NULL so an unset default leaves new POs' receiver/contact blank.
-	if err := auth.New(handlerDB{h}).SetPODefaults(r.Context(), u.ID, contactID, receiverID); err != nil {
+	if err := h.users().SetPODefaults(r.Context(), u.ID, contactID, receiverID); err != nil {
 		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{
 			"Error": "Could not save preferences: " + err.Error(),
 		}))

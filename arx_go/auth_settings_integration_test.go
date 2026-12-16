@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"arx/internal/settings"
 )
 
 // Characterization tests for the auth + settings handlers (#251, #247, #224): gaps the older
@@ -297,6 +299,26 @@ func TestIntegration_AuthToggle_MissingUserIsSilentSuccess(t *testing.T) {
 	}
 }
 
+// TestIntegration_AuthToggle_InvalidatesCache: every toggle evicts the target's cached
+// user after a successful flip (only toggle-active pinned this before #512).
+func TestIntegration_AuthToggle_InvalidatesCache(t *testing.T) {
+	h, done := liveHandler(t)
+	t.Cleanup(done)
+	const id = 987654321 // no such user: the flip updates 0 rows and succeeds
+	for name, fn := range map[string]func(http.ResponseWriter, *http.Request){
+		"active": h.SettingsUsersToggleActive, "approve": h.SettingsUsersToggleApprove,
+		"approve-records": h.SettingsUsersToggleApproveRecords, "admin": h.SettingsUsersToggleAdmin,
+	} {
+		h.userCache[id] = &userCacheEntry{user: &User{ID: id}, expires: time.Now().Add(time.Minute)}
+		rec := httptest.NewRecorder()
+		fn(rec, withUserID(adminCtx(postForm("/settings/users/987654321/x", url.Values{})), id))
+		assertStatus(t, name, rec, http.StatusSeeOther)
+		if _, ok := h.userCache[id]; ok {
+			t.Errorf("toggle-%s: cache entry still present after a successful flip", name)
+		}
+	}
+}
+
 func TestIntegration_SettingsPrefs_SaveAndInvalid(t *testing.T) {
 	h, done := liveHandler(t)
 	t.Cleanup(done)
@@ -414,11 +436,11 @@ func TestIntegration_SettingsOptions_ContactsAndSuppliers(t *testing.T) {
 	ins("ZZ-auth-null", co, nil)
 	stray := ins("ZZ-auth-other", other, true)
 
-	scoped := h.fetchContactOptions(req, co)
-	if want := []contactOption{{ID: amy, Name: "ZZ-auth-amy"}, {ID: zed, Name: "ZZ-auth-zed"}}; !reflect.DeepEqual(scoped, want) {
+	scoped := h.fetchContactOptions(req.Context(), co)
+	if want := []settings.Option{{ID: amy, Name: "ZZ-auth-amy"}, {ID: zed, Name: "ZZ-auth-zed"}}; !reflect.DeepEqual(scoped, want) {
 		t.Errorf("fetchContactOptions(company) = %+v, want %+v (active only, ordered by name)", scoped, want)
 	}
-	all := h.fetchContactOptions(req, 0)
+	all := h.fetchContactOptions(req.Context(), 0)
 	var ids []int
 	for _, c := range all {
 		if strings.HasPrefix(c.Name, "ZZ-auth-") {
@@ -429,7 +451,7 @@ func TestIntegration_SettingsOptions_ContactsAndSuppliers(t *testing.T) {
 		t.Errorf("fetchContactOptions(0) fixture ids = %v, want %v", ids, want)
 	}
 
-	sups := h.fetchSupplierOptions(req)
+	sups := h.fetchSupplierOptions(req.Context())
 	var gotCo, gotOff bool
 	for _, s := range sups {
 		if s.ID == co {

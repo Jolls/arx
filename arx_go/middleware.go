@@ -127,28 +127,33 @@ func (h *Handler) RequireConnectionEditor(next http.Handler) http.Handler {
 // gates on it so a non-admin can't self-grant rights, reset passwords, or deactivate
 // others (#750, #120).
 func (h *Handler) RequireAdmin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !h.isAdmin(r) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+	return h.requireAdmin(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+	})(next)
+}
+
+// requireAdmin runs next for an admin and deny for anyone else (including no user).
+func (h *Handler) requireAdmin(deny http.HandlerFunc) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !h.isAdmin(r) {
+				deny(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // RequireAdminJSON is RequireAdmin for endpoints whose callers parse the response
 // as JSON (the Settings page runs r.json() on every response), so the 403 carries
 // a JSON error body instead of plain text (#103, #120).
 func (h *Handler) RequireAdminJSON(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !h.isAdmin(r) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusForbidden)
-			json.NewEncoder(w).Encode(map[string]string{"error": "Only an admin can do this."})
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+	return h.requireAdmin(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Only an admin can do this."})
+	})(next)
 }
 
 // fileServingPrefixes are routes that only ever serve static assets or local

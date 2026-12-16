@@ -18,33 +18,12 @@ import (
 // is created lazily at test time (#745, Q5); this file adds the read-only Units detail tab
 // list and the per-serial genealogy trace — the "birth certificate" (#746 slice 9).
 
-// UnitRow is one serialized unit for the Units detail tab list and the header of a unit's
-// genealogy trace. LotNumber is joined for display and is "" when LotID is nil.
-type UnitRow = inventory.UnitRow
-
-// unitsForPart returns every unit of a part, newest first, for the Units detail tab list.
-func (h *Handler) unitsForPart(ctx context.Context, partID int) ([]UnitRow, error) {
-	return h.inventory().ListPartUnits(ctx, partID)
-}
-
-// recentPartUnits returns the most recent units for a part, newest first, capped
-// at limit, and the part's total unit count, for the Part dashboard "Units" card (#798).
-func (h *Handler) recentPartUnits(ctx context.Context, partID int, limit int) ([]UnitRow, int, error) {
-	return h.inventory().ListRecentPartUnits(ctx, partID, limit)
-}
-
-// fetchUnitRow loads a single unit for the trace header. ok=false (nil error) when
-// the unit does not exist.
-func (h *Handler) fetchUnitRow(ctx context.Context, unitID int) (UnitRow, bool, error) {
-	return h.inventory().GetUnit(ctx, unitID)
-}
-
 // PartUnits — GET /part/{id}/units. Lists a serial/lot_serial-tracked part's units,
 // each linking to its genealogy trace (#746).
 func (h *Handler) PartUnits(w http.ResponseWriter, r *http.Request) {
-	var units []UnitRow
+	var units []inventory.UnitRow
 	data, _, ok := h.partTab(w, r, "units", func(ctx context.Context, pid int) (err error) {
-		units, err = h.unitsForPart(ctx, pid)
+		units, err = h.inventory().ListPartUnits(ctx, pid)
 		return pageErr("Error retrieving units", err)
 	})
 	if !ok {
@@ -66,7 +45,7 @@ func (h *Handler) PartUnitTrace(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	unit, found, err := h.fetchUnitRow(r.Context(), unitID)
+	unit, found, err := h.inventory().GetUnit(r.Context(), unitID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving unit: "+err.Error())
 		return
@@ -83,8 +62,8 @@ func (h *Handler) PartUnitTrace(w http.ResponseWriter, r *http.Request) {
 	if unit.LotID != nil {
 		roots = append(roots, traceRoot{*unit.LotID, "lot"})
 	}
-	var build *BuildOption
-	var ancestors, descendants []TraceNode
+	var build *inventory.BuildOption
+	var ancestors, descendants []inventory.TraceNode
 	var typeOptions []string
 	var dueRows []records.UnitDue
 	if err := parallel(r.Context(),
@@ -99,7 +78,7 @@ func (h *Handler) PartUnitTrace(w http.ResponseWriter, r *http.Request) {
 			if unit.BuildID == nil {
 				return nil
 			}
-			build, err = h.fetchBuildOption(ctx, *unit.BuildID)
+			build, err = h.inventory().GetBuildOption(ctx, *unit.BuildID)
 			return pageErr("Error retrieving build", err)
 		},
 		func(ctx context.Context) (err error) {
@@ -158,13 +137,6 @@ func (h *Handler) UnitRecordsRows(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// unitSerialLocked reports whether a unit's serial is frozen — true once any locked
-// form_record points at it (#736 §6 Q5: "editable until the unit's first locked
-// form_record"). Scrap (is_active) stays editable regardless.
-func (h *Handler) unitSerialLocked(ctx context.Context, unitID int) (bool, error) {
-	return h.inventory().UnitSerialLocked(ctx, unitID)
-}
-
 // UnitNew — GET /part/{id}/units/new. Form to add a serial for a serial/lot_serial
 // part with no test record involved (#799: a pre-existing unit that predates Arx's
 // traceability data). Optionally links a lot and/or build for provenance.
@@ -173,21 +145,21 @@ func (h *Handler) UnitNew(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var lots []LotOption
+	var lots []inventory.LotOption
 	var err error
 	if models.TracksLots(p.TrackingMode) {
-		lots, err = h.activeLotsForPart(r.Context(), p.ID)
+		lots, err = h.inventory().ListActiveLots(r.Context(), p.ID)
 		if err != nil {
 			h.renderError(w, r, "Error retrieving lots: "+err.Error())
 			return
 		}
 	}
-	builds, err := h.activeBuildsForPart(r.Context(), p.ID)
+	builds, err := h.inventory().ListBuildOptions(r.Context(), p.ID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving builds: "+err.Error())
 		return
 	}
-	maps.Copy(data, map[string]any{"Unit": UnitRow{}, "IsNew": true, "Lots": lots, "Builds": builds})
+	maps.Copy(data, map[string]any{"Unit": inventory.UnitRow{}, "IsNew": true, "Lots": lots, "Builds": builds})
 	h.render(w, r, "parts/part_unit_form.html", data)
 }
 
@@ -233,7 +205,7 @@ func (h *Handler) renderUnitSaveErr(w http.ResponseWriter, r *http.Request, err 
 
 // UnitEdit — GET /part/{id}/units/{unitID}/edit. Form to fix a typo'd serial or
 // toggle scrap (#799). Serial is read-only once the unit's serial is locked (see
-// unitSerialLocked).
+// inventory.Service.UnitSerialLocked).
 func (h *Handler) UnitEdit(w http.ResponseWriter, r *http.Request) {
 	data, p, ok := h.partTab(w, r, "units", nil)
 	if !ok {
@@ -243,7 +215,7 @@ func (h *Handler) UnitEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	unit, found, err := h.fetchUnitRow(r.Context(), unitID)
+	unit, found, err := h.inventory().GetUnit(r.Context(), unitID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving unit: "+err.Error())
 		return
@@ -252,7 +224,7 @@ func (h *Handler) UnitEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Unit not found for this part")
 		return
 	}
-	locked, err := h.unitSerialLocked(r.Context(), unitID)
+	locked, err := h.inventory().UnitSerialLocked(r.Context(), unitID)
 	if err != nil {
 		h.renderError(w, r, "Error checking unit lock state: "+err.Error())
 		return
@@ -273,7 +245,7 @@ func (h *Handler) UnitUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	unit, found, err := h.fetchUnitRow(r.Context(), unitID)
+	unit, found, err := h.inventory().GetUnit(r.Context(), unitID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving unit: "+err.Error())
 		return
@@ -283,7 +255,7 @@ func (h *Handler) UnitUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	isActive := fv(r, "is_active") != ""
-	locked, err := h.unitSerialLocked(r.Context(), unitID)
+	locked, err := h.inventory().UnitSerialLocked(r.Context(), unitID)
 	if err != nil {
 		h.renderError(w, r, "Error checking unit lock state: "+err.Error())
 		return
@@ -324,7 +296,7 @@ func (h *Handler) PopoutUnit(w http.ResponseWriter, r *http.Request) {
 	}
 	buildLabel := ""
 	if u.BuildID != nil {
-		b, err := h.fetchBuildOption(ctx, *u.BuildID)
+		b, err := h.inventory().GetBuildOption(ctx, *u.BuildID)
 		if err != nil {
 			serverError(w, "database error", err)
 			return

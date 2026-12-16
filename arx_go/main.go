@@ -63,10 +63,7 @@ func startServer(onStopped func()) (*http.Server, string) {
 	if err := h.loadTemplates(); err != nil {
 		log.Fatalf("arx: template parse error: %v", err)
 	}
-	h.CheckSchemaVersion(context.Background())
-	h.loadCompanyLogo(context.Background())
-	h.loadPartCategories(context.Background())
-	h.loadDigiKeyCredentials(context.Background())
+	h.reloadDBState(context.Background())
 
 	if cfg.DebugMode && !headlessEnabled() {
 		openDebugConsole()

@@ -20,15 +20,15 @@ func testModeTemplateHandler(t *testing.T) *Handler {
 	return h
 }
 
-// render and renderRecords set TestMode and CSRFToken themselves, so page maps need not.
+// render sets TestMode and CSRFToken itself, so page maps need not.
 func TestRender_SetsTestModeAndCSRFToken(t *testing.T) {
 	h := testModeTemplateHandler(t)
 	for name, fn := range map[string]func(map[string]any){
 		"render": func(m map[string]any) {
 			h.render(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil), "shared/not_found.html", m)
 		},
-		"renderRecords": func(m map[string]any) {
-			h.renderRecords(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil), "index.html", m)
+		"render records": func(m map[string]any) {
+			h.render(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil), "records/index.html", m)
 		},
 	} {
 		m := map[string]any{}

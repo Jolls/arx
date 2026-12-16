@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	arxdb "arx/internal/db"
-	"arx/internal/records"
 )
 
 // Sentinel errors runNamedQuery/execQuery return for caller-fixable problems
@@ -47,14 +46,6 @@ func isSafeQuery(q string) bool {
 		return false
 	}
 	return !unsafeKeywordRE.MatchString(trimmed)
-}
-
-// NamedQueryInfo is display metadata for one named query (no SQL body — view-only reference).
-type NamedQueryInfo = records.NamedQueryInfo
-
-// listNamedQueries returns active named queries ordered by name, for the def-editor reference.
-func (h *Handler) listNamedQueries(ctx context.Context) ([]NamedQueryInfo, error) {
-	return h.records().ListActiveNamedQueries(ctx)
 }
 
 // parseQuerySpec parses "query:name(@param1=value1,@param2=value2)".

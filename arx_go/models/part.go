@@ -22,6 +22,7 @@ type Part struct {
 	CreatedDate         *time.Time
 	ModifiedDate        *time.Time
 	PrimaryAttachmentID *int // part_attachment.id of the primary attachment; nil = none set
+	PrimaryAtt          *Attachment // primary attachment row when set and it belongs to this part; nil otherwise (filled by fetchPartBasic, #514)
 	StockOnHand         decimal.Decimal
 	ReorderMin          *decimal.Decimal // reorder point (#273); nil = none set, never flagged below-min
 	IsLotTracked        bool     // derived from TrackingMode via TracksLots (#745); not a DB column

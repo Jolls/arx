@@ -72,7 +72,7 @@ func TestLotListRows_UserZone(t *testing.T) {
 	if err != nil {
 		t.Skipf("no tzdata: %v", err)
 	}
-	lots := []LotRow{{ID: 1, PartID: 2, LotNumber: "L-1", VendorLot: "V-1", LotDescription: "ld", PartNumber: "P-1",
+	lots := []inventory.LotRow{{ID: 1, PartID: 2, LotNumber: "L-1", VendorLot: "V-1", LotDescription: "ld", PartNumber: "P-1",
 		PartDescription: "pd", Notes: "n", CreatedAt: time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC), IsActive: true}}
 	want := lotListRow{ID: 1, PartID: 2, Lot: "L-1", Vendor: "V-1", LotDesc: "ld", PN: "P-1", PartDesc: "pd", Notes: "n", Created: "2026-01-02", Active: true}
 	if got := lotListRows(lots, time.UTC); len(got) != 1 || got[0] != want {
@@ -87,7 +87,7 @@ func TestLotListRows_UserZone(t *testing.T) {
 
 func TestUnitListRows(t *testing.T) {
 	lot := 7
-	units := []UnitRow{
+	units := []inventory.UnitRow{
 		{ID: 1, PartID: 2, SerialNumber: "SN-1", PartNumber: "ASM-1", PartDescription: "d", LotID: &lot, LotNumber: "L-7",
 			CreatedAt: time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC), IsActive: true},
 		{ID: 3, PartID: 2, SerialNumber: "SN-NOLOT", PartNumber: "ASM-1", CreatedAt: time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)},

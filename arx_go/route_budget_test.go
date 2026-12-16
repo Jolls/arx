@@ -108,7 +108,7 @@ func routeBudgets(h *Handler) []routeBudget {
 		// Auth-gated and remaining pages (#430): Settings, popouts, /find, edit forms, CSV
 		// exports and the other /api/* endpoints, run as the seeded admin.
 		row("login", "/login", h.LoginGet, "/login", "", 1),
-		row("settings", "/settings", h.Settings, "/settings", "tester", 8),
+		row("settings", "/settings", h.Settings, "/settings", "tester", 2),
 		row("whats new", "/whats-new", h.WhatsNew, "/whats-new", "", 0),
 		row("settings backup", "/settings/backup", h.SettingsBackup, "/settings/backup", "", 31),
 		row("settings utilities", "/settings/utilities", h.UtilitiesReport, "/settings/utilities", "", 8),

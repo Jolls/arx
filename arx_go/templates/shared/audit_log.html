@@ -16,7 +16,7 @@
         {{range .Events}}
         {{$snap := and $.AuditResults (index $.Snapshots .ID)}}
         <tr>
-          <td class="text-nowrap text-muted">{{formatDateTime (localTimePtr $.UserLoc .EventDate)}}</td>
+          <td class="text-nowrap text-muted">{{formatDateTimePtr (localTimePtr $.UserLoc .EventDate)}}</td>
           <td>
             {{if eq .EventType "approved"}}<span class="badge bg-success">approved</span>
             {{else if eq .EventType "completed"}}<span class="badge bg-secondary">completed</span>

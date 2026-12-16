@@ -124,6 +124,7 @@ func TestIntegration_FetchPartBasic_Fields(t *testing.T) {
 
 	want := map[int]models.Part{
 		full: {ID: full, Description: "full desc", Category: "BUY", HasBOM: true, PrimaryAttachmentID: intPtr(primaryAtt),
+			PrimaryAtt:  &models.Attachment{ID: primaryAtt, FileName: "https://example.com/d.pdf", Category: "Drawing"},
 			StockOnHand: d(2.5), TrackingMode: "lot", IsLotTracked: true,
 			ThumbnailURL: urlutil.LocalFileURL(partDetailThumb, "/local/")},
 		bare: {ID: bare, TrackingMode: "none"},

@@ -86,7 +86,7 @@ func attachStepRow(filename string) models.ResultRow {
 // regex instead of the pf_type="attach"-aware classification, so it falls through to plain text.
 func TestRecordsShowMainCell_AttachStepNonMatchingSerial(t *testing.T) {
 	row := attachStepRow("SN my serial_rID-7_tID-9.png")
-	tmpl, err := template.New("").Funcs(recordsTemplateFuncs()).ParseFS(templatesFS, "templates/shared/audit_log.html", "templates/records/records_show.html")
+	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, "templates/shared/audit_log.html", "templates/records/records_show.html")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestRecordsShowMainCell_AttachStepNonMatchingSerial(t *testing.T) {
 // the cell must render "[see gallery]" (image) rather than the raw filename.
 func TestRecordPrintMainCell_AttachStepNonMatchingSerial(t *testing.T) {
 	row := attachStepRow("SN my serial_rID-7_tID-9.png")
-	tmpl, err := template.New("").Funcs(recordsTemplateFuncs()).ParseFS(templatesFS, "templates/records/record_print.html")
+	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, "templates/records/record_print.html")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestRecordPrintMainCell_AttachStepNonMatchingSerial(t *testing.T) {
 // "[see attachments]" instead of the raw filename.
 func TestRecordPrintMainCell_AttachStepPDFNonMatchingSerial(t *testing.T) {
 	row := attachStepRow("SN my serial_rID-7_tID-9.pdf")
-	tmpl, err := template.New("").Funcs(recordsTemplateFuncs()).ParseFS(templatesFS, "templates/records/record_print.html")
+	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, "templates/records/record_print.html")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestRecordPrintMainCell_AttachStepPDFNonMatchingSerial(t *testing.T) {
 // collapse link to the end), whitespace-collapsed.
 func auditLogTail(t *testing.T, data map[string]any) string {
 	t.Helper()
-	tmpl, err := template.New("").Funcs(recordsTemplateFuncs()).ParseFS(templatesFS, "templates/shared/audit_log.html", "templates/records/records_show.html")
+	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, "templates/shared/audit_log.html", "templates/records/records_show.html")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestRecordsShowAuditLog_RenderUnchanged(t *testing.T) {
 // renderAuditLog executes the shared audit_log partial (#487) on its own.
 func renderAuditLog(t *testing.T, data map[string]any) string {
 	t.Helper()
-	tmpl, err := template.New("").Funcs(recordsTemplateFuncs()).ParseFS(templatesFS, "templates/shared/audit_log.html")
+	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, "templates/shared/audit_log.html")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -258,7 +258,7 @@ func TestRecordsShowMainCell_LegacyNonAttachRowStillRenders(t *testing.T) {
 		Step:   &models.TestStep{PFType: ""},
 		Result: &models.TestResult{Result: "SN-123_rID-4_tID-5.png"},
 	}
-	tmpl, err := template.New("").Funcs(recordsTemplateFuncs()).ParseFS(templatesFS, "templates/shared/audit_log.html", "templates/records/records_show.html")
+	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, "templates/shared/audit_log.html", "templates/records/records_show.html")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}

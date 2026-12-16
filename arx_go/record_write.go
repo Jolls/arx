@@ -72,7 +72,7 @@ func (h *Handler) NewRecord(w http.ResponseWriter, r *http.Request) {
 		nextSNStr = sn
 	}
 
-	h.renderRecords(w, r, "record_new.html", map[string]any{
+	h.render(w, r, "records/record_new.html", map[string]any{
 		"Form":      form,
 		"BOMParts":  bomParts,
 		"NextSN":    nextSNStr,

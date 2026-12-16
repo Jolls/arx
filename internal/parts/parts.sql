@@ -164,12 +164,18 @@ FROM part p ORDER BY p.part_number;
 
 -- name: GetPartBasic :one
 -- The part header behind every part detail-tab page; thumb_file as in ListParts.
+-- The primary attachment rides along (#514), with GetPartAttachment's semantics:
+-- it must belong to the part, and a soft-deleted one still shows.
 SELECT p.id, p.part_number, COALESCE(p.description, '') AS description, COALESCE(p.category, '') AS category,
        EXISTS(SELECT 1 FROM bom c WHERE c.parent_part_id = p.id) AS has_bom,
        p.primary_attachment_id, p.stock_on_hand, p.tracking_mode,
        COALESCE((SELECT MIN(a.file_name) FROM part_attachment a
-                 WHERE a.part_id = p.id AND a.is_active = TRUE AND a.category = sqlc.arg(thumb_category)::text), '')::text AS thumb_file
-FROM part p WHERE p.id = sqlc.arg(id);
+                 WHERE a.part_id = p.id AND a.is_active = TRUE AND a.category = sqlc.arg(thumb_category)::text), '')::text AS thumb_file,
+       pa.id AS primary_att_id, COALESCE(pa.file_name, '') AS primary_att_file_name,
+       COALESCE(pa.category, '') AS primary_att_category, COALESCE(pa.part_revision, '') AS primary_att_part_revision
+FROM part p
+LEFT JOIN part_attachment pa ON pa.id = p.primary_attachment_id AND pa.part_id = p.id
+WHERE p.id = sqlc.arg(id);
 
 -- name: GetPart :one
 SELECT p.id, p.part_number, COALESCE(p.revision, '') AS revision, COALESCE(p.description, '') AS description,

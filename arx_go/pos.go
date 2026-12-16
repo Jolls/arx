@@ -23,6 +23,7 @@ import (
 
 	"arx/arx_go/models"
 	"arx/internal/contacts"
+	"arx/internal/inventory"
 	"arx/internal/parts"
 	"arx/internal/purchasing"
 	"arx/internal/urlutil"
@@ -1569,8 +1570,8 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 				var lotID *int
 				if items[i].IsLotTracked {
 					vendorLot := fv(r, fmt.Sprintf("vlot[%d]", polID))
-					id, err := h.createLot(r.Context(), tx, *items[i].PartID,
-						lotCreateArgs{VendorLot: vendorLot, Description: "PO " + num}, &polID)
+					id, err := inventory.New(tx).CreateLot(r.Context(), *items[i].PartID,
+						inventory.LotCreate{VendorLot: vendorLot, Description: "PO " + num}, &polID)
 					if err != nil {
 						abort = func() { h.renderError(w, r, "Error creating lot: "+err.Error()) }
 						return errTxAbort
