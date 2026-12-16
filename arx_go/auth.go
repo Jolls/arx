@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/gorilla/sessions"
-	"golang.org/x/crypto/bcrypt"
 
 	"arx/internal/auth"
 	arxbase "arx/internal/config"
@@ -117,7 +116,7 @@ func (h *Handler) invalidateUserCache(id int) {
 	h.userMu.Unlock()
 }
 
-func (h *Handler) userByUsername(ctx context.Context, username string) (*User, string, error) {
+func (h *Handler) userByUsername(ctx context.Context, username string) (*User, error) {
 	return h.users().ByUsername(ctx, username)
 }
 
@@ -291,7 +290,7 @@ func (h *Handler) LoginPost(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/login?error=could+not+create+user", http.StatusSeeOther)
 			return
 		}
-		u, _, _ := h.userByUsername(r.Context(), username)
+		u, _ := h.userByUsername(r.Context(), username)
 		if u != nil {
 			h.saveSessionUser(w, r, u)
 		}
@@ -305,12 +304,12 @@ func (h *Handler) LoginPost(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?error=too+many+attempts,+try+again+shortly", http.StatusSeeOther)
 		return
 	}
-	u, hash, err := h.userByUsername(r.Context(), username)
+	u, err := h.users().Authenticate(r.Context(), username, password)
 	if err != nil {
 		serverError(w, "database error", err)
 		return
 	}
-	if u == nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+	if u == nil {
 		h.noteLoginFail(loginKey)
 		http.Redirect(w, r, "/login?error=invalid+username+or+password", http.StatusSeeOther)
 		return
@@ -360,11 +359,7 @@ func (h *Handler) saveSessionUser(w http.ResponseWriter, r *http.Request, u *Use
 // createUser inserts a user. admin seeds is_admin — true only for the first-run
 // bootstrap user (issue #750); users added later via Settings start non-admin.
 func (h *Handler) createUser(ctx context.Context, username, displayName, password string, admin bool) error {
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return err
-	}
-	return h.users().Create(ctx, username, displayName, string(hash), admin)
+	return h.users().Create(ctx, username, displayName, password, admin)
 }
 
 func (h *Handler) listUsers(ctx context.Context) ([]map[string]any, error) {
@@ -429,12 +424,7 @@ func (h *Handler) SettingsUsersResetPassword(w http.ResponseWriter, r *http.Requ
 		http.Redirect(w, r, "/settings?tab=users&error=password+required", http.StatusSeeOther)
 		return
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		http.Error(w, "hashing error", http.StatusInternalServerError)
-		return
-	}
-	if err := h.users().SetPassword(r.Context(), id, string(hash)); err != nil {
+	if err := h.users().SetPassword(r.Context(), id, password); err != nil {
 		http.Redirect(w, r, "/settings?tab=users&error=could+not+reset+password", http.StatusSeeOther)
 		return
 	}
