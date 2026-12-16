@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.132] - 2026-12-16
+### Changed
+- Password hashing and checking move into `auth.Service`: a new `Authenticate` replaces the inline bcrypt compare in login, `Create`/`SetPassword` take the plaintext password, `ByUsername` no longer returns the password hash, and `arx_go` no longer imports bcrypt ([#513](https://github.com/Jolls/arx/issues/513))
+### Fixed
+- Settings → Users reset password with a password over 72 bytes shows "could not reset password" instead of a bare 500 "hashing error" ([#513](https://github.com/Jolls/arx/issues/513))
+
 ## [0.8.131] - 2026-12-15
 ### Changed
 - Handlers call the inventory, reports, records and parts services directly instead of through one-line wrappers and type aliases; auth goes through a new `h.users()` accessor, the four Settings user toggles share one `toggleUser` factory, and `RequireAdmin`/`RequireAdminJSON` share one `requireAdmin` builder. Lint tests block new pass-through wrappers and aliases ([#512](https://github.com/Jolls/arx/issues/512))

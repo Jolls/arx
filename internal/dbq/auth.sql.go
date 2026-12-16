@@ -65,8 +65,8 @@ type GetActiveUserByIDRow struct {
 }
 
 // users: accounts, admin toggles and per-user preferences (#190, #251, #247). Sessions and CSRF live
-// in the signed cookie, not the DB, so this is the whole auth data layer. Password hashing stays in
-// the handler; these queries only store and return hashes.
+// in the signed cookie, not the DB, so this is the whole auth data layer. Password hashing and
+// checking live in auth.Service (#513); these queries only store and return hashes.
 func (q *Queries) GetActiveUserByID(ctx context.Context, id int) (GetActiveUserByIDRow, error) {
 	row := q.db.QueryRowContext(ctx, getActiveUserByID, id)
 	var i GetActiveUserByIDRow

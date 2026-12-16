@@ -134,3 +134,16 @@ func TestAuthServiceViaAccessor(t *testing.T) {
 		})
 	}
 }
+
+// Password hashing and checking live in auth.Service (#513), so no handler file
+// imports bcrypt.
+func TestNoBcryptInHandlers(t *testing.T) {
+	fset, files := parseNonTestFiles(t)
+	for _, af := range files {
+		for _, imp := range af.Imports {
+			if imp.Path.Value == `"golang.org/x/crypto/bcrypt"` {
+				t.Errorf("%s: imports bcrypt; hash in auth.Service (#513)", fset.Position(imp.Pos()))
+			}
+		}
+	}
+}
