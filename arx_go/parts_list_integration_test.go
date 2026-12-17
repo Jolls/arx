@@ -61,7 +61,7 @@ func seedPartsList(t *testing.T, h *Handler) (full, bare, off string, ids [3]int
 
 	// The counts are read live: full has 3 active attachments (the inactive thumbnail is not
 	// counted) and 4 PO lines; bare has its 1 http thumbnail; off has none.
-	seedPOLines(t, h, poNum, ids[0], 4)
+	seedPOLines(t, h, poNum, ids[0], 4, cleanup)
 	return full, bare, off, ids, cleanup
 }
 

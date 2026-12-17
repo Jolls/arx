@@ -19,28 +19,30 @@ import (
 
 const partDetailThumb = `LOCAL:itest\t.png`
 
-// seedPartDetail seeds FULL (every column set, a uom, a BOM line, a primary
-// attachment and a LOCAL thumbnail) and BARE (every nullable column NULL).
-// Returns the two ids and FULL's primary attachment id.
 // seedPOLines inserts a PO for supplier 1001 numbered number with n lines for partID,
 // so the live po_line_count read has rows to count. The caller's cleanup deletes the
-// part's po_line rows, then the PO by number.
-func seedPOLines(t *testing.T, h *Handler, number string, partID, n int) {
+// part's po_line rows, then the PO by number; it also runs here if an insert fails.
+func seedPOLines(t *testing.T, h *Handler, number string, partID, n int, cleanup func()) {
 	t.Helper()
 	ctx := context.Background()
 	var po int
 	if err := h.queryRowContext(ctx,
 		`INSERT INTO purchase_order (number, supplier_id, supplier_name) VALUES ($1,1001,'itest') RETURNING id`, number).Scan(&po); err != nil {
+		cleanup()
 		t.Fatalf("seed PO: %v", err)
 	}
 	for i := 1; i <= n; i++ {
 		if _, err := h.execContext(ctx,
 			`INSERT INTO po_line (po_id, line_number, part_id, qty) VALUES ($1,$2,$3,1)`, po, i, partID); err != nil {
+			cleanup()
 			t.Fatalf("seed PO line: %v", err)
 		}
 	}
 }
 
+// seedPartDetail seeds FULL (every column set, a uom, a BOM line, a primary
+// attachment and a LOCAL thumbnail) and BARE (every nullable column NULL).
+// Returns the two ids and FULL's primary attachment id.
 func seedPartDetail(t *testing.T, h *Handler) (full, bare, primaryAtt int, cleanup func()) {
 	t.Helper()
 	ctx := context.Background()
@@ -87,7 +89,7 @@ func seedPartDetail(t *testing.T, h *Handler) (full, bare, primaryAtt int, clean
 	exec(`INSERT INTO part_attachment (part_id, file_name, category, is_active) VALUES ($1,$2,$3,TRUE)`, full, partDetailThumb, thumbnailCategory)
 	exec(`UPDATE part SET primary_attachment_id=$2 WHERE id=$1`, full, primaryAtt)
 	// The counts are read live: full has 2 active attachments (the drawing and the thumbnail) and 4 PO lines.
-	seedPOLines(t, h, poNum, full, 4)
+	seedPOLines(t, h, poNum, full, 4, cleanup)
 	return full, bare, primaryAtt, cleanup
 }
 
