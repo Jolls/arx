@@ -65,10 +65,19 @@ func seedPartOrders(t *testing.T, h *Handler) (f partOrdersFixture, cleanup func
 		f.Sup[id] = name
 	}
 
-	scan(&f.P, `INSERT INTO part (part_number, category, default_supplier_id, current_cost, last_rollup_cost, last_rollup_at)
-		VALUES ($1,'BUY',1002,2,1.8,'2026-02-03T04:05:06Z') RETURNING id`, base+"-P")
-	scan(&f.Q, `INSERT INTO part (part_number, category) VALUES ($1,'BUY') RETURNING id`, base+"-Q")
-	scan(&f.R, `INSERT INTO part (part_number, category, default_supplier_id) VALUES ($1,'BUY',1003) RETURNING id`, base+"-R")
+	part := func(dst *int, p partSeed) {
+		t.Helper()
+		id, err := insertPart(ctx, h, p)
+		if err != nil {
+			cleanup()
+			t.Fatalf("seed: %v", err)
+		}
+		*dst = id
+	}
+	part(&f.P, partSeed{base + "-P", map[string]any{"category": "BUY", "default_supplier_id": 1002, "current_cost": 2,
+		"last_rollup_cost": 1.8, "last_rollup_at": "2026-02-03T04:05:06Z"}})
+	part(&f.Q, partSeed{base + "-Q", map[string]any{"category": "BUY"}})
+	part(&f.R, partSeed{base + "-R", map[string]any{"category": "BUY", "default_supplier_id": 1003}})
 
 	for _, c := range []struct {
 		key, sup, ordered, closed, status string

@@ -101,7 +101,7 @@ func TestIntegration_SlimQueries_POSupplierCode(t *testing.T) {
 	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
-	stmts := captureSQL(t, h, func() { h.POPrint(httptest.NewRecorder(), withIDStr(getReq("/po/x/print"), f.Full)) })
+	stmts := captureSQL(t, h, func() { h.POPrint(httptest.NewRecorder(), withPath(getReq("/po/x/print"), "id", f.Full)) })
 	assertNoSQLContaining(t, "POPrint", stmts, "contact_phone")
 }
 

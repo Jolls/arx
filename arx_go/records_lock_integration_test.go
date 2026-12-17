@@ -28,13 +28,7 @@ import (
 func seedLockTestForm(t *testing.T, h *Handler, ctx context.Context) (partID, formID, testID int, cleanup func()) {
 	t.Helper()
 	partNumber := "ITEST-LOCK-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO part (part_number, revision, description, release_status, is_active)
-		 VALUES ($1, 'A', 'Integration Test Part', 'U', TRUE) RETURNING id`,
-		partNumber,
-	).Scan(&partID); err != nil {
-		t.Fatalf("seed part: %v", err)
-	}
+	partID = seedPartRow(t, h, ctx, standardPart(partNumber))
 	if err := h.queryRowContext(ctx,
 		`INSERT INTO form (part_number_id, test_order, is_locked, is_active)
 		 VALUES ($1, '', FALSE, TRUE) RETURNING id`, partID,

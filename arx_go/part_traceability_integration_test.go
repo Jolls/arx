@@ -114,7 +114,7 @@ func TestIntegration_PartUnitTraceHandler(t *testing.T) {
 	h := liveHandler(t)
 
 	// Success: unit 8501 belongs to part 3013, has both lot 8306 and build 8203.
-	req := withIDAndUnitID(httptest.NewRequest(http.MethodGet, "/part/3013/units/8501", nil), 3013, 8501)
+	req := withPath(httptest.NewRequest(http.MethodGet, "/part/3013/units/8501", nil), "id", "3013", "unitID", "8501")
 	rec := httptest.NewRecorder()
 	h.PartUnitTrace(rec, req)
 	if rec.Code != http.StatusOK {
@@ -139,7 +139,7 @@ func TestIntegration_PartUnitTraceHandler(t *testing.T) {
 
 	// Unit belongs to a different part than the URL's {id}: 8502 is part 3007's unit,
 	// requested under part 3013.
-	wrongPartReq := withIDAndUnitID(httptest.NewRequest(http.MethodGet, "/part/3013/units/8502", nil), 3013, 8502)
+	wrongPartReq := withPath(httptest.NewRequest(http.MethodGet, "/part/3013/units/8502", nil), "id", "3013", "unitID", "8502")
 	wrongPartRec := httptest.NewRecorder()
 	h.PartUnitTrace(wrongPartRec, wrongPartReq)
 	if !strings.Contains(wrongPartRec.Body.String(), "Unit not found for this part") {
@@ -147,7 +147,7 @@ func TestIntegration_PartUnitTraceHandler(t *testing.T) {
 	}
 
 	// Nonexistent unit id.
-	missingReq := withIDAndUnitID(httptest.NewRequest(http.MethodGet, "/part/3013/units/999999", nil), 3013, 999999)
+	missingReq := withPath(httptest.NewRequest(http.MethodGet, "/part/3013/units/999999", nil), "id", "3013", "unitID", "999999")
 	missingRec := httptest.NewRecorder()
 	h.PartUnitTrace(missingRec, missingReq)
 	if !strings.Contains(missingRec.Body.String(), "Unit not found for this part") {

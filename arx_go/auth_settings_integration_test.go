@@ -768,10 +768,7 @@ func TestIntegration_SettingsUsersCreate_Success(t *testing.T) {
 	h.SettingsUsersCreate(rec, adminCtx(postForm("/settings/users", url.Values{
 		"username": {username}, "display_name": {"Integration Test User"}, "password": {"a-password"},
 	})))
-	assertStatus(t, "SettingsUsersCreate", rec, http.StatusSeeOther)
-	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users" {
-		t.Errorf("Location = %q, want /settings?tab=users", loc)
-	}
+	assertRedirect(t, rec, "/settings?tab=users")
 
 	var isAdmin bool
 	if err := h.queryRowContext(ctx,
@@ -794,10 +791,7 @@ func TestIntegration_SettingsUsersCreate_MissingFields(t *testing.T) {
 	h.SettingsUsersCreate(rec, adminCtx(postForm("/settings/users", url.Values{
 		"username": {username}, "display_name": {"Integration Test User"}, "password": {""},
 	})))
-	assertStatus(t, "SettingsUsersCreate(missing password)", rec, http.StatusSeeOther)
-	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users&error=all+fields+required" {
-		t.Errorf("Location = %q, want /settings?tab=users&error=all+fields+required", loc)
-	}
+	assertRedirect(t, rec, "/settings?tab=users&error=all+fields+required")
 
 	var n int
 	if err := h.queryRowContext(ctx,
@@ -816,19 +810,7 @@ func TestIntegration_SettingsUsersResetPassword_Success(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 
-	username := "itest-resetpw-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.createUser(ctx, username, "Integration Test User", "old-password", false); err != nil {
-		t.Fatalf("createUser: %v", err)
-	}
-	var userID int
-	if err := h.queryRowContext(ctx,
-		`SELECT id FROM users WHERE username=$1`, username,
-	).Scan(&userID); err != nil {
-		t.Fatalf("look up created user id: %v", err)
-	}
-	defer func() {
-		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
-	}()
+	userID := seedUser(t, h, ctx, "itest-resetpw-", "old-password")
 
 	rec := httptest.NewRecorder()
 	h.SettingsUsersResetPassword(rec, withUserID(adminCtx(postForm(
@@ -851,29 +833,14 @@ func TestIntegration_SettingsUsersResetPassword_EmptyPassword(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 
-	username := "itest-resetpw-empty-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.createUser(ctx, username, "Integration Test User", "old-password", false); err != nil {
-		t.Fatalf("createUser: %v", err)
-	}
-	var userID int
-	var beforeHash string
-	if err := h.queryRowContext(ctx,
-		`SELECT id, password_hash FROM users WHERE username=$1`, username,
-	).Scan(&userID, &beforeHash); err != nil {
-		t.Fatalf("look up created user: %v", err)
-	}
-	defer func() {
-		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
-	}()
+	userID := seedUser(t, h, ctx, "itest-resetpw-empty-", "old-password")
+	beforeHash := userField[string](t, h, "password_hash", userID)
 
 	rec := httptest.NewRecorder()
 	h.SettingsUsersResetPassword(rec, withUserID(adminCtx(postForm(
 		fmt.Sprintf("/settings/users/%d/password", userID), url.Values{"password": {""}},
 	)), userID))
-	assertStatus(t, "SettingsUsersResetPassword(empty)", rec, http.StatusSeeOther)
-	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users&error=password+required" {
-		t.Errorf("Location = %q, want /settings?tab=users&error=password+required", loc)
-	}
+	assertRedirect(t, rec, "/settings?tab=users&error=password+required")
 
 	var afterHash string
 	if err := h.queryRowContext(ctx,
@@ -892,29 +859,14 @@ func TestIntegration_SettingsUsersResetPassword_TooLongPassword(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 
-	username := "itest-resetpw-long-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.createUser(ctx, username, "Integration Test User", "old-password", false); err != nil {
-		t.Fatalf("createUser: %v", err)
-	}
-	var userID int
-	var beforeHash string
-	if err := h.queryRowContext(ctx,
-		`SELECT id, password_hash FROM users WHERE username=$1`, username,
-	).Scan(&userID, &beforeHash); err != nil {
-		t.Fatalf("look up created user: %v", err)
-	}
-	defer func() {
-		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
-	}()
+	userID := seedUser(t, h, ctx, "itest-resetpw-long-", "old-password")
+	beforeHash := userField[string](t, h, "password_hash", userID)
 
 	rec := httptest.NewRecorder()
 	h.SettingsUsersResetPassword(rec, withUserID(adminCtx(postForm(
 		fmt.Sprintf("/settings/users/%d/password", userID), url.Values{"password": {strings.Repeat("x", 73)}},
 	)), userID))
-	assertStatus(t, "SettingsUsersResetPassword(too long)", rec, http.StatusSeeOther)
-	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users&error=could+not+reset+password" {
-		t.Errorf("Location = %q, want /settings?tab=users&error=could+not+reset+password", loc)
-	}
+	assertRedirect(t, rec, "/settings?tab=users&error=could+not+reset+password")
 
 	var afterHash string
 	if err := h.queryRowContext(ctx,
@@ -933,19 +885,7 @@ func TestIntegration_SettingsUsersToggleActive_Success(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 
-	username := "itest-toggleactive-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.createUser(ctx, username, "Integration Test User", "a-password", false); err != nil {
-		t.Fatalf("createUser: %v", err)
-	}
-	var userID int
-	if err := h.queryRowContext(ctx,
-		`SELECT id FROM users WHERE username=$1`, username,
-	).Scan(&userID); err != nil {
-		t.Fatalf("look up created user id: %v", err)
-	}
-	defer func() {
-		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
-	}()
+	userID := seedUser(t, h, ctx, "itest-toggleactive-", "a-password")
 
 	readActive := func() bool {
 		var active bool
@@ -981,174 +921,58 @@ func TestIntegration_SettingsUsersToggleActive_Success(t *testing.T) {
 	}
 }
 
-func TestIntegration_SettingsUsersToggleActive_CannotDeactivateSelf(t *testing.T) {
+// TestIntegration_SettingsUsersToggle_SelfGuard: an admin can't deactivate their
+// own account or remove their own admin rights; the flag is left unchanged.
+func TestIntegration_SettingsUsersToggle_SelfGuard(t *testing.T) {
 	h := liveHandler(t)
-	ctx := context.Background()
-
-	var before bool
-	if err := h.queryRowContext(ctx,
-		`SELECT is_active FROM users WHERE id=8001`,
-	).Scan(&before); err != nil {
-		t.Fatalf("read admin is_active: %v", err)
-	}
-
-	rec := httptest.NewRecorder()
-	h.SettingsUsersToggleActive(rec, withUserID(adminCtx(postForm(
-		"/settings/users/8001/toggle-active", url.Values{},
-	)), 8001))
-	assertStatus(t, "SettingsUsersToggleActive(self)", rec, http.StatusSeeOther)
-	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users&error=cannot+deactivate+your+own+account" {
-		t.Errorf("Location = %q, want /settings?tab=users&error=cannot+deactivate+your+own+account", loc)
-	}
-
-	var after bool
-	if err := h.queryRowContext(ctx,
-		`SELECT is_active FROM users WHERE id=8001`,
-	).Scan(&after); err != nil {
-		t.Fatalf("re-read admin is_active: %v", err)
-	}
-	if after != before {
-		t.Error("admin is_active changed despite the self-deactivate guard")
+	for _, c := range []struct {
+		name, suffix, column, wantLoc string
+		call                          func(*Handler, http.ResponseWriter, *http.Request)
+	}{
+		{"Active", "toggle-active", "is_active", "/settings?tab=users&error=cannot+deactivate+your+own+account",
+			(*Handler).SettingsUsersToggleActive},
+		{"Admin", "toggle-admin", "is_admin", "/settings?tab=users&error=cannot+remove+your+own+admin+rights",
+			(*Handler).SettingsUsersToggleAdmin},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			before := userField[bool](t, h, c.column, 8001)
+			rec := httptest.NewRecorder()
+			c.call(h, rec, withUserID(adminCtx(postForm("/settings/users/8001/"+c.suffix, url.Values{})), 8001))
+			assertRedirect(t, rec, c.wantLoc)
+			if after := userField[bool](t, h, c.column, 8001); after != before {
+				t.Errorf("admin %s changed despite the self guard", c.column)
+			}
+		})
 	}
 }
 
-// TestIntegration_SettingsUsersToggleApprove_Success and
-// TestIntegration_SettingsUsersToggleApproveRecords_Success mirror ToggleActive's
-// success shape for can_approve_po / can_approve_records (neither has a
-// self-guard, unlike ToggleActive/ToggleAdmin).
-func TestIntegration_SettingsUsersToggleApprove_Success(t *testing.T) {
+// TestIntegration_SettingsUsersToggleFlag_Success mirrors ToggleActive's success
+// shape for can_approve_po / can_approve_records (neither has a self-guard,
+// unlike ToggleActive/ToggleAdmin) and is_admin.
+func TestIntegration_SettingsUsersToggleFlag_Success(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
-
-	username := "itest-toggleapprove-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.createUser(ctx, username, "Integration Test User", "a-password", false); err != nil {
-		t.Fatalf("createUser: %v", err)
-	}
-	var userID int
-	if err := h.queryRowContext(ctx,
-		`SELECT id FROM users WHERE username=$1`, username,
-	).Scan(&userID); err != nil {
-		t.Fatalf("look up created user id: %v", err)
-	}
-	defer func() {
-		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
-	}()
-
-	rec := httptest.NewRecorder()
-	h.SettingsUsersToggleApprove(rec, withUserID(adminCtx(postForm(
-		fmt.Sprintf("/settings/users/%d/toggle-approve", userID), url.Values{},
-	)), userID))
-	assertStatus(t, "SettingsUsersToggleApprove", rec, http.StatusSeeOther)
-
-	var canApprove bool
-	if err := h.queryRowContext(ctx,
-		`SELECT can_approve_po FROM users WHERE id=$1`, userID,
-	).Scan(&canApprove); err != nil {
-		t.Fatalf("read can_approve_po: %v", err)
-	}
-	if !canApprove {
-		t.Error("can_approve_po still false after toggle, want true")
-	}
-}
-
-func TestIntegration_SettingsUsersToggleApproveRecords_Success(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	username := "itest-toggleapproverec-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.createUser(ctx, username, "Integration Test User", "a-password", false); err != nil {
-		t.Fatalf("createUser: %v", err)
-	}
-	var userID int
-	if err := h.queryRowContext(ctx,
-		`SELECT id FROM users WHERE username=$1`, username,
-	).Scan(&userID); err != nil {
-		t.Fatalf("look up created user id: %v", err)
-	}
-	defer func() {
-		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
-	}()
-
-	rec := httptest.NewRecorder()
-	h.SettingsUsersToggleApproveRecords(rec, withUserID(adminCtx(postForm(
-		fmt.Sprintf("/settings/users/%d/toggle-approve-records", userID), url.Values{},
-	)), userID))
-	assertStatus(t, "SettingsUsersToggleApproveRecords", rec, http.StatusSeeOther)
-
-	var canApprove bool
-	if err := h.queryRowContext(ctx,
-		`SELECT can_approve_records FROM users WHERE id=$1`, userID,
-	).Scan(&canApprove); err != nil {
-		t.Fatalf("read can_approve_records: %v", err)
-	}
-	if !canApprove {
-		t.Error("can_approve_records still false after toggle, want true")
-	}
-}
-
-func TestIntegration_SettingsUsersToggleAdmin_Success(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	username := "itest-toggleadmin-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.createUser(ctx, username, "Integration Test User", "a-password", false); err != nil {
-		t.Fatalf("createUser: %v", err)
-	}
-	var userID int
-	if err := h.queryRowContext(ctx,
-		`SELECT id FROM users WHERE username=$1`, username,
-	).Scan(&userID); err != nil {
-		t.Fatalf("look up created user id: %v", err)
-	}
-	defer func() {
-		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
-	}()
-
-	rec := httptest.NewRecorder()
-	h.SettingsUsersToggleAdmin(rec, withUserID(adminCtx(postForm(
-		fmt.Sprintf("/settings/users/%d/toggle-admin", userID), url.Values{},
-	)), userID))
-	assertStatus(t, "SettingsUsersToggleAdmin", rec, http.StatusSeeOther)
-
-	var isAdmin bool
-	if err := h.queryRowContext(ctx,
-		`SELECT is_admin FROM users WHERE id=$1`, userID,
-	).Scan(&isAdmin); err != nil {
-		t.Fatalf("read is_admin: %v", err)
-	}
-	if !isAdmin {
-		t.Error("is_admin still false after toggle, want true")
-	}
-}
-
-func TestIntegration_SettingsUsersToggleAdmin_CannotRemoveOwnAdmin(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	var before bool
-	if err := h.queryRowContext(ctx,
-		`SELECT is_admin FROM users WHERE id=8001`,
-	).Scan(&before); err != nil {
-		t.Fatalf("read admin is_admin: %v", err)
-	}
-
-	rec := httptest.NewRecorder()
-	h.SettingsUsersToggleAdmin(rec, withUserID(adminCtx(postForm(
-		"/settings/users/8001/toggle-admin", url.Values{},
-	)), 8001))
-	assertStatus(t, "SettingsUsersToggleAdmin(self)", rec, http.StatusSeeOther)
-	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users&error=cannot+remove+your+own+admin+rights" {
-		t.Errorf("Location = %q, want /settings?tab=users&error=cannot+remove+your+own+admin+rights", loc)
-	}
-
-	var after bool
-	if err := h.queryRowContext(ctx,
-		`SELECT is_admin FROM users WHERE id=8001`,
-	).Scan(&after); err != nil {
-		t.Fatalf("re-read admin is_admin: %v", err)
-	}
-	if after != before {
-		t.Error("admin is_admin changed despite the self-remove guard")
+	for _, c := range []struct {
+		name, prefix string
+		call         func(*Handler, http.ResponseWriter, *http.Request)
+		suffix       string
+		column       string
+	}{
+		{"Approve", "itest-toggleapprove-", (*Handler).SettingsUsersToggleApprove, "toggle-approve", "can_approve_po"},
+		{"ApproveRecords", "itest-toggleapproverec-", (*Handler).SettingsUsersToggleApproveRecords, "toggle-approve-records", "can_approve_records"},
+		{"Admin", "itest-toggleadmin-", (*Handler).SettingsUsersToggleAdmin, "toggle-admin", "is_admin"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			userID := seedUser(t, h, ctx, c.prefix, "a-password")
+			rec := httptest.NewRecorder()
+			c.call(h, rec, withUserID(adminCtx(postForm(
+				fmt.Sprintf("/settings/users/%d/%s", userID, c.suffix), url.Values{},
+			)), userID))
+			assertStatus(t, c.name, rec, http.StatusSeeOther)
+			if !userField[bool](t, h, c.column, userID) {
+				t.Errorf("%s still false after toggle, want true", c.column)
+			}
+		})
 	}
 }
 

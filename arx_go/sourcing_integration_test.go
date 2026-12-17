@@ -19,13 +19,6 @@ import (
 	"testing"
 )
 
-// withIDAndSpID sets the "id" and "spID" path values (sourcing routes).
-func withIDAndSpID(req *http.Request, id, spID int) *http.Request {
-	req.SetPathValue("id", strconv.Itoa(id))
-	req.SetPathValue("spID", strconv.Itoa(spID))
-	return req
-}
-
 // seedSupplierPart creates a supplier_part row via SupplierPartCreate and
 // returns its id plus a cleanup that hard-deletes it. SupplierPartCreate
 // redirects to the parent list URL (no child id in Location), so the new id
@@ -103,7 +96,7 @@ func TestIntegration_SupplierPartEdit(t *testing.T) {
 	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartEdit(rec, withIDAndSpID(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), 3002, 4002))
+	h.SupplierPartEdit(rec, withPath(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), "id", "3002", "spID", "4002"))
 	assertStatus(t, "SupplierPartEdit", rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), "PMC-M3X8") {
 		t.Errorf("SupplierPartEdit(3002,4002): body missing %q", "PMC-M3X8")
@@ -115,7 +108,7 @@ func TestIntegration_SupplierPartEdit_NotFound(t *testing.T) {
 	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartEdit(rec, withIDAndSpID(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), 3002, 999999999))
+	h.SupplierPartEdit(rec, withPath(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), "id", "3002", "spID", "999999999"))
 	if !strings.Contains(rec.Body.String(), "Supplier link not found") {
 		t.Errorf("SupplierPartEdit not found: body missing %q", "Supplier link not found")
 	}
@@ -127,7 +120,7 @@ func TestIntegration_SupplierPartEdit_WrongPartScope(t *testing.T) {
 	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartEdit(rec, withIDAndSpID(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), 3001, 4002))
+	h.SupplierPartEdit(rec, withPath(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), "id", "3001", "spID", "4002"))
 	if !strings.Contains(rec.Body.String(), "Supplier link not found") {
 		t.Errorf("SupplierPartEdit wrong part scope: body missing %q", "Supplier link not found")
 	}
@@ -148,13 +141,13 @@ func TestIntegration_SupplierPartUpdate(t *testing.T) {
 
 	newSPN := smokeUniq("SMOKE-SPN-UPDATED")
 	rec := httptest.NewRecorder()
-	h.SupplierPartUpdate(rec, withIDAndSpID(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, spID), url.Values{
+	h.SupplierPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, spID), url.Values{
 		"supplier_id":   {strconv.Itoa(supplierID)},
 		"preference":    {"2"},
 		"supplier_pn":   {newSPN},
 		"lead_time":     {"10"},
 		"min_increment": {"25"},
-	}), partID, spID))
+	}), "id", strconv.Itoa(partID), "spID", strconv.Itoa(spID)))
 	assert302(t, "SupplierPartUpdate", rec)
 
 	var supplierPN, leadTime string
@@ -191,10 +184,10 @@ func TestIntegration_SupplierPartUpdate_MissingSupplier(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartUpdate(rec, withIDAndSpID(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, spID), url.Values{
+	h.SupplierPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, spID), url.Values{
 		"supplier_id": {""},
 		"supplier_pn": {smokeUniq("SMOKE-SPN-SHOULDNOTAPPLY")},
-	}), partID, spID))
+	}), "id", strconv.Itoa(partID), "spID", strconv.Itoa(spID)))
 	assertStatus(t, "SupplierPartUpdate missing supplier", rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), "Supplier is required") {
 		t.Errorf("SupplierPartUpdate missing supplier: body missing %q", "Supplier is required")
@@ -229,7 +222,7 @@ func TestIntegration_SupplierPartDelete(t *testing.T) {
 	defer spc2()
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartDelete(rec, withIDAndSpID(postForm(fmt.Sprintf("/part/%d/suppliers/%d/delete", partID, spID1), nil), partID, spID1))
+	h.SupplierPartDelete(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d/delete", partID, spID1), nil), "id", strconv.Itoa(partID), "spID", strconv.Itoa(spID1)))
 	assert302(t, "SupplierPartDelete", rec)
 
 	var remaining int
@@ -356,10 +349,10 @@ func TestIntegration_SupplierPartCreate_Fields(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartUpdate(rec, withIDAndSpID(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, lk.ID), url.Values{
+	h.SupplierPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, lk.ID), url.Values{
 		"supplier_id": {strconv.Itoa(supplierID)},
 		"supplier_pn": {spn},
-	}), partID, lk.ID))
+	}), "id", strconv.Itoa(partID), "spID", strconv.Itoa(lk.ID)))
 	assert302(t, "SupplierPartUpdate", rec)
 	var baseUnit string
 	if err := h.queryRowContext(ctx,
@@ -494,7 +487,7 @@ func TestIntegration_SupplierPartDelete_WrongPartScope(t *testing.T) {
 	defer spc()
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartDelete(rec, withIDAndSpID(postForm(fmt.Sprintf("/part/%d/suppliers/%d/delete", partB, spID), nil), partB, spID))
+	h.SupplierPartDelete(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d/delete", partB, spID), nil), "id", strconv.Itoa(partB), "spID", strconv.Itoa(spID)))
 	assert302(t, "SupplierPartDelete", rec)
 	if n := countByPart(t, h, ctx, "supplier_part", partA); n != 1 {
 		t.Errorf("part %d supplier links = %d, want 1 (delete via part %d must be a no-op)", partA, n, partB)

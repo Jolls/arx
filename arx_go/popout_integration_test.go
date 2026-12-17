@@ -207,7 +207,7 @@ func TestIntegration_PopoutUnitBuildTriggers(t *testing.T) {
 	expectContains(t, "all builds rows", get(h.AllBuildsRows, "/api/builds/rows", none), `"id":8203`)
 	expectContains(t, "part units", get(h.PartUnits, "/x", func(r *http.Request) *http.Request { return withID(r, 3013) }),
 		`/popout/unit/8501`, `/popout/build/8203`)
-	expectContains(t, "unit trace", get(h.PartUnitTrace, "/x", func(r *http.Request) *http.Request { return withIDAndUnitID(r, 3013, 8501) }),
+	expectContains(t, "unit trace", get(h.PartUnitTrace, "/x", func(r *http.Request) *http.Request { return withPath(r, "id", "3013", "unitID", "8501") }),
 		`/popout/build/8203`, `/popout/unit/8503`)
 	expectContains(t, "part detail", get(h.PartDetail, "/x", func(r *http.Request) *http.Request { return withID(r, 3013) }), `/popout/unit/8501`)
 	expectContains(t, "record", get(h.RecordDetail, "/x", func(r *http.Request) *http.Request { return withID(r, 7013) }), `/popout/build/8203`)

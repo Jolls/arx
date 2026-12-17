@@ -15,7 +15,7 @@ import (
 )
 
 // Characterization of the RFQ writes (#221 slice 5): RFQCompareSave, RFQConvert and the BOM RFQ
-// creator. Complements the RFQ tests in integration_test.go and the #191 races in
+// creator. Complements the RFQ tests at the end of this file and the #191 races in
 // tx_boundaries_integration_test.go.
 
 // rfqCols renders cols as one '|'-joined string with NULL shown as "∅".
@@ -180,7 +180,7 @@ func TestIntegration_RFQ_ConvertCopiesQuote(t *testing.T) {
 		}
 	})
 
-	req := withIDStr(postForm("/rfq/{id}/convert", url.Values{}), num)
+	req := withPath(postForm("/rfq/{id}/convert", url.Values{}), "id", num)
 	actor := h.actorName(req)
 	rec := httptest.NewRecorder()
 	h.RFQConvert(rec, req)
@@ -251,7 +251,7 @@ func TestIntegration_RFQ_ConvertEdges(t *testing.T) {
 	base := strings.TrimSuffix(f.Full, "-f") + "-e"
 
 	rec := httptest.NewRecorder()
-	h.RFQConvert(rec, withIDStr(postForm("/rfq/{id}/convert", url.Values{}), base+"R9"))
+	h.RFQConvert(rec, withPath(postForm("/rfq/{id}/convert", url.Values{}), "id", base+"R9"))
 	assertStatus(t, "RFQConvert unknown", rec, 200)
 	if !strings.Contains(rec.Body.String(), "Purchase order not found") {
 		t.Errorf("unknown quote: expected not-found error, got: %s", rec.Body.String())
@@ -266,7 +266,7 @@ func TestIntegration_RFQ_ConvertEdges(t *testing.T) {
 		}
 	})
 	rec = httptest.NewRecorder()
-	h.RFQConvert(rec, withIDStr(postForm("/rfq/{id}/convert", url.Values{}), base+"R1"))
+	h.RFQConvert(rec, withPath(postForm("/rfq/{id}/convert", url.Values{}), "id", base+"R1"))
 	assert302(t, "RFQConvert ungrouped", rec)
 	if s := readPOState(t, h, id); s.Status != "closed" || s.Active {
 		t.Errorf("ungrouped quote = %+v, want closed/inactive", s)
@@ -281,13 +281,8 @@ func TestIntegration_RFQ_BOMConfirmCreatesQuotes(t *testing.T) {
 	ctx := context.Background()
 
 	root := smokeUniq("ITEST-RFQ-ROOT")
-	var rootID, p3 int
-	if err := h.queryRowContext(ctx, `INSERT INTO part (part_number, category, description, revision) VALUES ($1,'ASM','root','A') RETURNING id`, root).Scan(&rootID); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.queryRowContext(ctx, `INSERT INTO part (part_number, category, description, revision) VALUES ($1,'BUY','p3','D') RETURNING id`, root+"-P3").Scan(&p3); err != nil {
-		t.Fatal(err)
-	}
+	rootID := seedPartRow(t, h, ctx, partSeed{root, map[string]any{"category": "ASM", "description": "root", "revision": "A"}})
+	p3 := seedPartRow(t, h, ctx, partSeed{root + "-P3", map[string]any{"category": "BUY", "description": "p3", "revision": "D"}})
 	t.Cleanup(func() {
 		for _, id := range []int{rootID, p3} {
 			smokeExec(ctx, h, `DELETE FROM bom WHERE parent_part_id=$1 OR component_part_id=$1`, id)
@@ -578,7 +573,7 @@ func TestIntegration_RFQConvert_AwardsWinnerAndCancelsSiblings(t *testing.T) {
 	base := rfqBaseNumber(pmcNumber)
 
 	rec := httptest.NewRecorder()
-	h.RFQConvert(rec, withIDStr(postForm("/rfq/{id}/convert", url.Values{}), pmcNumber))
+	h.RFQConvert(rec, withPath(postForm("/rfq/{id}/convert", url.Values{}), "id", pmcNumber))
 	assert302(t, "RFQConvert", rec)
 	if loc := rec.Header().Get("Location"); loc != "/po/"+base {
 		t.Errorf("Location = %q, want /po/%s", loc, base)
@@ -652,7 +647,7 @@ func TestIntegration_RFQConvert_RejectsNonRFQStatus(t *testing.T) {
 	defer poCleanup()
 
 	rec := httptest.NewRecorder()
-	h.RFQConvert(rec, withIDStr(postForm("/rfq/{id}/convert", url.Values{}), poNumber))
+	h.RFQConvert(rec, withPath(postForm("/rfq/{id}/convert", url.Values{}), "id", poNumber))
 	assertStatus(t, "RFQConvert on non-RFQ", rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), "Only an RFQ can be converted to a PO.") {
 		t.Errorf("expected rejection message, got: %s", rec.Body.String())
@@ -677,7 +672,7 @@ func TestIntegration_RFQConvert_RejectsWhenBaseNumberTaken(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	h.RFQConvert(rec, withIDStr(postForm("/rfq/{id}/convert", url.Values{}), quoteNumber))
+	h.RFQConvert(rec, withPath(postForm("/rfq/{id}/convert", url.Values{}), "id", quoteNumber))
 	assertStatus(t, "RFQConvert with base number taken", rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), "already in use") {
 		t.Errorf("expected \"already in use\" rejection, got: %s", rec.Body.String())

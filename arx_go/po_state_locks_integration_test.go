@@ -47,7 +47,7 @@ func TestIntegration_POStatusTransition_StatusRaceRejected(t *testing.T) {
 		[][]any{{poID}},
 		func() {
 			rec = httptest.NewRecorder()
-			h.POStatusTransition(rec, withIDStr(postForm("/po/{id}/status", url.Values{"target": {"cancelled"}}), number))
+			h.POStatusTransition(rec, withPath(postForm("/po/{id}/status", url.Values{"target": {"cancelled"}}), "id", number))
 		})
 
 	if !strings.Contains(rec.Body.String(), "Cannot change status") {
@@ -75,7 +75,7 @@ func TestIntegration_POStatusTransition_ApprovalResetRaceRejected(t *testing.T) 
 		[][]any{{poID}},
 		func() {
 			rec = httptest.NewRecorder()
-			h.POStatusTransition(rec, withIDStr(postForm("/po/{id}/status", url.Values{"target": {"sent"}}), number))
+			h.POStatusTransition(rec, withPath(postForm("/po/{id}/status", url.Values{"target": {"sent"}}), "id", number))
 		})
 
 	if !strings.Contains(rec.Body.String(), "must be approved") {
@@ -100,7 +100,7 @@ func TestIntegration_POApprovalAction_StateRaceRejected(t *testing.T) {
 		[][]any{{poID}},
 		func() {
 			rec = httptest.NewRecorder()
-			h.POApprovalAction(rec, withIDStr(postForm("/po/{id}/approval", url.Values{"action": {"submit"}}), number))
+			h.POApprovalAction(rec, withPath(postForm("/po/{id}/approval", url.Values{"action": {"submit"}}), "id", number))
 		})
 
 	if !strings.Contains(rec.Body.String(), "Cannot submit") {
@@ -123,7 +123,7 @@ func TestIntegration_POUpdate_ApprovalRaceStillReset(t *testing.T) {
 		[]string{`UPDATE purchase_order SET approval_status='approved' WHERE ID=$1`},
 		[][]any{{poID}},
 		func() {
-			h.POUpdate(httptest.NewRecorder(), withIDStr(postForm("/po/{id}", url.Values{"supplier_id": {"1001"}}), number))
+			h.POUpdate(httptest.NewRecorder(), withPath(postForm("/po/{id}", url.Values{"supplier_id": {"1001"}}), "id", number))
 		})
 
 	if a := poApproval(t, h, ctx, poID); a != "not_submitted" {

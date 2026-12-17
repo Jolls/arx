@@ -28,9 +28,8 @@ func seedAPIParts(t *testing.T, h *Handler, parts [][3]any) (ids []int, cleanup 
 		}
 	}
 	for _, p := range parts {
-		var id int
-		if err := h.queryRowContext(ctx, `INSERT INTO part (part_number, description, detail)
-			VALUES ($1,$2,$3) RETURNING id`, p[0], p[1], p[2]).Scan(&id); err != nil {
+		id, err := insertPart(ctx, h, partSeed{fmt.Sprint(p[0]), map[string]any{"description": p[1], "detail": p[2]}})
+		if err != nil {
 			cleanup()
 			t.Fatalf("seed part %v: %v", p[0], err)
 		}

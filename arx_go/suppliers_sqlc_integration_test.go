@@ -98,8 +98,12 @@ func seedSupFixture(t *testing.T, h *Handler) (f supFixture, cleanup func()) {
 		if i == 1 {
 			uom = kg
 		}
-		scan(&f.Parts[i], `INSERT INTO part (part_number, description, revision, category, uom_id)
-			VALUES ($1,$2,'B','BUY',$3) RETURNING id`, f.PN[i], fmt.Sprintf("desc %d", i+1), uom)
+		var err error
+		if f.Parts[i], err = insertPart(ctx, h, partSeed{f.PN[i], map[string]any{"description": fmt.Sprintf("desc %d", i+1),
+			"revision": "B", "category": "BUY", "uom_id": uom}}); err != nil {
+			cleanup()
+			t.Fatalf("seed: %v", err)
+		}
 		var spUom, minIncr any
 		if i == 0 {
 			spUom, minIncr = ea, 2.5
@@ -359,7 +363,7 @@ func TestIntegration_SupplierSQLC_POBulkOrderOptions(t *testing.T) {
 	defer cleanup()
 
 	rec := httptest.NewRecorder()
-	h.PODetail(rec, withIDStr(httptest.NewRequest(http.MethodGet, "/po/"+f.PO["d1"], nil), f.PO["d1"]))
+	h.PODetail(rec, withPath(httptest.NewRequest(http.MethodGet, "/po/"+f.PO["d1"], nil), "id", f.PO["d1"]))
 	assertStatus(t, "PODetail", rec, http.StatusOK)
 	body := rec.Body.String()
 	for _, want := range []string{`'copy-bulk-order-btn', 'tab')`, `data-bulk-pn="VPN-Q"`} {
@@ -371,7 +375,7 @@ func TestIntegration_SupplierSQLC_POBulkOrderOptions(t *testing.T) {
 	_, number, cl := seedThrowawayPO(t, h, context.Background()) // seed supplier 1001: column defaults
 	defer cl()
 	rec = httptest.NewRecorder()
-	h.PODetail(rec, withIDStr(httptest.NewRequest(http.MethodGet, "/po/"+number, nil), number))
+	h.PODetail(rec, withPath(httptest.NewRequest(http.MethodGet, "/po/"+number, nil), "id", number))
 	assertStatus(t, "PODetail 1001", rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), `'copy-bulk-order-btn', 'comma')`) {
 		t.Errorf("PODetail for 1001: default comma delimiter missing")

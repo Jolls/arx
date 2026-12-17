@@ -20,9 +20,9 @@ import (
 // handler" net the issue asks for — it catches silent insert failures, wrong
 // table/column names, and busted form parsing without per-route assertions.
 //
-// Like the rest of integration_test.go it runs against ArxDev only (set
+// Like the rest of the integration tests it runs against ArxDev only (set
 // ARX_TEST_DSN) and is excluded from the default `go test ./...` sweep and from
-// build.bat. It reuses liveHandler/postForm/withID from integration_test.go.
+// build.bat. It reuses liveHandler/postForm/withID from integration_testutil_test.go.
 //
 // Scope is the clean create+delete routes. Routes with heavier preconditions —
 // POCreate (PO sequence), CreateRecord (step materialization), and the various

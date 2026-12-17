@@ -55,11 +55,14 @@ func seedBOM(t *testing.T, h *Handler) (f bomFixture, cleanup func()) {
 		}
 		return id
 	}
-	part := func(suffix, cols, vals string, args ...any) int {
+	part := func(suffix string, cols map[string]any) int {
 		t.Helper()
 		number := base + "-" + suffix
-		id := scan(fmt.Sprintf(`INSERT INTO part (part_number%s) VALUES ($1%s) RETURNING id`, cols, vals),
-			append([]any{number}, args...)...)
+		id, err := insertPart(ctx, h, partSeed{number, cols})
+		if err != nil {
+			cleanup()
+			t.Fatalf("seed: %v", err)
+		}
 		ids = append(ids, id)
 		f.PN[id] = number
 		return id
@@ -69,13 +72,13 @@ func seedBOM(t *testing.T, h *Handler) (f bomFixture, cleanup func()) {
 		return scan(`INSERT INTO bom (parent_part_id, component_part_id, line_number, qty) VALUES ($1,$2,$3,$4) RETURNING id`,
 			parent, comp, n, qty)
 	}
-	f.P = part("P", ", description, revision, category", ",'parent desc','A','ASM'")
-	f.S = part("S", ", description, revision, category, last_rollup_cost, last_rollup_at",
-		",'sub desc','A','ASM',3.5,'2026-02-03T04:05:06Z'")
-	f.L1 = part("L1", ", description, revision, category, current_cost, default_supplier_id",
-		",'l1 desc','A','BUY',0.4,1001")
-	f.L2 = part("L2", ", description, revision, category, current_cost", ",'labor desc','','OPS',35")
-	f.L3 = part("L3", ", description, revision, category, current_cost", ",NULL,NULL,NULL,NULL")
+	f.P = part("P", map[string]any{"description": "parent desc", "revision": "A", "category": "ASM"})
+	f.S = part("S", map[string]any{"description": "sub desc", "revision": "A", "category": "ASM",
+		"last_rollup_cost": 3.5, "last_rollup_at": "2026-02-03T04:05:06Z"})
+	f.L1 = part("L1", map[string]any{"description": "l1 desc", "revision": "A", "category": "BUY",
+		"current_cost": 0.4, "default_supplier_id": 1001})
+	f.L2 = part("L2", map[string]any{"description": "labor desc", "revision": "", "category": "OPS", "current_cost": 35})
+	f.L3 = part("L3", map[string]any{"description": nil, "revision": nil, "category": nil, "current_cost": nil})
 	// L1's counts are read live: 2 active attachments (the inactive one is not counted) and 5 PO lines.
 	for i, active := range []bool{true, true, false} {
 		scan(`INSERT INTO part_attachment (part_id, file_name, category, is_active) VALUES ($1,$2,'Drawing',$3) RETURNING id`,

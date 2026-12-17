@@ -967,174 +967,71 @@ func TestIntegration_ReportsHandlers_EndToEnd(t *testing.T) {
 	}
 }
 
-// TestIntegration_ReportsSpendBySupplierExportCSV verifies the spend-by-supplier
-// CSV export's header and a pinned data row (#815).
-func TestIntegration_ReportsSpendBySupplierExportCSV(t *testing.T) {
+// TestIntegration_ReportsExportCSV verifies each report CSV export's header and
+// a pinned data row (#815). OnTime requires the same ArxDev reseed as
+// TestIntegration_QueryOnTimeDelivery.
+func TestIntegration_ReportsExportCSV(t *testing.T) {
 	h := liveHandler(t)
-	req := httptest.NewRequest(http.MethodGet, "/reports/spend/export-suppliers.csv?range=custom", nil)
-	rec := httptest.NewRecorder()
-	h.ReportsSpendBySupplierExportCSV(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
-	}
-	records, err := csv.NewReader(rec.Body).ReadAll()
-	if err != nil {
-		t.Fatalf("parse CSV: %v", err)
-	}
-	if len(records) == 0 || !csvRowsContain(records[:1], []string{"Supplier", "Total Spend"}) {
-		t.Fatalf("header row = %v, want [Supplier Total Spend]", records)
-	}
-	if !csvRowsContain(records[1:], []string{"Acme Fasteners", "282.50"}) {
-		t.Errorf("rows = %v, want to contain [Acme Fasteners 282.50]", records[1:])
-	}
-}
-
-// TestIntegration_ReportsSpendByPartExportCSV verifies the spend-by-part CSV
-// export's header and a pinned data row (#815).
-func TestIntegration_ReportsSpendByPartExportCSV(t *testing.T) {
-	h := liveHandler(t)
-	req := httptest.NewRequest(http.MethodGet, "/reports/spend/export-parts.csv?range=custom", nil)
-	rec := httptest.NewRecorder()
-	h.ReportsSpendByPartExportCSV(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
-	}
-	records, err := csv.NewReader(rec.Body).ReadAll()
-	if err != nil {
-		t.Fatalf("parse CSV: %v", err)
-	}
-	if len(records) == 0 || !csvRowsContain(records[:1], []string{"Part Number", "Description", "Total Spend"}) {
-		t.Fatalf("header row = %v, want [Part Number Name Total Spend]", records)
-	}
-	if !csvRowsContain(records[1:], []string{"RAW-1002", "Stainless Steel Bar Stock (Lot-Controlled)", "205.00"}) {
-		t.Errorf("rows = %v, want to contain RAW-1002/Stainless Steel Bar Stock (Lot-Controlled)/205.00", records[1:])
-	}
-}
-
-// TestIntegration_ReportsOnTimeExportCSV verifies the on-time delivery CSV
-// export's header and pinned data row (#815). Requires the same ArxDev reseed
-// as TestIntegration_QueryOnTimeDelivery.
-func TestIntegration_ReportsOnTimeExportCSV(t *testing.T) {
-	h := liveHandler(t)
-	req := httptest.NewRequest(http.MethodGet, "/reports/on-time/export.csv?range=custom", nil)
-	rec := httptest.NewRecorder()
-	h.ReportsOnTimeExportCSV(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
-	}
-	records, err := csv.NewReader(rec.Body).ReadAll()
-	if err != nil {
-		t.Fatalf("parse CSV: %v", err)
-	}
-	wantHeader := []string{"Supplier", "Total Lines", "On-Time Lines", "On-Time %", "Avg Days Late"}
-	if len(records) == 0 || !csvRowsContain(records[:1], wantHeader) {
-		t.Fatalf("header row = %v, want %v", records, wantHeader)
-	}
-	if !csvRowsContain(records[1:], []string{"Acme Fasteners", "1", "1", "100.0", "-6.0"}) {
-		t.Errorf("rows = %v, want to contain [Acme Fasteners 1 1 100.0 -6.0]", records[1:])
-	}
-}
-
-// TestIntegration_ReportsCycleTimeExportCSV verifies the PO cycle time CSV
-// export's header and pinned data row (#815).
-func TestIntegration_ReportsCycleTimeExportCSV(t *testing.T) {
-	h := liveHandler(t)
-	req := httptest.NewRequest(http.MethodGet, "/reports/cycle-time/export.csv?range=custom", nil)
-	rec := httptest.NewRecorder()
-	h.ReportsCycleTimeExportCSV(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
-	}
-	records, err := csv.NewReader(rec.Body).ReadAll()
-	if err != nil {
-		t.Fatalf("parse CSV: %v", err)
-	}
-	if len(records) == 0 || !csvRowsContain(records[:1], []string{"Stage", "PO Count", "Avg Days"}) {
-		t.Fatalf("header row = %v, want [Stage PO Count Avg Days]", records)
-	}
-	if !csvRowsContain(records[1:], []string{"draft", "3", "4.0"}) {
-		t.Errorf("rows = %v, want to contain [draft 3 4.0]", records[1:])
-	}
-}
-
-// TestIntegration_ReportsDataQualityNoAttachmentsExportCSV verifies the
-// missing-attachments CSV export's header and a pinned data row (#815).
-func TestIntegration_ReportsDataQualityNoAttachmentsExportCSV(t *testing.T) {
-	h := liveHandler(t)
-	req := httptest.NewRequest(http.MethodGet, "/reports/data-quality/export-no-attachments.csv", nil)
-	rec := httptest.NewRecorder()
-	h.ReportsDataQualityNoAttachmentsExportCSV(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
-	}
-	records, err := csv.NewReader(rec.Body).ReadAll()
-	if err != nil {
-		t.Fatalf("parse CSV: %v", err)
-	}
-	if len(records) == 0 || !csvRowsContain(records[:1], []string{"Part Number", "Description", "Category"}) {
-		t.Fatalf("header row = %v, want [Part Number Name Category]", records)
-	}
-	found := false
-	for _, row := range records[1:] {
-		if len(row) > 0 && row[0] == "BUY-1002" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Errorf("rows = %v, want a row starting with BUY-1002", records[1:])
-	}
-}
-
-// TestIntegration_ReportsDataQualityMissingSupplierExportCSV verifies the
-// missing-default-supplier CSV export's header and its single data row (#815).
-func TestIntegration_ReportsDataQualityMissingSupplierExportCSV(t *testing.T) {
-	h := liveHandler(t)
-	req := httptest.NewRequest(http.MethodGet, "/reports/data-quality/export-missing-supplier.csv", nil)
-	rec := httptest.NewRecorder()
-	h.ReportsDataQualityMissingSupplierExportCSV(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
-	}
-	records, err := csv.NewReader(rec.Body).ReadAll()
-	if err != nil {
-		t.Fatalf("parse CSV: %v", err)
-	}
-	if len(records) == 0 || !csvRowsContain(records[:1], []string{"Part Number", "Description", "Category"}) {
-		t.Fatalf("header row = %v, want [Part Number Name Category]", records)
-	}
-	dataRows := records[1:]
-	if len(dataRows) != 1 || len(dataRows[0]) == 0 || dataRows[0][0] != "BUY-1003" {
-		t.Errorf("data rows = %v, want exactly one row starting with BUY-1003", dataRows)
-	}
-}
-
-// TestIntegration_ReportsDataQualityStaleRollupExportCSV verifies the
-// no/stale-rollup CSV export's header and a pinned data row (#815).
-func TestIntegration_ReportsDataQualityStaleRollupExportCSV(t *testing.T) {
-	h := liveHandler(t)
-	req := httptest.NewRequest(http.MethodGet, "/reports/data-quality/export-stale-rollup.csv", nil)
-	rec := httptest.NewRecorder()
-	h.ReportsDataQualityStaleRollupExportCSV(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
-	}
-	records, err := csv.NewReader(rec.Body).ReadAll()
-	if err != nil {
-		t.Fatalf("parse CSV: %v", err)
-	}
-	if len(records) == 0 || !csvRowsContain(records[:1], []string{"Part Number", "Description", "Category"}) {
-		t.Fatalf("header row = %v, want [Part Number Name Category]", records)
-	}
-	found := false
-	for _, row := range records[1:] {
-		if len(row) > 0 && row[0] == "RAW-1002" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Errorf("rows = %v, want a row starting with RAW-1002", records[1:])
+	dqHeader := []string{"Part Number", "Description", "Category"}
+	for _, c := range []struct {
+		name, url string
+		call      func(*Handler, http.ResponseWriter, *http.Request)
+		header    []string
+		row       []string // a full data row that must appear
+		firstCol  string   // else: a data row starting with this must appear
+		exactly1  bool     // with firstCol: it must be the only data row
+	}{
+		{name: "SpendBySupplier", url: "/reports/spend/export-suppliers.csv?range=custom", call: (*Handler).ReportsSpendBySupplierExportCSV,
+			header: []string{"Supplier", "Total Spend"}, row: []string{"Acme Fasteners", "282.50"}},
+		{name: "SpendByPart", url: "/reports/spend/export-parts.csv?range=custom", call: (*Handler).ReportsSpendByPartExportCSV,
+			header: []string{"Part Number", "Description", "Total Spend"},
+			row:    []string{"RAW-1002", "Stainless Steel Bar Stock (Lot-Controlled)", "205.00"}},
+		{name: "OnTime", url: "/reports/on-time/export.csv?range=custom", call: (*Handler).ReportsOnTimeExportCSV,
+			header: []string{"Supplier", "Total Lines", "On-Time Lines", "On-Time %", "Avg Days Late"},
+			row:    []string{"Acme Fasteners", "1", "1", "100.0", "-6.0"}},
+		{name: "CycleTime", url: "/reports/cycle-time/export.csv?range=custom", call: (*Handler).ReportsCycleTimeExportCSV,
+			header: []string{"Stage", "PO Count", "Avg Days"}, row: []string{"draft", "3", "4.0"}},
+		{name: "DataQualityNoAttachments", url: "/reports/data-quality/export-no-attachments.csv",
+			call: (*Handler).ReportsDataQualityNoAttachmentsExportCSV, header: dqHeader, firstCol: "BUY-1002"},
+		{name: "DataQualityMissingSupplier", url: "/reports/data-quality/export-missing-supplier.csv",
+			call: (*Handler).ReportsDataQualityMissingSupplierExportCSV, header: dqHeader, firstCol: "BUY-1003", exactly1: true},
+		{name: "DataQualityStaleRollup", url: "/reports/data-quality/export-stale-rollup.csv",
+			call: (*Handler).ReportsDataQualityStaleRollupExportCSV, header: dqHeader, firstCol: "RAW-1002"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c.call(h, rec, httptest.NewRequest(http.MethodGet, c.url, nil))
+			assertStatus(t, c.name, rec, http.StatusOK)
+			records, err := csv.NewReader(rec.Body).ReadAll()
+			if err != nil {
+				t.Fatalf("parse CSV: %v", err)
+			}
+			if len(records) == 0 || !csvRowsContain(records[:1], c.header) {
+				t.Fatalf("header row = %v, want %v", records, c.header)
+			}
+			data := records[1:]
+			switch {
+			case c.row != nil:
+				if !csvRowsContain(data, c.row) {
+					t.Errorf("rows = %v, want to contain %v", data, c.row)
+				}
+			case c.exactly1:
+				if len(data) != 1 || len(data[0]) == 0 || data[0][0] != c.firstCol {
+					t.Errorf("data rows = %v, want exactly one row starting with %s", data, c.firstCol)
+				}
+			default:
+				found := false
+				for _, row := range data {
+					if len(row) > 0 && row[0] == c.firstCol {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Errorf("rows = %v, want a row starting with %s", data, c.firstCol)
+				}
+			}
+		})
 	}
 }
 

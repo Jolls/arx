@@ -99,7 +99,7 @@ func scaleCases() []scaleCase {
 					smokeExec(context.Background(), h, `DELETE FROM lot WHERE part_id IN (SELECT id FROM part WHERE part_number=$1)`, base)
 					smokeExec(context.Background(), h, `DELETE FROM part WHERE part_number=$1`, base)
 				})
-				p := scaleScan(t, h, `INSERT INTO part (part_number, category, tracking_mode) VALUES ($1,'RAW','lot') RETURNING id`, base)
+				p := seedPartRow(t, h, context.Background(), partSeed{base, map[string]any{"category": "RAW", "tracking_mode": "lot"}})
 				k := 0
 				return scaleFixture{
 					target:   fmt.Sprintf("/part/%d/lots", p),
@@ -146,7 +146,7 @@ func scaleCases() []scaleCase {
 					smokeExec(ctx, h, `DELETE FROM part WHERE part_number=$1`, base)
 				})
 				sup := scaleScan(t, h, `INSERT INTO company (name, is_supplier, is_active) VALUES ($1,TRUE,TRUE) RETURNING id`, base)
-				p := scaleScan(t, h, `INSERT INTO part (part_number, category) VALUES ($1,'BUY') RETURNING id`, base)
+				p := seedPartRow(t, h, context.Background(), partSeed{base, map[string]any{"category": "BUY"}})
 				k := 0
 				return scaleFixture{
 					target:   fmt.Sprintf("/supplier/%d/parts", sup),
@@ -213,7 +213,7 @@ func scalePOFixture(t *testing.T, h *Handler) (partID, poID int, number string) 
 	t.Cleanup(func() { smokeExec(ctx, h, `DELETE FROM part WHERE part_number=$1`, base) })
 	poID, number, poCleanup := seedThrowawayPO(t, h, ctx)
 	t.Cleanup(poCleanup)
-	partID = scaleScan(t, h, `INSERT INTO part (part_number, category) VALUES ($1,'BUY') RETURNING id`, base)
+	partID = seedPartRow(t, h, ctx, partSeed{base, map[string]any{"category": "BUY"}})
 	scaleExec(t, h, `UPDATE purchase_order SET status='open' WHERE id=$1`, poID)
 	return partID, poID, number
 }
@@ -234,7 +234,7 @@ func scaleUnitsFixture(t *testing.T, h *Handler) scaleFixture {
 		smokeExec(context.Background(), h, `DELETE FROM unit WHERE part_id IN (SELECT id FROM part WHERE part_number=$1)`, base)
 		smokeExec(context.Background(), h, `DELETE FROM part WHERE part_number=$1`, base)
 	})
-	p := scaleScan(t, h, `INSERT INTO part (part_number, category, tracking_mode) VALUES ($1,'ASM','serial') RETURNING id`, base)
+	p := seedPartRow(t, h, context.Background(), partSeed{base, map[string]any{"category": "ASM", "tracking_mode": "serial"}})
 	k := 0
 	return scaleFixture{
 		target:   fmt.Sprintf("/part/%d/units", p),

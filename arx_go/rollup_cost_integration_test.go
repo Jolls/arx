@@ -123,16 +123,8 @@ func seedCyclePair(t *testing.T, h *Handler, ctx context.Context) (idA, idB int,
 	t.Helper()
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO part (part_number) VALUES ($1) RETURNING id`,
-		"ITEST-CYCLE-A-"+suffix).Scan(&idA); err != nil {
-		t.Fatalf("seed part A: %v", err)
-	}
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO part (part_number) VALUES ($1) RETURNING id`,
-		"ITEST-CYCLE-B-"+suffix).Scan(&idB); err != nil {
-		t.Fatalf("seed part B: %v", err)
-	}
+	idA = seedPartRow(t, h, ctx, partSeed{Number: "ITEST-CYCLE-A-" + suffix})
+	idB = seedPartRow(t, h, ctx, partSeed{Number: "ITEST-CYCLE-B-" + suffix})
 	cleanup = func() {
 		_, _ = h.execContext(ctx, `DELETE FROM bom WHERE parent_part_id IN ($1,$2)`, idA, idB)
 		_, _ = h.execContext(ctx, `DELETE FROM part WHERE id IN ($1,$2)`, idA, idB)

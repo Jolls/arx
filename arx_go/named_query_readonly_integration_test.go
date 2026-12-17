@@ -40,13 +40,7 @@ func TestIntegration_RunNamedQuery_SingleResult(t *testing.T) {
 	ctx := context.Background()
 
 	pn := fmt.Sprintf("ITEST-807-%d", time.Now().UnixNano())
-	var partID int
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO part (part_number, description, is_active) VALUES ($1, $2, TRUE) RETURNING id`,
-		pn, "807 test part",
-	).Scan(&partID); err != nil {
-		t.Fatalf("seed part: %v", err)
-	}
+	partID := seedPartRow(t, h, ctx, partSeed{pn, map[string]any{"description": "807 test part", "is_active": true}})
 	defer smokeExec(ctx, h, "DELETE FROM part WHERE id=$1", partID)
 
 	var attID int

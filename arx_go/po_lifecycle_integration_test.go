@@ -107,7 +107,7 @@ func TestIntegration_POLifecycle_StatusTransition(t *testing.T) {
 	h, f := lifecycleSetup(t)
 	today := dbToday(t, h)
 	transition := func(num, target string, asApprover bool) *httptest.ResponseRecorder {
-		req := withIDStr(postForm("/po/x/status", url.Values{"target": {target}}), num)
+		req := withPath(postForm("/po/x/status", url.Values{"target": {target}}), "id", num)
 		if asApprover {
 			req = approverCtx(req)
 		}
@@ -165,7 +165,7 @@ func TestIntegration_POLifecycle_StatusTransition(t *testing.T) {
 func TestIntegration_POLifecycle_ApprovalAction(t *testing.T) {
 	h, f := lifecycleSetup(t)
 	act := func(num, action, note string, asApprover bool) *httptest.ResponseRecorder {
-		req := withIDStr(postForm("/po/x/approval", url.Values{"action": {action}, "note": {note}}), num)
+		req := withPath(postForm("/po/x/approval", url.Values{"action": {action}, "note": {note}}), "id", num)
 		if asApprover {
 			req = approverCtx(req)
 		}
@@ -210,7 +210,7 @@ func TestIntegration_POLifecycle_Receive(t *testing.T) {
 		lcLine{f.P2, 4}, lcLine{nil, 2}, lcLine{f.P2, 5})
 	receive := func(n string, vals url.Values) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		h.POReceive(rec, withIDStr(postForm("/po/x/receive", vals), n))
+		h.POReceive(rec, withPath(postForm("/po/x/receive", vals), "id", n))
 		return rec
 	}
 	recv := func(i int) string { return fmt.Sprintf("recv[%d]", lines[i]) }

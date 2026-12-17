@@ -144,10 +144,10 @@ func TestIntegration_PartAttachmentVendorScope(t *testing.T) {
 
 	// Metadata-only update: same link, so file_name and hash stay; the scope and sort order clear.
 	rec = httptest.NewRecorder()
-	h.PartAttachmentUpdate(rec, withIDAndAttID(postForm(fmt.Sprintf("/part/%d/attachments/%d", partID, sAtt), url.Values{
+	h.PartAttachmentUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/attachments/%d", partID, sAtt), url.Values{
 		"FILFileName": {s.FileName.String}, "FILPNRev": {"B"}, "category": {"itest-220b"}, "comment": {"c2"},
 		"order_id": {""}, "vendor_scope": {""},
-	}), partID, sAtt))
+	}), "id", strconv.Itoa(partID), "attID", strconv.Itoa(sAtt)))
 	assert302(t, "PartAttachmentUpdate", rec)
 	u := loadPartAttachment(t, h, ctx, sAtt)
 	if u.FileName != s.FileName || u.Hash != s.Hash || u.Rev.String != "B" || u.Category.String != "itest-220b" ||
@@ -285,8 +285,8 @@ func createCompanyAttachment(t *testing.T, h *Handler, ctx context.Context, supp
 func updateCompanyAttachment(t *testing.T, h *Handler, supplierID, attID int, form url.Values) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.SupplierAttachmentUpdate(rec, withIDAndAttID(postForm(
-		fmt.Sprintf("/supplier/%d/attachments/%d", supplierID, attID), form), supplierID, attID))
+	h.SupplierAttachmentUpdate(rec, withPath(postForm(
+		fmt.Sprintf("/supplier/%d/attachments/%d", supplierID, attID), form), "id", strconv.Itoa(supplierID), "attID", strconv.Itoa(attID)))
 	assert302(t, "SupplierAttachmentUpdate", rec)
 }
 
@@ -359,8 +359,8 @@ func TestIntegration_SupplierAttachments_ListUpdateDelete(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	h.SupplierAttachmentDelete(rec, withIDAndAttID(postForm(
-		fmt.Sprintf("/supplier/%d/attachments/%d/delete", supplierID, attID), url.Values{}), supplierID, attID))
+	h.SupplierAttachmentDelete(rec, withPath(postForm(
+		fmt.Sprintf("/supplier/%d/attachments/%d/delete", supplierID, attID), url.Values{}), "id", strconv.Itoa(supplierID), "attID", strconv.Itoa(attID)))
 	assert302(t, "SupplierAttachmentDelete", rec)
 	if loadCompanyAttachment(t, h, ctx, attID).IsActive {
 		t.Errorf("attachment still active after delete")
@@ -455,9 +455,9 @@ func TestIntegration_SharedRoot_PartReplaceKeepsSupplierLinkedFile(t *testing.T)
 	defer done()
 
 	rec := httptest.NewRecorder()
-	h.PartAttachmentUpdate(rec, withIDAndAttID(postForm(fmt.Sprintf("/part/%d/attachments/%d", partID, partAtt), url.Values{
+	h.PartAttachmentUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/attachments/%d", partID, partAtt), url.Values{
 		"FILFileName": {"http://example.test/233-new-" + smokeUniq("x")}, "category": {"Test"},
-	}), partID, partAtt))
+	}), "id", strconv.Itoa(partID), "attID", strconv.Itoa(partAtt)))
 	assert302(t, "PartAttachmentUpdate", rec)
 
 	if _, err := os.Stat(path); err != nil {
@@ -786,9 +786,9 @@ func TestIntegration_AttachmentDuplicateHash(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	h.PartAttachmentUpdate(rec, withIDAndAttID(postForm(fmt.Sprintf("/part/%d/attachments/%d", partC, attIDC),
+	h.PartAttachmentUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/attachments/%d", partC, attIDC),
 		url.Values{"FILFileName": {link}, "FILPNRev": {"A"}, "category": {"itest-71"}, "comment": {"metadata only"}}),
-		partC, attIDC))
+		"id", strconv.Itoa(partC), "attID", strconv.Itoa(attIDC)))
 	assert302(t, "PartAttachmentUpdate (metadata only)", rec)
 
 	var hashCAfter sql.NullString
@@ -827,9 +827,9 @@ func TestIntegration_AttachmentDuplicateHash(t *testing.T) {
 	}()
 
 	rec = httptest.NewRecorder()
-	h.PartAttachmentUpdate(rec, withIDAndAttID(postMultipart(t, fmt.Sprintf("/part/%d/attachments/%d", partD, attIDD),
+	h.PartAttachmentUpdate(rec, withPath(postMultipart(t, fmt.Sprintf("/part/%d/attachments/%d", partD, attIDD),
 		url.Values{"FILPNRev": {"A"}, "category": {"itest-71-inplace"}}, "upload_file", "new.txt", []byte("replaced bytes")),
-		partD, attIDD))
+		"id", strconv.Itoa(partD), "attID", strconv.Itoa(attIDD)))
 	assert302(t, "PartAttachmentUpdate (in-place replace)", rec)
 
 	var hashDAfter sql.NullString
@@ -1122,8 +1122,8 @@ func TestIntegration_AutoPrimaryAttachment(t *testing.T) {
 		remove := func(attID int) {
 			t.Helper()
 			rec := httptest.NewRecorder()
-			h.PartAttachmentDelete(rec, withIDAndAttID(
-				postForm(fmt.Sprintf("/part/%d/attachments/%d/delete", partID, attID), url.Values{}), partID, attID))
+			h.PartAttachmentDelete(rec, withPath(
+				postForm(fmt.Sprintf("/part/%d/attachments/%d/delete", partID, attID), url.Values{}), "id", strconv.Itoa(partID), "attID", strconv.Itoa(attID)))
 			assert302(t, "PartAttachmentDelete", rec)
 		}
 
@@ -1173,8 +1173,8 @@ func TestIntegration_AutoPrimaryAttachment(t *testing.T) {
 		remove := func(attID int) {
 			t.Helper()
 			rec := httptest.NewRecorder()
-			h.SupplierAttachmentDelete(rec, withIDAndAttID(
-				postForm(fmt.Sprintf("/supplier/%d/attachments/%d/delete", supplierID, attID), url.Values{}), supplierID, attID))
+			h.SupplierAttachmentDelete(rec, withPath(
+				postForm(fmt.Sprintf("/supplier/%d/attachments/%d/delete", supplierID, attID), url.Values{}), "id", strconv.Itoa(supplierID), "attID", strconv.Itoa(attID)))
 			assert302(t, "SupplierAttachmentDelete", rec)
 		}
 

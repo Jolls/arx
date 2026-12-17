@@ -216,10 +216,9 @@ func TestIntegration_PartLifecycle(t *testing.T) {
 
 	// ── 4. Attachment soft-delete + trigger check ──────────────────────────────
 	rec = httptest.NewRecorder()
-	h.PartAttachmentDelete(rec, withIDAndAttID(
+	h.PartAttachmentDelete(rec, withPath(
 		postForm(fmt.Sprintf("/part/%d/attachments/%d/delete", pnID, filID), url.Values{}),
-		pnID, filID,
-	))
+		"id", strconv.Itoa(pnID), "attID", strconv.Itoa(filID)))
 	assert302(t, "PartAttachmentDelete", rec)
 
 	err = h.queryRowContext(ctx,

@@ -136,7 +136,7 @@ func TestIntegration_PoolDuringTx_POUpdate(t *testing.T) {
 	defer cancel()
 	rec := httptest.NewRecorder()
 	start := time.Now()
-	h.POUpdate(rec, withIDStr(postForm("/po/x", vals).WithContext(ctx), num))
+	h.POUpdate(rec, withPath(postForm("/po/x", vals).WithContext(ctx), "id", num))
 	elapsed := time.Since(start)
 	assert302(t, "POUpdate", rec)
 	assertFast(t, "POUpdate", elapsed)
@@ -220,10 +220,7 @@ func TestIntegration_PoolDuringTx_PartCreateRFQsConfirm(t *testing.T) {
 	ctx := context.Background()
 
 	root := smokeUniq("ITEST-POOLTX-RFQ")
-	var rootID int
-	if err := h.queryRowContext(ctx, `INSERT INTO part (part_number, category, description, revision) VALUES ($1,'ASM','root','A') RETURNING id`, root).Scan(&rootID); err != nil {
-		t.Fatal(err)
-	}
+	rootID := seedPartRow(t, h, ctx, partSeed{root, map[string]any{"category": "ASM", "description": "root", "revision": "A"}})
 	t.Cleanup(func() {
 		smokeExec(ctx, h, `DELETE FROM bom WHERE parent_part_id=$1`, rootID)
 		smokeExec(ctx, h, `DELETE FROM part WHERE id=$1`, rootID)
@@ -309,11 +306,11 @@ func TestIntegration_PoolDuringTx_SupplierPartUpdate_Failure(t *testing.T) {
 	defer cancel()
 	rec := httptest.NewRecorder()
 	start := time.Now()
-	h.SupplierPartUpdate(rec, withIDAndSpID(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, spID), url.Values{
+	h.SupplierPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, spID), url.Values{
 		"supplier_id": {strconv.Itoa(supplierID)},
 		"supplier_pn": {smokeUniq("SMOKE-SPN-POOLTX-UPD")},
 		"unit_id":     {"999999999"}, // FK violation inside UpdateSupplierPart, after beginTx
-	}).WithContext(reqCtx), partID, spID))
+	}).WithContext(reqCtx), "id", strconv.Itoa(partID), "spID", strconv.Itoa(spID)))
 	elapsed := time.Since(start)
 	assertStatus(t, "SupplierPartUpdate", rec, http.StatusOK) // re-renders the Sourcing page with the error
 	assertFast(t, "SupplierPartUpdate failure", elapsed)

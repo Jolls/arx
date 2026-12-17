@@ -237,7 +237,7 @@ func TestIntegration_POWrites_Update(t *testing.T) {
 	polVals(upd, "new_pol", "0", "7", "", "", "added", "", "2", "1", "")
 	polVals(upd, "new_pol", "1", "", "", "", "", "", "", "", "")
 	rec := httptest.NewRecorder()
-	h.POUpdate(rec, withIDStr(postForm("/po/x", upd), num))
+	h.POUpdate(rec, withPath(postForm("/po/x", upd), "id", num))
 	assert302(t, "POUpdate", rec)
 	if loc := rec.Header().Get("Location"); loc != "/po/"+num+"?suggest_links=1" {
 		t.Errorf("Location = %q", loc)
@@ -279,7 +279,7 @@ func TestIntegration_POWrites_Update(t *testing.T) {
 		{num, url.Values{"orderer": {"X"}, "supplier_id": {co}, "delete_pol[]": {"abc"}}, "Error deleting PO line"},
 	} {
 		rec := httptest.NewRecorder()
-		h.POUpdate(rec, withIDStr(postForm("/po/x", c.vals), c.num))
+		h.POUpdate(rec, withPath(postForm("/po/x", c.vals), "id", c.num))
 		if !strings.Contains(rec.Body.String(), c.want) {
 			t.Errorf("POUpdate %s: body missing %q", c.num, c.want)
 		}
@@ -337,7 +337,7 @@ func TestIntegration_POWrites_AddSuggestions(t *testing.T) {
 	post := func(vals url.Values) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.POAddSuggestions(rec, withIDStr(postForm("/po/x/add-suggestions", vals), f.Full))
+		h.POAddSuggestions(rec, withPath(postForm("/po/x/add-suggestions", vals), "id", f.Full))
 		assert302(t, "POAddSuggestions", rec)
 		if loc := rec.Header().Get("Location"); loc != "/po/"+f.Full {
 			t.Errorf("Location = %q", loc)
@@ -394,7 +394,7 @@ func TestIntegration_POWrites_MarkPrinted(t *testing.T) {
 		{f.Bare + "x", http.StatusForbidden, ""},
 	} {
 		rec := httptest.NewRecorder()
-		h.POMarkPrinted(rec, withIDStr(postForm("/po/x/mark-printed", url.Values{}), c.num))
+		h.POMarkPrinted(rec, withPath(postForm("/po/x/mark-printed", url.Values{}), "id", c.num))
 		assertStatus(t, "POMarkPrinted "+c.num, rec, c.code)
 		if c.num == f.Bare+"x" {
 			continue
@@ -454,7 +454,7 @@ func TestIntegration_POWrites_ImportPartFile(t *testing.T) {
 	}
 	post := func(num, att, part string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		h.POImportPartFile(rec, withIDStr(postForm("/po/x/import-part-file", url.Values{"att_id": {att}, "part_id": {part}}), num))
+		h.POImportPartFile(rec, withPath(postForm("/po/x/import-part-file", url.Values{"att_id": {att}, "part_id": {part}}), "id", num))
 		return rec
 	}
 	att, p1, p2 := strconv.Itoa(f.Att), strconv.Itoa(f.P1), strconv.Itoa(f.P2)

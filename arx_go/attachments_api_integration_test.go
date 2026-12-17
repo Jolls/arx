@@ -204,7 +204,7 @@ func TestIntegration_APIPartPasteAttachmentReplace(t *testing.T) {
 			fmt.Sprintf("/api/part/%d/attachments/%d/paste-attachment", partID, attID), strings.NewReader(jsonBody))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
-		h.APIPartPasteAttachmentReplace(rec, withIDAndAttID(req, partID, attID))
+		h.APIPartPasteAttachmentReplace(rec, withPath(req, "id", strconv.Itoa(partID), "attID", strconv.Itoa(attID)))
 		return rec
 	}
 
@@ -360,7 +360,7 @@ func TestIntegration_APIPartGenerateThumbnail(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost,
 			fmt.Sprintf("/api/part/%d/attachments/%d/generate-thumbnail", partID, attID), nil)
 		rec := httptest.NewRecorder()
-		h.APIPartGenerateThumbnail(rec, withIDAndAttID(req, partID, attID))
+		h.APIPartGenerateThumbnail(rec, withPath(req, "id", strconv.Itoa(partID), "attID", strconv.Itoa(attID)))
 		return rec
 	}
 

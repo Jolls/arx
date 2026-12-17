@@ -30,14 +30,8 @@ func TestIntegration_AttachStepPassFail(t *testing.T) {
 	ctx := context.Background()
 
 	// form.part_number_id FKs part.id (#744), so the throwaway form needs a real part.
-	var partID int
 	partNumber := "ITEST-ASPF-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO part (part_number, revision, description, release_status, is_active) VALUES ($1, 'A', 'Integration Test Part', 'U', TRUE) RETURNING id`,
-		partNumber,
-	).Scan(&partID); err != nil {
-		t.Fatalf("seed part: %v", err)
-	}
+	partID := seedPartRow(t, h, ctx, standardPart(partNumber))
 
 	var formID int
 	if err := h.queryRowContext(ctx,
@@ -160,14 +154,8 @@ func TestIntegration_PasteResultImageGuards(t *testing.T) {
 	// ── Locked record ───────────────────────────────────────────────────────
 	// APIRecordPasteResultImage INNER JOINs to part via form.part_number_id, so
 	// (unlike some other seeds in this file) a real part row is required here.
-	var partID int
 	partNumber := "ITEST-587-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO part (part_number, revision, description, release_status, is_active) VALUES ($1, 'A', 'Integration Test Part', 'U', TRUE) RETURNING id`,
-		partNumber,
-	).Scan(&partID); err != nil {
-		t.Fatalf("seed part: %v", err)
-	}
+	partID := seedPartRow(t, h, ctx, standardPart(partNumber))
 	defer func() {
 		_, _ = h.execContext(ctx,
 			`DELETE FROM part WHERE id=$1`, partID)

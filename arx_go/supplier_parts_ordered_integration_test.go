@@ -56,7 +56,7 @@ func TestIntegration_SupplierPOLineRows(t *testing.T) {
 		scan(c.dst, `INSERT INTO company (name, is_supplier) VALUES ($1, TRUE) RETURNING id`, c.name)
 		companies = append(companies, *c.dst)
 	}
-	scan(&partID, `INSERT INTO part (part_number, description, revision, category) VALUES ($1,'d','A','BUY') RETURNING id`, base+"-P")
+	partID = seedPartRow(t, h, ctx, partSeed{base + "-P", map[string]any{"description": "d", "revision": "A", "category": "BUY"}})
 
 	po := func(key string, company int, ordered, closed, status string, rfq any) int {
 		var id int

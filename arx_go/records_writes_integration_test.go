@@ -54,7 +54,7 @@ func wPost(fn http.HandlerFunc, target string, vals url.Values, ids ...int) *htt
 	case 1:
 		req = withID(req, ids[0])
 	case 2:
-		req = withIDAndTestID(req, ids[0], ids[1])
+		req = withPath(req, "id", strconv.Itoa(ids[0]), "testID", strconv.Itoa(ids[1]))
 	}
 	rec := httptest.NewRecorder()
 	fn(rec, req)

@@ -366,7 +366,7 @@ func TestIntegration_InventoryUnitCreateUpdate(t *testing.T) {
 	}
 	update := func(part int, vals url.Values) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		h.UnitUpdate(rec, withIDAndUnitID(postForm(fmt.Sprintf("/part/%d/units/%d", part, unitID), vals), part, unitID))
+		h.UnitUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/units/%d", part, unitID), vals), "id", strconv.Itoa(part), "unitID", strconv.Itoa(unitID)))
 		return rec
 	}
 
@@ -406,7 +406,7 @@ func TestIntegration_InventoryLotUpdateWrongPart(t *testing.T) {
 	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
-	h.LotUpdate(rec, withIDAndLotID(postForm("/part/3012/lots/8301", url.Values{"lot_description": {"hijack"}}), 3012, 8301))
+	h.LotUpdate(rec, withPath(postForm("/part/3012/lots/8301", url.Values{"lot_description": {"hijack"}}), "id", "3012", "lotID", "8301"))
 	if !strings.Contains(rec.Body.String(), "Lot not found for this part") {
 		t.Errorf("LotUpdate wrong part: %s", rec.Body.String())
 	}
@@ -901,7 +901,7 @@ func TestIntegration_PartLotTrace(t *testing.T) {
 	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
-	h.PartLotTrace(rec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3013/lots/8306", nil), 3013, 8306))
+	h.PartLotTrace(rec, withPath(httptest.NewRequest(http.MethodGet, "/part/3013/lots/8306", nil), "id", "3013", "lotID", "8306"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PartLotTrace(3013,8306): status %d, want 200", rec.Code)
 	}
@@ -913,13 +913,13 @@ func TestIntegration_PartLotTrace(t *testing.T) {
 	}
 
 	wrongPartRec := httptest.NewRecorder()
-	h.PartLotTrace(wrongPartRec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3012/lots/8301", nil), 3012, 8301))
+	h.PartLotTrace(wrongPartRec, withPath(httptest.NewRequest(http.MethodGet, "/part/3012/lots/8301", nil), "id", "3012", "lotID", "8301"))
 	if !strings.Contains(wrongPartRec.Body.String(), "Lot not found for this part") {
 		t.Errorf("PartLotTrace(3012,8301, wrong part): expected \"Lot not found for this part\", got body: %s", wrongPartRec.Body.String())
 	}
 
 	missingRec := httptest.NewRecorder()
-	h.PartLotTrace(missingRec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3007/lots/999999999", nil), 3007, 999999999))
+	h.PartLotTrace(missingRec, withPath(httptest.NewRequest(http.MethodGet, "/part/3007/lots/999999999", nil), "id", "3007", "lotID", "999999999"))
 	if !strings.Contains(missingRec.Body.String(), "Lot not found for this part") {
 		t.Errorf("PartLotTrace(3007,999999999): expected \"Lot not found for this part\", got body: %s", missingRec.Body.String())
 	}
@@ -934,7 +934,7 @@ func TestIntegration_PartLotTrace(t *testing.T) {
 	}
 
 	tabRec := httptest.NewRecorder()
-	h.PartLotTrace(tabRec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3005/lots/1", nil), 3005, 1))
+	h.PartLotTrace(tabRec, withPath(httptest.NewRequest(http.MethodGet, "/part/3005/lots/1", nil), "id", "3005", "lotID", "1"))
 	if !strings.Contains(tabRec.Body.String(), "does not apply to") {
 		t.Errorf("PartLotTrace(3005, not lot-tracked): expected tab-not-applicable error, got body: %s", tabRec.Body.String())
 	}
@@ -947,7 +947,7 @@ func TestIntegration_LotEditAndUpdate(t *testing.T) {
 	ctx := context.Background()
 
 	rec := httptest.NewRecorder()
-	h.LotEdit(rec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3007/lots/8301/edit", nil), 3007, 8301))
+	h.LotEdit(rec, withPath(httptest.NewRequest(http.MethodGet, "/part/3007/lots/8301/edit", nil), "id", "3007", "lotID", "8301"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("LotEdit(3007,8301): status %d, want 200", rec.Code)
 	}
@@ -959,7 +959,7 @@ func TestIntegration_LotEditAndUpdate(t *testing.T) {
 	}
 
 	wrongPartRec := httptest.NewRecorder()
-	h.LotEdit(wrongPartRec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3012/lots/8301/edit", nil), 3012, 8301))
+	h.LotEdit(wrongPartRec, withPath(httptest.NewRequest(http.MethodGet, "/part/3012/lots/8301/edit", nil), "id", "3012", "lotID", "8301"))
 	if !strings.Contains(wrongPartRec.Body.String(), "Lot not found for this part") {
 		t.Errorf("LotEdit(3012,8301, wrong part): expected \"Lot not found for this part\", got body: %s", wrongPartRec.Body.String())
 	}
@@ -975,9 +975,9 @@ func TestIntegration_LotEditAndUpdate(t *testing.T) {
 	defer smokeExec(ctx, h, `DELETE FROM lot WHERE id=$1`, throwawayLotID)
 
 	updateRec := httptest.NewRecorder()
-	h.LotUpdate(updateRec, withIDAndLotID(postForm(fmt.Sprintf("/part/3007/lots/%d", throwawayLotID), url.Values{
+	h.LotUpdate(updateRec, withPath(postForm(fmt.Sprintf("/part/3007/lots/%d", throwawayLotID), url.Values{
 		"lot_description": {"new desc"}, "vendor_lot": {"NEWVENDOR123"},
-	}), 3007, throwawayLotID))
+	}), "id", "3007", "lotID", strconv.Itoa(throwawayLotID)))
 	assert302(t, "LotUpdate", updateRec)
 
 	var gotDesc, gotVendor string
@@ -992,9 +992,9 @@ func TestIntegration_LotEditAndUpdate(t *testing.T) {
 
 	// Wrong-part guard: POST against the throwaway lot but under a different part id.
 	wrongUpdateRec := httptest.NewRecorder()
-	h.LotUpdate(wrongUpdateRec, withIDAndLotID(postForm(fmt.Sprintf("/part/3012/lots/%d", throwawayLotID), url.Values{
+	h.LotUpdate(wrongUpdateRec, withPath(postForm(fmt.Sprintf("/part/3012/lots/%d", throwawayLotID), url.Values{
 		"lot_description": {"hacked desc"}, "vendor_lot": {"HACKED"},
-	}), 3012, throwawayLotID))
+	}), "id", "3012", "lotID", strconv.Itoa(throwawayLotID)))
 	if !strings.Contains(wrongUpdateRec.Body.String(), "Lot not found for this part") {
 		t.Errorf("LotUpdate(wrong part): expected \"Lot not found for this part\", got body: %s", wrongUpdateRec.Body.String())
 	}
@@ -1019,7 +1019,7 @@ func TestIntegration_LotEditAndUpdate(t *testing.T) {
 	}
 
 	tabRec := httptest.NewRecorder()
-	h.LotUpdate(tabRec, withIDAndLotID(postForm("/part/3005/lots/1", url.Values{}), 3005, 1))
+	h.LotUpdate(tabRec, withPath(postForm("/part/3005/lots/1", url.Values{}), "id", "3005", "lotID", "1"))
 	if !strings.Contains(tabRec.Body.String(), "does not apply to") {
 		t.Errorf("LotUpdate(3005, not lot-tracked): expected tab-not-applicable error, got body: %s", tabRec.Body.String())
 	}

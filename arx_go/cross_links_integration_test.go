@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -24,7 +25,7 @@ func crossGet(t *testing.T, label string, fn http.HandlerFunc, req *http.Request
 
 func lotTraceBody(t *testing.T, h *Handler, partID, lotID int) string {
 	t.Helper()
-	req := withIDAndLotID(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/part/%d/lots/%d", partID, lotID), nil), partID, lotID)
+	req := withPath(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/part/%d/lots/%d", partID, lotID), nil), "id", strconv.Itoa(partID), "lotID", strconv.Itoa(lotID))
 	return crossGet(t, "PartLotTrace", h.PartLotTrace, req)
 }
 
@@ -62,7 +63,7 @@ func TestIntegration_LotAndRecordLinkPO(t *testing.T) {
 // G5 (+G6): the PO Receipts table links each receipt to the lot it created.
 func TestIntegration_PODetailReceiptLinksLot(t *testing.T) {
 	h := liveHandler(t)
-	body := crossGet(t, "PODetail", h.PODetail, withIDStr(httptest.NewRequest(http.MethodGet, "/po/5003", nil), "5003"))
+	body := crossGet(t, "PODetail", h.PODetail, withPath(httptest.NewRequest(http.MethodGet, "/po/5003", nil), "id", "5003"))
 	expectLinks(t, "PODetail 5003", body, true, `href="/part/3007/lots/8301"`)
 }
 

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -20,6 +21,8 @@ import (
 	arxbase "arx/internal/config"
 	arxdb "arx/internal/db"
 )
+
+// Seeding rule: seed through the handler (seedPart, seedSupplier: POST the real form) when the test is about the handler's side effects; seed by SQL (seedPartRow, seedThrowawayPart, ...) when it is only setup.
 
 // arxDevSentinelPartID/Number/Description identify a fixed-ID row that only exists in
 // the Arx test seed data (SQL/seed_test_data.sql), used to confirm ARX_TEST_DSN actually points at
@@ -132,47 +135,18 @@ func liveHandler(t *testing.T) *Handler {
 	return h
 }
 
+// withPath sets path values on req from name/value pairs, e.g.
+// withPath(req, "id", "3013", "lotID", "8306").
+func withPath(req *http.Request, kv ...string) *http.Request {
+	for i := 0; i+1 < len(kv); i += 2 {
+		req.SetPathValue(kv[i], kv[i+1])
+	}
+	return req
+}
+
 // withID sets the "id" path value on req.
 func withID(req *http.Request, id int) *http.Request {
-	req.SetPathValue("id", strconv.Itoa(id))
-	return req
-}
-
-// withIDAndAttID sets the "id" and "attID" path values.
-func withIDAndAttID(req *http.Request, id, attID int) *http.Request {
-	req.SetPathValue("id", strconv.Itoa(id))
-	req.SetPathValue("attID", strconv.Itoa(attID))
-	return req
-}
-
-// withIDAndTestID sets the "id" and "testID" path values (used by ArchiveStep's
-// POST /forms/{id}/tests/{testID}/archive route).
-func withIDAndTestID(req *http.Request, id, testID int) *http.Request {
-	req.SetPathValue("id", strconv.Itoa(id))
-	req.SetPathValue("testID", strconv.Itoa(testID))
-	return req
-}
-
-// withIDAndLotID sets the "id" and "lotID" path values.
-func withIDAndLotID(req *http.Request, id, lotID int) *http.Request {
-	req.SetPathValue("id", strconv.Itoa(id))
-	req.SetPathValue("lotID", strconv.Itoa(lotID))
-	return req
-}
-
-// withIDAndUnitID sets the "id" and "unitID" path values.
-func withIDAndUnitID(req *http.Request, id, unitID int) *http.Request {
-	req.SetPathValue("id", strconv.Itoa(id))
-	req.SetPathValue("unitID", strconv.Itoa(unitID))
-	return req
-}
-
-// withIDStr sets the "id" path value as a literal string — unlike withID,
-// which only handles numeric PO numbers, RFQ quote numbers (e.g. "5010R1")
-// aren't numeric.
-func withIDStr(req *http.Request, id string) *http.Request {
-	req.SetPathValue("id", id)
-	return req
+	return withPath(req, "id", strconv.Itoa(id))
 }
 
 // withGroupParam sets the "group" path value — RFQCompare/RFQCompareSave key
@@ -231,24 +205,28 @@ func postMultipart(t *testing.T, target string, vals url.Values, fileField, file
 	return req
 }
 
-// adminCtx returns req with the seeded admin user (8001) on the context, the
-// same shape RequireAuth would inject after resolving the session.
+// withUser returns req with u on the context, the same shape RequireAuth would
+// inject after resolving the session.
+func withUser(req *http.Request, u User) *http.Request {
+	return req.WithContext(context.WithValue(req.Context(), ctxUserKey, &u))
+}
+
+// adminCtx returns req with the seeded admin user (8001) on the context.
 func adminCtx(req *http.Request) *http.Request {
-	return req.WithContext(context.WithValue(req.Context(), ctxUserKey, &User{ID: 8001, Username: "admin", IsAdmin: true}))
+	return withUser(req, User{ID: 8001, Username: "admin", IsAdmin: true})
 }
 
 // userCtxTZ returns req with a user carrying an explicit timezone on the context,
 // so timezone-sensitive handlers (#847) are deterministic regardless of where the
 // test process or the DB server thinks "today" is.
 func userCtxTZ(req *http.Request, tz string) *http.Request {
-	return req.WithContext(context.WithValue(req.Context(), ctxUserKey,
-		&User{ID: 8001, Username: "admin", IsAdmin: true, Timezone: tz}))
+	return withUser(req, User{ID: 8001, Username: "admin", IsAdmin: true, Timezone: tz})
 }
 
 // approverCtx injects an authorized-approver *User onto the request context,
 // mirroring adminCtx above but with CanApprovePO set instead of IsAdmin.
 func approverCtx(req *http.Request) *http.Request {
-	return req.WithContext(context.WithValue(req.Context(), ctxUserKey, &User{ID: 8001, Username: "admin", CanApprovePO: true}))
+	return withUser(req, User{ID: 8001, Username: "admin", CanApprovePO: true})
 }
 
 // assert302 fails the test if the recorder's status is not 302, printing the body.
@@ -282,6 +260,62 @@ func assertFloatEqual(t *testing.T, label string, got, want float64) {
 	}
 }
 
+// partSeed describes one part row. Cols maps any other part column to its value
+// (nil inserts SQL NULL); columns not listed take the table default.
+type partSeed struct {
+	Number string
+	Cols   map[string]any
+}
+
+// insertPart inserts one part row (columns in sorted order) and returns its id.
+func insertPart(ctx context.Context, h *Handler, p partSeed) (int, error) {
+	cols := make([]string, 0, len(p.Cols))
+	for c := range p.Cols {
+		cols = append(cols, c)
+	}
+	sort.Strings(cols)
+	names, holders := "part_number", "$1"
+	args := []any{p.Number}
+	for i, c := range cols {
+		names += ", " + c
+		holders += ", $" + strconv.Itoa(i+2)
+		args = append(args, p.Cols[c])
+	}
+	var id int
+	err := h.queryRowContext(ctx, "INSERT INTO part ("+names+") VALUES ("+holders+") RETURNING id", args...).Scan(&id)
+	return id, err
+}
+
+// seedPartRow is insertPart that fails the test on error.
+func seedPartRow(t *testing.T, h *Handler, ctx context.Context, p partSeed) int {
+	t.Helper()
+	id, err := insertPart(ctx, h, p)
+	if err != nil {
+		t.Fatalf("seed part %s: %v", p.Number, err)
+	}
+	return id
+}
+
+// standardPart is the common throwaway row: rev A, "Integration Test Part", release_status U, active.
+func standardPart(number string) partSeed {
+	return partSeed{number, map[string]any{"revision": "A", "description": "Integration Test Part", "release_status": "U", "is_active": true}}
+}
+
+// seedUser creates a throwaway non-admin user (username = prefix + a unique
+// suffix) through createUser, returns its id, and deletes it when the test ends.
+func seedUser(t *testing.T, h *Handler, ctx context.Context, prefix, password string) (id int) {
+	t.Helper()
+	username := prefix + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := h.createUser(ctx, username, "Integration Test User", password, false); err != nil {
+		t.Fatalf("createUser: %v", err)
+	}
+	if err := h.queryRowContext(ctx, `SELECT id FROM users WHERE username=$1`, username).Scan(&id); err != nil {
+		t.Fatalf("look up created user id: %v", err)
+	}
+	t.Cleanup(func() { _, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, id) })
+	return id
+}
+
 // seedThrowawayPart inserts a throwaway ITEST-prefixed part row (raw SQL, no
 // handler round-trip) and returns its id, its part_number, and a cleanup that
 // hard-deletes it. Shared by the #809/#821 attachment tests below, which all
@@ -290,12 +324,7 @@ func assertFloatEqual(t *testing.T, label string, got, want float64) {
 func seedThrowawayPart(t *testing.T, h *Handler, ctx context.Context, issue string) (id int, partNumber string, cleanup func()) {
 	t.Helper()
 	partNumber = "ITEST-" + issue + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO part (part_number, revision, description, release_status, is_active) VALUES ($1, 'A', 'Integration Test Part', 'U', TRUE) RETURNING id`,
-		partNumber,
-	).Scan(&id); err != nil {
-		t.Fatalf("seed part: %v", err)
-	}
+	id = seedPartRow(t, h, ctx, standardPart(partNumber))
 	return id, partNumber, func() {
 		_, _ = h.execContext(ctx, `DELETE FROM part WHERE id=$1`, id)
 	}
@@ -327,12 +356,7 @@ func tempDocControlRoot(t *testing.T, h *Handler) string {
 func seedThrowawayForm(t *testing.T, h *Handler, ctx context.Context, label string) (partID, formID, testID int) {
 	t.Helper()
 	partNumber := label + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO part (part_number, revision, description, release_status, is_active) VALUES ($1, 'A', 'Integration Test Part', 'U', TRUE) RETURNING id`,
-		partNumber,
-	).Scan(&partID); err != nil {
-		t.Fatalf("seed part: %v", err)
-	}
+	partID = seedPartRow(t, h, ctx, standardPart(partNumber))
 	if err := h.queryRowContext(ctx,
 		`INSERT INTO form (part_number_id, test_order, is_locked, is_active) VALUES ($1, '', FALSE, TRUE) RETURNING id`, partID,
 	).Scan(&formID); err != nil {

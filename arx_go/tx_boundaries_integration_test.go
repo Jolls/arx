@@ -69,10 +69,9 @@ func raceHandler(t *testing.T, h *Handler, ctx context.Context, lockSQL []string
 // result "5.00". The record has no part_id, so it has no BOM and owns no lots.
 func seedSRRecord(t *testing.T, h *Handler, ctx context.Context) (recordID, testID int, cleanup func()) {
 	t.Helper()
-	var partID, formID int
-	if err := h.queryRowContext(ctx, `INSERT INTO part (part_number, revision, description, release_status, is_active) VALUES ($1, 'A', 'tx boundary test', 'U', TRUE) RETURNING id`, smokeUniq("ITEST-TX")).Scan(&partID); err != nil {
-		t.Fatalf("seed part: %v", err)
-	}
+	var formID int
+	partID := seedPartRow(t, h, ctx, partSeed{smokeUniq("ITEST-TX"), map[string]any{"revision": "A", "description": "tx boundary test",
+		"release_status": "U", "is_active": true}})
 	if err := h.queryRowContext(ctx, `INSERT INTO form (part_number_id, test_order, is_locked, is_active) VALUES ($1, '', FALSE, TRUE) RETURNING id`, partID).Scan(&formID); err != nil {
 		t.Fatalf("seed form: %v", err)
 	}
@@ -339,7 +338,7 @@ func poStatus(t *testing.T, h *Handler, ctx context.Context, poID int) string {
 
 func poReceive(h *Handler, number string, vals url.Values) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	h.POReceive(rec, withIDStr(postForm("/po/{id}/receive", vals), number))
+	h.POReceive(rec, withPath(postForm("/po/{id}/receive", vals), "id", number))
 	return rec
 }
 
@@ -413,7 +412,7 @@ func TestIntegration_POReceive_StatusDerivedFromCommittedLines(t *testing.T) {
 
 func rfqConvert(h *Handler, number string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	h.RFQConvert(rec, withIDStr(postForm("/rfq/{id}/convert", url.Values{}), number))
+	h.RFQConvert(rec, withPath(postForm("/rfq/{id}/convert", url.Values{}), "id", number))
 	return rec
 }
 

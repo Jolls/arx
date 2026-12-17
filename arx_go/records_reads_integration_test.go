@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -105,7 +106,7 @@ func recGet(h http.HandlerFunc, target string, ids ...int) *httptest.ResponseRec
 	case 1:
 		req = withID(req, ids[0])
 	case 2:
-		req = withIDAndTestID(req, ids[0], ids[1])
+		req = withPath(req, "id", strconv.Itoa(ids[0]), "testID", strconv.Itoa(ids[1]))
 	}
 	rec := httptest.NewRecorder()
 	h(rec, req)
@@ -238,7 +239,7 @@ func TestIntegration_RecordsReads_ScopedRecords(t *testing.T) {
 		t.Errorf("row = %+v", rows[1])
 	}
 	// Lot scope: only the record linked to the lot.
-	req := withIDAndLotID(httptest.NewRequest(http.MethodGet, "/x", nil), f.asmID, f.lotID)
+	req := withPath(httptest.NewRequest(http.MethodGet, "/x", nil), "id", strconv.Itoa(f.asmID), "lotID", strconv.Itoa(f.lotID))
 	rec := httptest.NewRecorder()
 	h.LotRecordsRows(rec, req)
 	if got := recIDs(recRows(t, rec)); len(got) != 1 || got[0] != f.rA {

@@ -48,15 +48,15 @@ func (g *bomGraph) scan(q string, args ...any) int {
 
 // asm adds an ASM part.
 func (g *bomGraph) asm(name string) int {
-	id := g.scan(`INSERT INTO part (part_number, category) VALUES ($1,'ASM') RETURNING id`, g.base+"-"+name)
+	id := seedPartRow(g.t, g.h, context.Background(), partSeed{g.base + "-" + name, map[string]any{"category": "ASM"}})
 	g.ids = append(g.ids, id)
 	return id
 }
 
 // leaf adds a BUY part with current_cost 0.4 and one active 2.0@1 price from supplier 1001 (its default).
 func (g *bomGraph) leaf(name string) int {
-	id := g.scan(`INSERT INTO part (part_number, category, current_cost, default_supplier_id) VALUES ($1,'BUY',0.4,1001) RETURNING id`,
-		g.base+"-"+name)
+	id := seedPartRow(g.t, g.h, context.Background(), partSeed{g.base + "-" + name,
+		map[string]any{"category": "BUY", "current_cost": 0.4, "default_supplier_id": 1001}})
 	g.ids = append(g.ids, id)
 	g.scan(`INSERT INTO price (part_id, supplier_id, price_ea, pack_size, is_active) VALUES ($1,1001,2.0,1,TRUE) RETURNING id`, id)
 	return id

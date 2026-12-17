@@ -45,9 +45,17 @@ func seedPricing(t *testing.T, h *Handler) (f pricingFixture, cleanup func()) {
 		}
 		return id
 	}
-	part := `INSERT INTO part (part_number, category, default_supplier_id) VALUES ($1,'BUY',1002) RETURNING id`
-	f.Part = scan(part, base+"-A")
-	f.Other = scan(part, base+"-B")
+	part := func(number string) int {
+		t.Helper()
+		id, err := insertPart(ctx, h, partSeed{number, map[string]any{"category": "BUY", "default_supplier_id": 1002}})
+		if err != nil {
+			cleanup()
+			t.Fatalf("seed: %v", err)
+		}
+		return id
+	}
+	f.Part = part(base + "-A")
+	f.Other = part(base + "-B")
 	price := `INSERT INTO price (part_id, supplier_id, pack_size, price_ea, price_pack, effective_date, is_active)
 		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`
 	f.ActA = scan(price, f.Part, 1002, 10, 0.2, 2, "2026-03-01", true)
@@ -92,20 +100,13 @@ func defaultSupplier(t *testing.T, h *Handler, part int) int {
 func pricePost(h *Handler, fn http.HandlerFunc, target string, part int, vals url.Values, priceID int) *httptest.ResponseRecorder {
 	req := postForm(target, vals)
 	if priceID != 0 {
-		req = withIDAndPriceID(req, part, priceID)
+		req = withPath(req, "id", strconv.Itoa(part), "priceID", strconv.Itoa(priceID))
 	} else {
 		req = withID(req, part)
 	}
 	rec := httptest.NewRecorder()
 	fn(rec, req)
 	return rec
-}
-
-// withIDAndPriceID sets the "id" and "priceID" path values.
-func withIDAndPriceID(req *http.Request, id, priceID int) *http.Request {
-	req.SetPathValue("id", strconv.Itoa(id))
-	req.SetPathValue("priceID", strconv.Itoa(priceID))
-	return req
 }
 
 var (
@@ -169,7 +170,7 @@ func TestIntegration_PriceEdit_Renders(t *testing.T) {
 
 	get := func(price int) string {
 		rec := httptest.NewRecorder()
-		h.PriceEdit(rec, withIDAndPriceID(httptest.NewRequest(http.MethodGet, "/x", nil), f.Part, price))
+		h.PriceEdit(rec, withPath(httptest.NewRequest(http.MethodGet, "/x", nil), "id", strconv.Itoa(f.Part), "priceID", strconv.Itoa(price)))
 		return squashSpace.ReplaceAllString(rec.Body.String(), " ")
 	}
 	body := get(f.ActA)

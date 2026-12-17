@@ -188,7 +188,7 @@ func TestIntegration_TestReportRowsResultDateUsesUserZone(t *testing.T) {
 		{"UTC", "2020-01-01 00:00"},
 		{"America/Los_Angeles", "2019-12-31 16:00"},
 	} {
-		req := userCtxTZ(withIDAndTestID(httptest.NewRequest(http.MethodGet, "/x", nil), 6001, 6102), c.tz)
+		req := userCtxTZ(withPath(httptest.NewRequest(http.MethodGet, "/x", nil), "id", "6001", "testID", "6102"), c.tz)
 		rec := httptest.NewRecorder()
 		h.TestReportRows(rec, req)
 		if rec.Code != http.StatusOK {

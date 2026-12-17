@@ -32,14 +32,8 @@ func TestIntegration_TestDefinitionHistoryAudit(t *testing.T) {
 
 	// Seed a throwaway form + one step to mutate.
 	// form.part_number_id FKs part.id (#744), so the throwaway form needs a real part.
-	var partID int
 	partNumber := "ITEST-TDHA-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO part (part_number, revision, description, release_status, is_active) VALUES ($1, 'A', 'Integration Test Part', 'U', TRUE) RETURNING id`,
-		partNumber,
-	).Scan(&partID); err != nil {
-		t.Fatalf("seed part: %v", err)
-	}
+	partID := seedPartRow(t, h, ctx, standardPart(partNumber))
 
 	var formID int
 	if err := h.queryRowContext(ctx,
@@ -260,9 +254,9 @@ func TestIntegration_ArchiveStep_WritesHistoryRowPerToggle(t *testing.T) {
 
 	for _, v := range []string{"1", "0"} {
 		rec := httptest.NewRecorder()
-		h.ArchiveStep(rec, adminCtx(withIDAndTestID(
+		h.ArchiveStep(rec, adminCtx(withPath(
 			postForm(fmt.Sprintf("/forms/%d/tests/%d/archive", formID, testID), url.Values{"archived": {v}}),
-			formID, testID)))
+			"id", strconv.Itoa(formID), "testID", strconv.Itoa(testID))))
 		assertStatus(t, "ArchiveStep "+v, rec, http.StatusSeeOther)
 	}
 	var n, same int
@@ -299,9 +293,9 @@ func TestIntegration_FormRowHistory_TriggerRecordsArchived(t *testing.T) {
 
 	for _, v := range []string{"1", "0", "0"} { // the repeat restore is a no-op: no history row
 		rec := httptest.NewRecorder()
-		h.ArchiveStep(rec, adminCtx(withIDAndTestID(
+		h.ArchiveStep(rec, adminCtx(withPath(
 			postForm(fmt.Sprintf("/forms/%d/tests/%d/archive", formID, testID), url.Values{"archived": {v}}),
-			formID, testID)))
+			"id", strconv.Itoa(formID), "testID", strconv.Itoa(testID))))
 		assertStatus(t, "ArchiveStep "+v, rec, http.StatusSeeOther)
 	}
 	tx, err := h.beginTx(ctx)
@@ -580,14 +574,8 @@ func TestIntegration_SaveFormDef_UpdatesStepSkipsUnchangedAndReordersWithNewRow(
 	h := liveHandler(t)
 	ctx := context.Background()
 
-	var partID int
 	partNumber := "ITEST-SFD-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO part (part_number, revision, description, release_status, is_active) VALUES ($1, 'A', 'Integration Test Part', 'U', TRUE) RETURNING id`,
-		partNumber,
-	).Scan(&partID); err != nil {
-		t.Fatalf("seed part: %v", err)
-	}
+	partID := seedPartRow(t, h, ctx, standardPart(partNumber))
 
 	var formID int
 	if err := h.queryRowContext(ctx,
@@ -702,9 +690,9 @@ func TestIntegration_ArchiveStep_TogglesArchivedFlag(t *testing.T) {
 	defer cleanupThrowawayForm(ctx, h, partID, formID, testID)
 
 	rec := httptest.NewRecorder()
-	h.ArchiveStep(rec, adminCtx(withIDAndTestID(
+	h.ArchiveStep(rec, adminCtx(withPath(
 		postForm(fmt.Sprintf("/forms/%d/tests/%d/archive", formID, testID), url.Values{"archived": {"1"}}),
-		formID, testID)))
+		"id", strconv.Itoa(formID), "testID", strconv.Itoa(testID))))
 	assertStatus(t, "ArchiveStep (archive)", rec, http.StatusSeeOther)
 	if got := rec.Header().Get("Location"); got != fmt.Sprintf("/forms/%d/def/edit", formID) {
 		t.Errorf("Location = %q, want %q", got, fmt.Sprintf("/forms/%d/def/edit", formID))
@@ -721,9 +709,9 @@ func TestIntegration_ArchiveStep_TogglesArchivedFlag(t *testing.T) {
 	}
 
 	rec2 := httptest.NewRecorder()
-	h.ArchiveStep(rec2, adminCtx(withIDAndTestID(
+	h.ArchiveStep(rec2, adminCtx(withPath(
 		postForm(fmt.Sprintf("/forms/%d/tests/%d/archive", formID, testID), url.Values{"archived": {"0"}}),
-		formID, testID)))
+		"id", strconv.Itoa(formID), "testID", strconv.Itoa(testID))))
 	assertStatus(t, "ArchiveStep (unarchive)", rec2, http.StatusSeeOther)
 
 	if err := h.queryRowContext(ctx,
@@ -758,9 +746,9 @@ func TestIntegration_ArchiveStep_DoesNotAlterLockedRecordSnapshot(t *testing.T) 
 	}
 
 	rec := httptest.NewRecorder()
-	h.ArchiveStep(rec, adminCtx(withIDAndTestID(
+	h.ArchiveStep(rec, adminCtx(withPath(
 		postForm(fmt.Sprintf("/forms/%d/tests/%d/archive", formID, testID), url.Values{"archived": {"1"}}),
-		formID, testID)))
+		"id", strconv.Itoa(formID), "testID", strconv.Itoa(testID))))
 	assertStatus(t, "ArchiveStep", rec, http.StatusSeeOther)
 
 	var afterOrder string

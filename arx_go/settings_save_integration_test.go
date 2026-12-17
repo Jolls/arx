@@ -18,7 +18,7 @@ import (
 // arxDevProfile parses ARX_TEST_DSN (e.g.
 // postgres://user:pass@server/ArxDev?...) into its component
 // fields. TestMain already confirmed ARX_TEST_DSN points at seeded test data
-// (see checkArxDevSentinel in integration_test.go) before any test runs.
+// (see checkArxDevSentinel in integration_testutil_test.go) before any test runs.
 func arxDevProfile(t *testing.T) (server, user, password, database string) {
 	t.Helper()
 	dsn := os.Getenv("ARX_TEST_DSN")

@@ -169,10 +169,7 @@ func TestIntegration_NumberingDoc_MissingPartNoLink(t *testing.T) {
 func TestIntegration_NumberingDoc_PopoutTracksAttachments(t *testing.T) {
 	h := numberingHandler(t)
 	ctx := context.Background()
-	var id int
-	if err := h.queryRowContext(ctx, `INSERT INTO part (part_number) VALUES ($1) RETURNING id`, smokeUniq("ITEST-440")).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
+	id := seedPartRow(t, h, ctx, partSeed{Number: smokeUniq("ITEST-440")})
 	defer func() {
 		smokeExec(ctx, h, `DELETE FROM part_attachment WHERE part_id = $1`, id)
 		smokeExec(ctx, h, `DELETE FROM part WHERE id = $1`, id)
