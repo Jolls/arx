@@ -1,8 +1,8 @@
 package main
 
 import (
-	"arx/arx_go/models"
 	"arx/internal/inventory"
+	"arx/internal/parts"
 	"arx/internal/purchasing"
 	"os"
 	"path/filepath"
@@ -42,7 +42,7 @@ func filterTablePages() []filterTablePage {
 		{"rfqs", "layout:pos/rfqs.html", map[string]any{"ActiveTab": "pos"}},
 		{"pos", "layout:pos/pos.html", map[string]any{"ActiveTab": "pos"}},
 		{"contacts", "layout:contacts/contacts.html", map[string]any{"ActiveTab": "suppliers"}},
-		{"parts_index", "layout:parts/index.html", map[string]any{"ActiveTab": "parts", "Categories": []models.Category{{Code: "ASM", Label: "Assembly"}}}},
+		{"parts_index", "layout:parts/index.html", map[string]any{"ActiveTab": "parts", "Categories": []parts.Category{{Code: "ASM", Label: "Assembly"}}}},
 		{"part_unit_trace", "layout:parts/part_unit_trace.html", map[string]any{"ActiveTab": "parts", "Unit": inventory.UnitRow{}, "UserLoc": time.UTC, "TypeOptions": []string{"Acceptance"}}},
 		{"part_lot_trace", "layout:parts/part_lot_trace.html", map[string]any{"ActiveTab": "parts", "Lot": inventory.LotRow{}, "UserLoc": time.UTC, "TypeOptions": []string{"Acceptance"}}},
 		{"part_records", "layout:parts/part_records.html", map[string]any{"ActiveTab": "parts", "TypeOptions": []string{"Acceptance"}}},

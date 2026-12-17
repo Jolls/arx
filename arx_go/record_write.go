@@ -17,6 +17,7 @@ import (
 
 	"arx/arx_go/models"
 	"arx/internal/inventory"
+	"arx/internal/parts"
 	"arx/internal/records"
 )
 
@@ -525,7 +526,7 @@ func (h *Handler) SaveResults(w http.ResponseWriter, r *http.Request) {
 				return errTxAbort
 			}
 			qty := decimal.NewFromInt(1)
-			if models.TracksSerials(trackingMode) {
+			if parts.TracksSerials(trackingMode) {
 				// A serial/lot_serial part must carry a serial before building — otherwise
 				// the unit can't be minted and the build would consume stock for a unit
 				// that never exists, landing lot/build straight on the record (violating Q8).
@@ -542,7 +543,7 @@ func (h *Handler) SaveResults(w http.ResponseWriter, r *http.Request) {
 				}
 				qty = parsedQty
 			}
-			outputLotTracked := models.TracksLots(trackingMode)
+			outputLotTracked := parts.TracksLots(trackingMode)
 			lines, lerr := h.loadBuildLines(r.Context(), invSvc, record.PartNumberID)
 			if lerr != nil {
 				abort = func() { serverError(w, "could not load BOM", lerr) }
@@ -599,7 +600,7 @@ func (h *Handler) SaveResults(w http.ResponseWriter, r *http.Request) {
 			// the original (#876). There is no UI to change a record's serial_number after
 			// creation, so the record<->unit link, once set, is authoritative.
 			unitArg = record.UnitID
-		} else if models.TracksSerials(trackingMode) && record.SerialNumber != "" {
+		} else if parts.TracksSerials(trackingMode) && record.SerialNumber != "" {
 			// Find or lazily create the unit for (part, serial) (#745, Q5): a retest re-links the
 			// existing unit, filling only a NULL lot/build (#422). With a picked build/lot the unit
 			// is minted/filled via UpsertTestUnit. With neither, only a part with no BOM (#452 — it

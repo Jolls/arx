@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.140] - 2026-12-17
+### Changed
+- Parts use one type per entity: `Part`, `Category` (with its embedded `CategoryTabs`), `BOMItem`, `Attachment`, `BaseNumberConfig` and the `Show*` tab methods move from `arx_go/models` into `internal/parts`, and `models/part.go` and `models/price.go` are deleted. The part, category and price copy helpers (`partInput`, `modelCategory`, `serviceCategory`, `modelPrice`) are gone, the where-used page renders the service rows directly, and `IsLotTracked` is now a method on `TrackingMode`, not a stored flag. A new render test executes the part summary, details, edit, BOM, where-used, pricing and attachments pages ([#523](https://github.com/Jolls/arx/issues/523))
+
 ## [0.8.139] - 2026-12-17
 ### Changed
 - The PO lifecycle rules live in `internal/purchasing/lifecycle.go`: the transition table, the send-requires-approval gate, `ResetApproval`, and `ChangeStatus`, which the status-change and receive handlers now share. The unused `LockPOStatus` query is gone ([#522](https://github.com/Jolls/arx/issues/522))

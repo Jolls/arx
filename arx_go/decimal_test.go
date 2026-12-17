@@ -7,7 +7,8 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"arx/arx_go/models"
+
+	"arx/internal/parts"
 )
 
 // d converts a test-table float literal to a decimal (shortest representation, so d(0.1) is 0.1).
@@ -42,7 +43,7 @@ func TestTemplatePrintf(t *testing.T) {
 // The BOM-children endpoint's JSON is read by shared/app.js, which calls .toFixed() on
 // LineUnitCost/LineExtCost, so decimals must marshal as JSON numbers, not strings.
 func TestDecimalMarshalsAsJSONNumber(t *testing.T) {
-	b, err := json.Marshal(models.BOMItem{Qty: d(2), LineUnitCost: d(0.1), LineExtCost: d(0.2)})
+	b, err := json.Marshal(parts.BOMItem{Qty: d(2), LineUnitCost: d(0.1), LineExtCost: d(0.2)})
 	if err != nil {
 		t.Fatal(err)
 	}

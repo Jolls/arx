@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"arx/arx_go/models"
+	"arx/internal/parts"
 	"arx/internal/urlutil"
 )
 
@@ -96,12 +96,12 @@ func seedPartDetail(t *testing.T, h *Handler) (full, bare, primaryAtt int, clean
 func intPtr(v int) *int { return &v }
 
 // partEditFields keeps only the fields fetchPartFull fills for the edit form.
-func partEditFields(p models.Part) models.Part {
-	return models.Part{ID: p.ID, PartNumber: p.PartNumber, Revision: p.Revision, Description: p.Description,
+func partEditFields(p parts.Part) parts.Part {
+	return parts.Part{ID: p.ID, PartNumber: p.PartNumber, Revision: p.Revision, Description: p.Description,
 		Detail: p.Detail, Category: p.Category, HasBOM: p.HasBOM, ReleaseStatus: p.ReleaseStatus,
 		IsActive: p.IsActive, RequestedBy: p.RequestedBy, Notes: p.Notes, UnitID: p.UnitID,
 		CurrentCost: p.CurrentCost, ReorderMin: p.ReorderMin, TrackingMode: p.TrackingMode,
-		IsLotTracked: p.IsLotTracked, UserField1: p.UserField1, UserField2: p.UserField2,
+		UserField1: p.UserField1, UserField2: p.UserField2,
 		UserField3: p.UserField3, UserField4: p.UserField4, UserField5: p.UserField5,
 		UserField6: p.UserField6, UserField7: p.UserField7, UserField8: p.UserField8,
 		UserField9: p.UserField9, UserField10: p.UserField10}
@@ -116,10 +116,10 @@ func TestIntegration_FetchPartFull_Fields(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 
-	want := map[int]models.Part{
+	want := map[int]parts.Part{
 		full: {ID: full, Revision: "C", Description: "full desc", Detail: "full detail", Category: "BUY",
 			HasBOM: true, ReleaseStatus: "A", IsActive: true, RequestedBy: "JJ", Notes: "full notes",
-			UnitID: intPtr(3), CurrentCost: d(1.25), ReorderMin: dp(4), TrackingMode: "lot", IsLotTracked: true,
+			UnitID: intPtr(3), CurrentCost: d(1.25), ReorderMin: dp(4), TrackingMode: "lot",
 			UserField1: "u1", UserField2: "u2", UserField3: "u3", UserField4: "u4", UserField5: "u5",
 			UserField6: "u6", UserField7: "u7", UserField8: "u8", UserField9: "u9", UserField10: "u10"},
 		bare: {ID: bare, ReleaseStatus: "U", TrackingMode: "none"},
@@ -147,10 +147,10 @@ func TestIntegration_FetchPartBasic_Fields(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 
-	want := map[int]models.Part{
+	want := map[int]parts.Part{
 		full: {ID: full, Description: "full desc", Category: "BUY", HasBOM: true, PrimaryAttachmentID: intPtr(primaryAtt),
-			PrimaryAtt:  &models.Attachment{ID: primaryAtt, FileName: "https://example.com/d.pdf", Category: "Drawing"},
-			StockOnHand: d(2.5), TrackingMode: "lot", IsLotTracked: true,
+			PrimaryAtt:  &parts.Attachment{ID: primaryAtt, FileName: "https://example.com/d.pdf", Category: "Drawing"},
+			StockOnHand: d(2.5), TrackingMode: "lot",
 			ThumbnailURL: urlutil.LocalFileURL(partDetailThumb, "/local/")},
 		bare: {ID: bare, TrackingMode: "none"},
 	}

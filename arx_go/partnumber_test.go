@@ -3,11 +3,12 @@ package main
 import (
 	"testing"
 
-	"arx/arx_go/models"
+
+	"arx/internal/parts"
 )
 
 func TestSuggestBaseNumber(t *testing.T) {
-	cfg := models.BaseNumberConfig{Separator: "-", SegmentIndex: 1, Width: 5, Mode: "max_plus_one"}
+	cfg := parts.BaseNumberConfig{Separator: "-", SegmentIndex: 1, Width: 5, Mode: "max_plus_one"}
 
 	t.Run("max_plus_one with no existing parts", func(t *testing.T) {
 		got := suggestBaseNumber(cfg, nil)

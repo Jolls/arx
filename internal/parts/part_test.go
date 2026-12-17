@@ -1,4 +1,4 @@
-package models
+package parts
 
 import (
 	"testing"

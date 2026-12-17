@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"arx/arx_go/models"
 	"arx/internal/parts"
 )
 
@@ -17,7 +16,7 @@ import (
 func (h *Handler) PartMfgParts(w http.ResponseWriter, r *http.Request) {
 	var mfgParts []parts.MfgPart
 	var manufacturers []parts.Manufacturer
-	var attsByLink map[int][]models.Attachment
+	var attsByLink map[int][]parts.Attachment
 	data, _, ok := h.partTab(w, r, "mfg-parts", func(ctx context.Context, pid int) (err error) {
 		rc := r.WithContext(ctx)
 		if mfgParts, err = h.fetchMfgParts(rc, pid); err != nil {

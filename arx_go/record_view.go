@@ -12,6 +12,7 @@ import (
 
 	"arx/arx_go/models"
 	"arx/internal/inventory"
+	"arx/internal/parts"
 	"arx/internal/records"
 )
 
@@ -549,8 +550,8 @@ func (h *Handler) loadRecordTrace(ctx context.Context, record *models.TestRecord
 	if err != nil {
 		return nil, err
 	}
-	t.IsLotTracked = models.TracksLots(tracking.TrackingMode)
-	t.TracksSerials = models.TracksSerials(tracking.TrackingMode)
+	t.IsLotTracked = parts.TracksLots(tracking.TrackingMode)
+	t.TracksSerials = parts.TracksSerials(tracking.TrackingMode)
 	t.Buildable = tracking.BomCount > 0
 
 	if lotID != nil {

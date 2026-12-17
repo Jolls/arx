@@ -13,8 +13,8 @@ import (
 
 	"github.com/gorilla/sessions"
 
-	"arx/arx_go/models"
 	"arx/internal/appconfig"
+	"arx/internal/parts"
 	arxbase "arx/internal/config"
 	arxdb "arx/internal/db"
 )
@@ -63,7 +63,7 @@ type runtimeState struct {
 	schemaMismatch string
 	dbConnError    string
 	companyLogo    string
-	partCategories []models.Category
+	partCategories []parts.Category
 }
 
 type Handler struct {

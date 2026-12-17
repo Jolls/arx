@@ -1,57 +1,10 @@
-package models
+package parts
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/shopspring/decimal"
 )
-
-type Part struct {
-	ID                  int
-	PartNumber          string
-	Revision            string
-	Description         string
-	Detail              string
-	Category            string
-	HasBOM              bool
-	ReleaseStatus       string
-	IsActive            bool
-	RequestedBy         string
-	Notes               string
-	CreatedDate         *time.Time
-	ModifiedDate        *time.Time
-	PrimaryAttachmentID *int // part_attachment.id of the primary attachment; nil = none set
-	PrimaryAtt          *Attachment // primary attachment row when set and it belongs to this part; nil otherwise (filled by fetchPartBasic, #514)
-	StockOnHand         decimal.Decimal
-	ReorderMin          *decimal.Decimal // reorder point (#273); nil = none set, never flagged below-min
-	IsLotTracked        bool     // derived from TrackingMode via TracksLots (#745); not a DB column
-	TrackingMode        string   // lot/serial control (#743): none|lot|serial|lot_serial; drives reads as of slice 8 (#745)
-	CurrentCost         decimal.Decimal
-	LastRollupCost      decimal.Decimal
-	LastRollupAt        *time.Time
-	AttachmentCount     int
-	ThumbnailURL        string // resolved URL of the active "Thumbnail"-category attachment, if any (#56); empty when none generated
-	POLineCount         int
-	DefaultSupplierID   *int // preferred supplier for cost rollup (#465); nil = none pinned
-	DefaultSupplierName string // company name of DefaultSupplierID, "" when none (#378)
-	PriceID             *int   // part.price_id, nil = none (#378)
-	PriceEa             decimal.Decimal // per-unit price of PriceID's row, 0 when none (#378)
-	PriceSupplierName   string // supplier of PriceID's row, "" when none (#378)
-	UserField1          string
-	UserField2          string
-	UserField3          string
-	UserField4          string
-	UserField5          string
-	UserField6          string
-	UserField7          string
-	UserField8          string
-	UserField9          string
-	UserField10         string
-	UnitID              *int
-	UnitAbbr            string       // joined from uom table; abbreviation of uom_id
-	Tabs                CategoryTabs // resolved detail tab visibility for Category; set by applyCategoryTabs
-}
 
 // CategoryTabs holds the optional-detail tab visibility for a part category.
 // Universal tabs (Summary, Details, Where Used, Attachments, Edit) are always shown.
@@ -158,7 +111,10 @@ func (p Part) ShowBuild() bool { return p.HasBOM && p.ShowInventory() }
 
 // ShowLots reports whether the Lots detail tab applies: the part is lot/batch
 // controlled (#676), so it has (or will have) lot rows to list and trace.
-func (p Part) ShowLots() bool { return p.IsLotTracked }
+func (p Part) ShowLots() bool { return p.IsLotTracked() }
+
+// IsLotTracked reports whether the part is lot/batch controlled (#745).
+func (p Part) IsLotTracked() bool { return TracksLots(p.TrackingMode) }
 
 // ShowUnits reports whether the Units detail tab applies: the part is serial-tracked
 // (#736 slice 9), so it has (or will have) serialized unit rows to list and trace.

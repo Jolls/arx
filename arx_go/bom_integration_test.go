@@ -14,7 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"arx/arx_go/models"
+
+	"arx/internal/parts"
 )
 
 // bomFixture is an ASM parent P with four BOM lines (inserted out of line
@@ -136,7 +137,7 @@ func TestIntegration_FetchBOMItems_Fields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []models.BOMItem{
+	want := []parts.BOMItem{
 		{ID: f.LineL1, LineNumber: 1, Qty: d(2), ComponentPartID: f.L1, PartNumber: f.PN[f.L1], Description: "l1 desc", Revision: "A",
 			Category: "BUY", CurrentCost: d(0.4), AttachCount: 2, POLineCount: 5, LineUnitCost: d(0.25), LineExtCost: d(0.5), CostSource: "price"},
 		{ID: f.LineL2, LineNumber: 2, Qty: d(0.5), ComponentPartID: f.L2, PartNumber: f.PN[f.L2], Description: "labor desc", Category: "OPS",

@@ -24,20 +24,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Category is a part_category row: a code, a display label, the Purchased
-// flag, and the optional detail tabs it shows.
-type Category struct {
-	Code      string
-	Label     string
-	Purchased bool
-	BOM       bool
-	Orders    bool
-	Pricing   bool
-	MfgParts  bool
-	Suppliers bool
-	Inventory bool
-}
-
 // MfgPart is a mfg_part row plus its manufacturer's name.
 type MfgPart struct {
 	ID            int
@@ -191,6 +177,12 @@ type Part struct {
 	UserField8          string
 	UserField9          string
 	UserField10         string
+	// Not columns: Tabs is the category's detail-tab visibility (ApplyCategoryTabs in arx_go);
+	// ThumbnailURL is the resolved URL of the active Thumbnail attachment, "" when none (#56);
+	// PrimaryAtt is the primary attachment when set and it belongs to this part (#514).
+	Tabs         CategoryTabs
+	ThumbnailURL string
+	PrimaryAtt   *Attachment
 }
 
 // BOMLine is a bom line plus its component's part data; NULL text reads as "",
@@ -301,11 +293,10 @@ func (s *Service) ListCategories(ctx context.Context) ([]Category, error) {
 	}
 	cats := make([]Category, 0, len(rows))
 	for _, r := range rows {
-		cats = append(cats, Category{
-			Code: r.Code, Label: r.Label, Purchased: r.IsPurchased,
+		cats = append(cats, Category{Code: r.Code, Label: r.Label, Purchased: r.IsPurchased, CategoryTabs: CategoryTabs{
 			BOM: r.IsBomVisible, Orders: r.IsOrdersVisible, Pricing: r.IsPricingVisible,
 			MfgParts: r.IsMfgPartsVisible, Suppliers: r.IsSuppliersVisible, Inventory: r.IsInventoryVisible,
-		})
+		}})
 	}
 	return cats, nil
 }

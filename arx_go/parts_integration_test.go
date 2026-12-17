@@ -37,8 +37,8 @@ func TestIntegration_PartTrackingModeRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: fetchPartBasic: %v", step, err)
 		}
-		if p.TrackingMode != wantMode || p.IsLotTracked != wantLot {
-			t.Errorf("%s: TrackingMode=%q IsLotTracked=%v, want %q %v", step, p.TrackingMode, p.IsLotTracked, wantMode, wantLot)
+		if p.TrackingMode != wantMode || p.IsLotTracked() != wantLot {
+			t.Errorf("%s: TrackingMode=%q IsLotTracked=%v, want %q %v", step, p.TrackingMode, p.IsLotTracked(), wantMode, wantLot)
 		}
 	}
 	check("create", "lot", true)
