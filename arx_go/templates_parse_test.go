@@ -194,8 +194,8 @@ func TestYieldTemplateRenders(t *testing.T) {
 // TestPOPrintTemplateRenders renders templates/pos/po_print.html (the only core-tab
 // print template) with fake data and asserts bound values appear in output (#825).
 func TestPOPrintTemplateRenders(t *testing.T) {
-	po := models.PurchaseOrder{Number: "PO-TEST-100", Status: "open", SupplierName: "Acme Supply"}
-	items := []models.PurchaseOrderLine{{LineNumber: 1, PartNumberSnapshot: "PN-100", Qty: d(2), UnitCost: d(5.00)}}
+	po := purchasing.PO{Number: "PO-TEST-100", Status: "open", SupplierName: "Acme Supply"}
+	items := []purchasing.POLine{{LineNumber: 1, PartNumberSnapshot: "PN-100", Qty: d(2), UnitCost: d(5.00)}}
 	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, "templates/pos/po_print.html")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -565,4 +565,78 @@ func TestInventoryRowTemplatesRender(t *testing.T) {
 		"RecentLots": []inventory.LotRow{lot}, "RecentUnits": []inventory.UnitRow{unit},
 	}))
 	requireContains(t, "part_detail.html", out, `href="/part/3013/lots/8306"`, "L-6", `href="/part/3013/units/8501"`, "SN-1", "2026-05-24")
+}
+
+// TestPurchasingPagesRender executes the PO, supplier and contact pages with the purchasing and
+// contacts row types the handlers pass (aliases of the sqlc rows, #521), so a renamed row field
+// fails here rather than at render time.
+func TestPurchasingPagesRender(t *testing.T) {
+	day := time.Date(2026, 5, 25, 0, 0, 0, 0, time.UTC)
+	group, partID, attID, contactID, companyID := 5001, 3005, 9101, 4001, 1001
+	po := purchasing.PO{ID: 5002, Number: "5002", Status: "sent", ApprovalStatus: "approved", IsActive: true,
+		Orderer: "Pat", DateOrdered: &day, SupplierID: 1001, SupplierName: "Acme Supply", SupplierContact: "Sam Seller",
+		SupplierPhoneNumber: "555-0100", ReceiverName: "Our Dock", ReceiverPhone: "555-0199", RfqGroupID: &group}
+	rfq := po
+	rfq.Status = "rfq"
+	lines := []purchasing.POLine{
+		{ID: 7101, LineNumber: 1, PartNumberSnapshot: "RAW-1", Description: "Raw stock", Qty: d(4), UnitCost: d(2.5),
+			VendorPartNumber: "VPN-1", PartID: &partID, TrackingMode: "lot", AttID: &attID, AttFileName: "https://example.com/d.pdf", AttCategory: "Drawing"},
+		{ID: 7102, LineNumber: 2, PartNumberSnapshot: "RAW-2", Qty: d(1), UnitCost: d(3), VendorPartNumber: "VPN-2", TrackingMode: "none"},
+	}
+	contact := contacts.Contact{ID: contactID, CompanyID: &companyID, DisplayName: "Sam Seller", Email: "sam@example.com",
+		Phone1: "555-0100", City: "Kent", IsActive: true, SupplierName: "Acme Supply"}
+	supplier := purchasing.Supplier{ID: 1001, Name: "Acme Supply", SupplierCode: "ACME", IsActive: true, IsSupplier: true,
+		DefaultContact: &contactID, SupplierPartCount: 3, PoCount: 7, BulkOrderDelimiter: "tab", BulkOrderPnSource: "vendor",
+		ContactName: "Sam Seller", ContactPhone: "555-0100", ContactEmail: "sam@example.com", ContactCity: "Kent"}
+	other := contacts.Contact{ID: 4002, DisplayName: "Ola Other", Phone1: "555-0111", Email: "ola@example.com"}
+	cases := []struct {
+		key  string
+		data map[string]any
+		want []string
+	}{
+		{"layout:pos/po_detail.html", map[string]any{"ActiveTab": "pos", "SectionTab": "rfqs", "ActiveDetailTab": "details",
+			"PO": po, "POItems": lines, "LineTotal": d(13), "BulkOrderPNSource": "vendor", "BulkOrderDelimiter": "tab"},
+			[]string{`href="/supplier/1001"`, `data-bulk-pn="VPN-1"`, `href="https://example.com/d.pdf"`,
+				`name="vlot[7101]"`, `data-bulk-pn="VPN-2"`}},
+		{"layout:pos/po_detail.html", map[string]any{"ActiveTab": "pos", "SectionTab": "rfqs", "ActiveDetailTab": "details",
+			"PO": rfq, "POItems": lines},
+			[]string{`href="/rfq/5001/compare"`}},
+		{"layout:pos/po_edit.html", map[string]any{"ActiveTab": "pos", "SectionTab": "pos", "ActiveDetailTab": "edit",
+			"PO": po, "POItems": lines, "SupplierContacts": []contacts.Contact{contact}, "ReceiverContacts": []contacts.Contact{other}},
+			[]string{`name="supplier_id"`, `value="1001"`, `data-phone="555-0100"`, `data-phone="555-0111"`,
+				`name="pol[7101][VendorPN]" value="VPN-1"`}},
+		{"layout:pos/po_edit.html", map[string]any{"ActiveTab": "pos", "SectionTab": "pos", "IsNew": true, "IsDuplicate": true,
+			"PO": purchasing.PO{Status: "draft"}, "DuplicateItems": lines},
+			[]string{`name="new_pol[dup0][VendorPN]" value="VPN-1"`}},
+		{"layout:pos/po_note.html", map[string]any{"ActiveTab": "pos", "SectionTab": "pos", "ActiveDetailTab": "note", "PO": po},
+			[]string{"5002"}},
+		{"layout:suppliers/supplier_detail.html", map[string]any{"ActiveTab": "suppliers", "ActiveDetailTab": "details",
+			"Supplier":  supplier,
+			"RecentPOs": []purchasing.SupplierPO{{Number: "5002", Status: "sent", DateOrdered: &day, Total: d(13)}},
+			"TopParts":  []purchasing.SupplierPartSummary{{PartID: 3005, PartNumber: "RAW-1", Description: "Raw stock"}},
+			"OtherContacts": []contacts.Contact{other}},
+			[]string{"Sam Seller", "555-0100", "sam@example.com", "Kent", ">7<", ">3<", `href="/po/5002"`, "13.00",
+				`href="/part/3005"`, "Ola Other", "555-0111"}},
+		{"layout:suppliers/supplier_edit.html", map[string]any{"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
+			"Supplier": supplier, "Contacts": []contacts.Contact{contact}},
+			[]string{"ACME", `data-phone="555-0100"`, `data-city="Kent"`, `value="vendor"   selected`}},
+		{"layout:suppliers/supplier_parts.html", map[string]any{"ActiveTab": "suppliers", "ActiveDetailTab": "parts",
+			"Supplier": supplier, "Links": []supplierPartLink{
+				{LinkedPart: purchasing.LinkedPart{ID: 1, PartID: 3005, SupplierPn: "SPN-1", PartNumber: "RAW-1", UnitAbbr: "box", UnitIsExplicit: true}, POLinks: []string{"5002"}},
+				{LinkedPart: purchasing.LinkedPart{ID: 2, PartID: 3006, PartNumber: "RAW-2", UnitAbbr: "ea"}},
+			}},
+			[]string{"SPN-1", "box", `title="Base unit (inherited from part)">ea<`, `href="/po/5002"`}},
+		{"layout:contacts/contact_detail.html", map[string]any{"ActiveTab": "suppliers", "SectionTab": "contacts",
+			"Contact": contact, "POs": []contacts.PO{{Number: "5002", Role: "Supplier", Counterparty: "Acme Supply", Status: "sent", DateOrdered: &day, Total: d(13)}}},
+			[]string{"Sam Seller", `href="/po/5002"`, "Acme Supply", "13.00"}},
+		{"layout:parts/part_orders.html", map[string]any{"ActiveTab": "parts", "ActiveDetailTab": "orders",
+			"Part": models.Part{ID: 3005, PartNumber: "RAW-1"}, "TypeOptions": []string{},
+			"OrderItems": []parts.PartOrder{{PONumber: "5002", SupplierName: "Acme Supply", SupplierID: 1001, Status: "sent", Qty: d(4), UnitCost: d(2.5), VendorPN: "VPN-1"}}},
+			[]string{`href="/po/5002"`, `href="/supplier/1001"`, "VPN-1"}},
+	}
+	for _, c := range cases {
+		data := map[string]any{"TestMode": false, "UserLoc": time.UTC}
+		maps.Copy(data, c.data)
+		requireContains(t, c.key, executeKeyed(t, c.key, "layout", coreLayoutFakeData(data)), c.want...)
+	}
 }

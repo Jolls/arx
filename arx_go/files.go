@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"arx/arx_go/models"
+	"arx/internal/purchasing"
 	"arx/internal/urlutil"
 )
 
@@ -180,8 +180,8 @@ type dirListingParams struct {
 	FileURLPrefix string // no trailing slash
 	DirName       string
 	ParentURL     string
-	PO            *models.PurchaseOrder // set only for PO-folder listings
-	Supplier      *models.Supplier      // set only for supplier-folder listings
+	PO            *purchasing.PO       // set only for PO-folder listings
+	Supplier      *purchasing.Supplier // set only for supplier-folder listings
 	ActiveTab     string
 	SectionTab    string
 	ActiveDetailTab  string

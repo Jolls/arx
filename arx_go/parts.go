@@ -1660,13 +1660,7 @@ func (h *Handler) PartOrders(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var items []models.PurchaseOrderLine
-	for _, o := range orders {
-		items = append(items, models.PurchaseOrderLine{PONumber: o.PONumber, SupplierName: o.SupplierName,
-			DateOrdered: o.DateOrdered, DateClosed: o.DateClosed, Status: o.Status, LineNumber: o.LineNumber,
-			Qty: o.Qty, UnitCost: o.UnitCost, Description: o.Description, VendorPN: o.VendorPN, SupplierID: o.SupplierID})
-	}
-	data["OrderItems"] = items
+	data["OrderItems"] = orders
 	h.render(w, r, "parts/part_orders.html", data)
 }
 

@@ -474,7 +474,7 @@ func TestIntegration_POIsActiveDerivedFromStatus(t *testing.T) {
 	}
 	for _, c := range cases {
 		pur := h.purchasing()
-		id, err := pur.CreatePO(ctx, purchasing.PO{Number: smokeUniq("RP"), Status: c.status, SupplierID: &co, SupplierName: "rpt"})
+		id, err := pur.CreatePO(ctx, purchasing.PO{Number: smokeUniq("RP"), Status: c.status, SupplierID: co, SupplierName: "rpt"})
 		if err != nil {
 			t.Fatalf("CreatePO(%q): %v", c.status, err)
 		}

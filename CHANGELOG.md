@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.138] - 2026-12-17
+### Changed
+- Purchasing and contacts use one type per entity: `purchasing.PO`, `POLine`, `Supplier` and the other row types are aliases of the sqlc rows (sibling queries line up through per-query `AS` aliases), and about 20 copy loops are gone. `models.PurchaseOrder`, `models.PurchaseOrderLine`, `models.Supplier`, `models.SupplierPart` and the handler-side `ContactSummary` are deleted. `PO.SupplierID` is now a plain `int`, matching its `NOT NULL` column. New render tests execute the PO, supplier, contact and part-orders pages ([#521](https://github.com/Jolls/arx/issues/521))
+
 ## [0.8.137] - 2026-12-17
 ### Changed
 - Reports and inventory use one type per entity: most domain types are now aliases of the sqlc rows, the rest convert through one generic `db.MapRows`, and the hand-written copy loops are gone. The nine dashboard cards share one handler, and the spend, on-time and cycle-time pages share one date-range helper. New render tests execute every touched report and inventory template ([#518](https://github.com/Jolls/arx/issues/518))

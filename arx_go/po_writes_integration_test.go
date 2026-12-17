@@ -16,7 +16,8 @@ import (
 	"strings"
 	"testing"
 
-	"arx/arx_go/models"
+
+	"arx/internal/purchasing"
 )
 
 // createPO posts vals to POCreate with POFolderRoot set to root and returns the new PO's number
@@ -42,7 +43,7 @@ func createPO(t *testing.T, h *Handler, root string, vals url.Values) (number st
 	return number, po.ID
 }
 
-func mustPO(t *testing.T, h *Handler, number string) models.PurchaseOrder {
+func mustPO(t *testing.T, h *Handler, number string) purchasing.PO {
 	t.Helper()
 	po, ok := h.fetchPO(httptest.NewRecorder(), getReq("/po/x"), number)
 	if !ok {
@@ -51,7 +52,7 @@ func mustPO(t *testing.T, h *Handler, number string) models.PurchaseOrder {
 	return po
 }
 
-func mustItems(t *testing.T, h *Handler, number string) []models.PurchaseOrderLine {
+func mustItems(t *testing.T, h *Handler, number string) []purchasing.POLine {
 	t.Helper()
 	items, err := h.fetchPOItems(getReq("/po/x"), number)
 	if err != nil {
@@ -69,10 +70,10 @@ type lineKey struct {
 	PartID        int // 0 = NULL
 }
 
-func lineKeys(items []models.PurchaseOrderLine) []lineKey {
+func lineKeys(items []purchasing.POLine) []lineKey {
 	out := make([]lineKey, len(items))
 	for i, l := range items {
-		out[i] = lineKey{l.LineNumber, l.PartNumberSnapshot, l.RevisionSnapshot, l.Description, l.Qty.InexactFloat64(), l.UnitCost.InexactFloat64(), l.VendorPN, 0}
+		out[i] = lineKey{l.LineNumber, l.PartNumberSnapshot, l.RevisionSnapshot, l.Description, l.Qty.InexactFloat64(), l.UnitCost.InexactFloat64(), l.VendorPartNumber, 0}
 		if l.PartID != nil {
 			out[i].PartID = *l.PartID
 		}
@@ -122,9 +123,9 @@ func TestIntegration_POWrites_Create(t *testing.T) {
 	}
 	po.DateOrdered, po.DateRequested, po.DateModified = nil, nil, nil
 	in := func(v int) *int { return &v }
-	want := models.PurchaseOrder{ID: id, Number: num, Status: "draft", ApprovalStatus: "not_submitted", IsActive: true,
+	want := purchasing.PO{ID: id, Number: num, Status: "draft", ApprovalStatus: "not_submitted", IsActive: true,
 		Orderer: "Olive", AccountID: "ACCT-1",
-		SupplierID: in(f.Co), SupplierName: "Sup Name", SupplierContact: "Sam", SupplierContactID: in(f.ConO), SupplierEmail: "s@x",
+		SupplierID: f.Co, SupplierName: "Sup Name", SupplierContact: "Sam", SupplierContactID: in(f.ConO), SupplierEmail: "s@x",
 		SupplierAddress: "1 A St", SupplierCity: "Acity", SupplierState: "AS", SupplierZipcode: "111", SupplierCountry: "Aland",
 		SupplierPhoneNumber: "555-1", SupplierFaxNumber: "555-2",
 		ReceiverID: in(f.Co), ReceiverName: "Recv Name", ReceiverContact: "Rae", ReceiverContactID: in(f.ConD), ReceiverEmail: "r@x",
@@ -147,8 +148,8 @@ func TestIntegration_POWrites_Create(t *testing.T) {
 
 	// Minimal form: empty/invalid optional numbers and dates → NULL, total 0.
 	num2, id2 := createPO(t, h, "", url.Values{"supplier_id": {co}, "receiver_id": {""}, "tax1": {""}, "supplier_contact_id": {"x"}})
-	want2 := models.PurchaseOrder{ID: id2, Number: num2, Status: "draft", ApprovalStatus: "not_submitted", IsActive: true,
-		SupplierID: in(f.Co), TotalCost: dp(0)}
+	want2 := purchasing.PO{ID: id2, Number: num2, Status: "draft", ApprovalStatus: "not_submitted", IsActive: true,
+		SupplierID: f.Co, TotalCost: dp(0)}
 	po2 := mustPO(t, h, num2)
 	po2.DateModified = nil
 	if !deepEqualDec(po2, want2) {
@@ -171,8 +172,8 @@ func TestIntegration_POWrites_CreateRFQ(t *testing.T) {
 		t.Fatalf("first quote number %q, want <n>R1", q1)
 	}
 	po := mustPO(t, h, q1)
-	if po.Status != "rfq" || !po.IsActive || po.RFQGroupID == nil || *po.RFQGroupID != id1 {
-		t.Errorf("first quote: status %q active %v group %v", po.Status, po.IsActive, po.RFQGroupID)
+	if po.Status != "rfq" || !po.IsActive || po.RfqGroupID == nil || *po.RfqGroupID != id1 {
+		t.Errorf("first quote: status %q active %v group %v", po.Status, po.IsActive, po.RfqGroupID)
 	}
 	if hist := h.fetchPOHistory(getReq("/po/x"), id1); len(hist) != 1 || hist[0].ToStatus != "rfq" {
 		t.Errorf("first quote history = %+v", hist)
@@ -185,8 +186,8 @@ func TestIntegration_POWrites_CreateRFQ(t *testing.T) {
 	if want := strings.TrimSuffix(q1, "R1") + "R2"; q2 != want {
 		t.Errorf("second quote number %q, want %q", q2, want)
 	}
-	if po := mustPO(t, h, q2); po.RFQGroupID == nil || *po.RFQGroupID != id1 {
-		t.Errorf("second quote group = %v, want %d", po.RFQGroupID, id1)
+	if po := mustPO(t, h, q2); po.RfqGroupID == nil || *po.RfqGroupID != id1 {
+		t.Errorf("second quote group = %v, want %d", po.RfqGroupID, id1)
 	}
 
 	for _, c := range []struct {
@@ -255,8 +256,8 @@ func TestIntegration_POWrites_Update(t *testing.T) {
 	}
 	po.DateOrdered, po.DateClosed, po.DatePrinted, po.DateModified = nil, nil, nil, nil
 	in := func(v int) *int { return &v }
-	want := models.PurchaseOrder{ID: id, Number: num, Status: "draft", ApprovalStatus: "not_submitted", IsActive: true,
-		Orderer: "New Orderer", SupplierID: in(f.Co), SupplierName: "Sup2", ReceiverContactID: in(f.ConD),
+	want := purchasing.PO{ID: id, Number: num, Status: "draft", ApprovalStatus: "not_submitted", IsActive: true,
+		Orderer: "New Orderer", SupplierID: f.Co, SupplierName: "Sup2", ReceiverContactID: in(f.ConD),
 		ShippingCost: dp(3), TotalCost: dp(10 + 10 + 2 + 3), Notes: "n2"}
 	if !deepEqualDec(po, want) {
 		t.Errorf("PO =\n%+v\nwant\n%+v", po, want)

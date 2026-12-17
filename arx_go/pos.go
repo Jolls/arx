@@ -29,28 +29,15 @@ import (
 	"arx/internal/urlutil"
 )
 
-// ── ContactSummary is used for supplier/receiver contact dropdowns ──────────
+// ── Supplier/receiver contact dropdowns ─────────────────────────────────────
 
-type ContactSummary struct {
-	ID          int
-	DisplayName string
-	Address     string
-	City        string
-	State       string
-	Zipcode     string
-	Country     string
-	Phone       string
-	Fax         string
-	Email       string
-}
-
-func (h *Handler) contactsForSupplier(r *http.Request, supplierID int) []ContactSummary {
+func (h *Handler) contactsForSupplier(r *http.Request, supplierID int) []contacts.Contact {
 	return contactSummariesForSupplier(r.Context(), h.contacts(), supplierID)
 }
 
-// contactSummariesForSupplier loads and maps a supplier's active contacts via svc — pool-backed
+// contactSummariesForSupplier loads a supplier's active contacts via svc — pool-backed
 // from contactsForSupplier, or tx-backed from a caller already holding a transaction (#432).
-func contactSummariesForSupplier(ctx context.Context, svc *contacts.Service, supplierID int) []ContactSummary {
+func contactSummariesForSupplier(ctx context.Context, svc *contacts.Service, supplierID int) []contacts.Contact {
 	if supplierID <= 0 {
 		return nil
 	}
@@ -59,12 +46,7 @@ func contactSummariesForSupplier(ctx context.Context, svc *contacts.Service, sup
 		log.Printf("contactSummariesForSupplier: %v", err)
 		return nil
 	}
-	out := make([]ContactSummary, len(cs))
-	for i, c := range cs {
-		out[i] = ContactSummary{ID: c.ID, DisplayName: c.DisplayName, Address: c.Address, City: c.City,
-			State: c.State, Zipcode: c.Zipcode, Country: c.Country, Phone: c.Phone1, Fax: c.Fax, Email: c.Email}
-	}
-	return out
+	return cs
 }
 
 // ── SuggestLink is a PO line that has a VendorPN with no supplier_part entry ─
@@ -200,7 +182,7 @@ func polLine(row polRow, rev string) purchasing.POLine {
 // amounts and dates read as nil.
 func poFromForm(r *http.Request) purchasing.PO {
 	return purchasing.PO{Orderer: fv(r, "orderer"), AccountID: fv(r, "account_id"),
-		SupplierID: intPtrOrNil(fv(r, "supplier_id")), SupplierName: fv(r, "supplier_name"),
+		SupplierID: atoiOrZero(fv(r, "supplier_id")), SupplierName: fv(r, "supplier_name"),
 		SupplierContact: fv(r, "supplier_contact"), SupplierEmail: fv(r, "supplier_email"),
 		SupplierAddress: fv(r, "supplier_address"), SupplierCity: fv(r, "supplier_city"),
 		SupplierState: fv(r, "supplier_state"), SupplierZipcode: fv(r, "supplier_zipcode"),
@@ -344,8 +326,8 @@ func rfqGroupStatus(quotes []rfqQuoteJSON) string {
 func groupRFQQuotes(rows []purchasing.RFQQuoteRow) []rfqGroupJSON {
 	var out []rfqGroupJSON
 	for _, q := range rows {
-		if len(out) == 0 || out[len(out)-1].Group != q.RFQGroupID {
-			out = append(out, rfqGroupJSON{Group: q.RFQGroupID, Num: rfqBaseNumber(q.Number)})
+		if len(out) == 0 || out[len(out)-1].Group != q.RfqGroupID {
+			out = append(out, rfqGroupJSON{Group: q.RfqGroupID, Num: rfqBaseNumber(q.Number)})
 		}
 		g := &out[len(out)-1]
 		g.Quotes = append(g.Quotes, rfqQuoteJSON{Num: q.Number, Status: q.Status, SID: q.SupplierID, Supplier: q.SupplierName, Cost: q.Total})
@@ -378,8 +360,8 @@ func (h *Handler) RFQRows(w http.ResponseWriter, r *http.Request) {
 }
 
 // poSectionTab picks the POs-section tab a PO page belongs to: RFQ quotes live under RFQs.
-func poSectionTab(po models.PurchaseOrder) string {
-	if po.RFQGroupID != nil {
+func poSectionTab(po purchasing.PO) string {
+	if po.RfqGroupID != nil {
 		return "rfqs"
 	}
 	return "pos"
@@ -395,7 +377,7 @@ func (h *Handler) PODetail(w http.ResponseWriter, r *http.Request) {
 	}
 	// Independent reads (#426). The fetch helpers read the request's context, so each branch
 	// passes its own to keep sqlStats per branch.
-	var items []models.PurchaseOrderLine
+	var items []purchasing.POLine
 	var bulkOrderDelimiter, bulkOrderPNSource string
 	var history []POHistoryEvent
 	var receipts []POReceiptView
@@ -452,12 +434,9 @@ func (h *Handler) PODetail(w http.ResponseWriter, r *http.Request) {
 // settings (#80) live by supplier_id — an ordering preference, not a PO-time snapshot like the
 // address/contact fields already on purchase_order. Falls back to the column defaults if the
 // supplier is missing or unset.
-func (h *Handler) fetchSupplierBulkOrderOptions(r *http.Request, supplierID *int) (delimiter, pnSource string) {
+func (h *Handler) fetchSupplierBulkOrderOptions(r *http.Request, supplierID int) (delimiter, pnSource string) {
 	delimiter, pnSource = "comma", "internal"
-	if supplierID == nil {
-		return
-	}
-	d, src, err := h.purchasing().GetSupplierBulkOrder(r.Context(), *supplierID)
+	d, src, err := h.purchasing().GetSupplierBulkOrder(r.Context(), supplierID)
 	if err != nil {
 		return
 	}
@@ -476,7 +455,7 @@ func (h *Handler) fetchSupplierBulkOrderOptions(r *http.Request, supplierID *int
 // receiver/contact (Profile → PO defaults, issue #463), returning the receiver
 // contact dropdown list for the edit form. When the user has no default contact, the
 // receiver company's own default_contact is used as a fallback.
-func (h *Handler) applyPODefaults(r *http.Request, po *models.PurchaseOrder) (receiverContacts []ContactSummary, noDefaultReceiver bool) {
+func (h *Handler) applyPODefaults(r *http.Request, po *purchasing.PO) (receiverContacts []contacts.Contact, noDefaultReceiver bool) {
 	var receiverID, contactID int
 	if u := h.currentUser(r); u != nil {
 		receiverID = u.DefaultPOReceiverID
@@ -507,7 +486,7 @@ func (h *Handler) applyPODefaults(r *http.Request, po *models.PurchaseOrder) (re
 					po.ReceiverState = c.State
 					po.ReceiverZipcode = c.Zipcode
 					po.ReceiverCountry = c.Country
-					po.ReceiverPhone = c.Phone
+					po.ReceiverPhone = c.Phone1
 					po.ReceiverFax = c.Fax
 					break
 				}
@@ -519,7 +498,7 @@ func (h *Handler) applyPODefaults(r *http.Request, po *models.PurchaseOrder) (re
 
 func (h *Handler) PONew(w http.ResponseWriter, r *http.Request) {
 	now := h.userNow(r)
-	po := models.PurchaseOrder{Status: "draft", IsActive: true, DateOrdered: &now, DateRequested: &now}
+	po := purchasing.PO{Status: "draft", IsActive: true, DateOrdered: &now, DateRequested: &now}
 	if u := h.currentUser(r); u != nil {
 		po.Orderer = u.DisplayName
 	}
@@ -676,10 +655,6 @@ func (h *Handler) POEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error loading PO items: "+err.Error())
 		return
 	}
-	supID := 0
-	if po.SupplierID != nil {
-		supID = *po.SupplierID
-	}
 	recID := 0
 	if po.ReceiverID != nil {
 		recID = *po.ReceiverID
@@ -689,7 +664,7 @@ func (h *Handler) POEdit(w http.ResponseWriter, r *http.Request) {
 	backURL, backLabel := navBack(sess)
 	h.render(w, r, "pos/po_edit.html", map[string]any{
 		"PO": po, "POItems": items, "IsNew": false,
-		"SupplierContacts": h.contactsForSupplier(r, supID),
+		"SupplierContacts": h.contactsForSupplier(r, po.SupplierID),
 		"ReceiverContacts": h.contactsForSupplier(r, recID),
 		"ActiveTab":        "pos", "SectionTab": poSectionTab(po), "ActiveDetailTab": "edit",
 		"NavBackURL": backURL, "NavBackLabel": backLabel,
@@ -900,10 +875,6 @@ func (h *Handler) PODuplicate(w http.ResponseWriter, r *http.Request) {
 	source.Status = "draft"
 	source.IsActive = true
 
-	supID := 0
-	if source.SupplierID != nil {
-		supID = *source.SupplierID
-	}
 	recID := 0
 	if source.ReceiverID != nil {
 		recID = *source.ReceiverID
@@ -911,7 +882,7 @@ func (h *Handler) PODuplicate(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "pos/po_edit.html", map[string]any{
 		"PO": source, "POItems": nil, "DuplicateItems": sourceItems,
 		"IsNew": true, "IsDuplicate": true, "DuplicateFrom": num,
-		"SupplierContacts": h.contactsForSupplier(r, supID),
+		"SupplierContacts": h.contactsForSupplier(r, source.SupplierID),
 		"ReceiverContacts": h.contactsForSupplier(r, recID),
 		"ActiveTab":        "pos", "SectionTab": "pos",
 	})
@@ -946,10 +917,6 @@ func (h *Handler) POStartRFQ(w http.ResponseWriter, r *http.Request) {
 	source.Status = "rfq"
 	source.IsActive = true
 
-	supID := 0
-	if source.SupplierID != nil {
-		supID = *source.SupplierID
-	}
 	recID := 0
 	if source.ReceiverID != nil {
 		recID = *source.ReceiverID
@@ -957,7 +924,7 @@ func (h *Handler) POStartRFQ(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "pos/po_edit.html", map[string]any{
 		"PO": source, "POItems": nil, "DuplicateItems": sourceItems,
 		"IsNew": true, "IsRFQ": true, "StartRFQFrom": num,
-		"SupplierContacts": h.contactsForSupplier(r, supID),
+		"SupplierContacts": h.contactsForSupplier(r, source.SupplierID),
 		"ReceiverContacts": h.contactsForSupplier(r, recID),
 		"ActiveTab":        "pos", "SectionTab": "rfqs",
 	})
@@ -996,9 +963,7 @@ func (h *Handler) POPrint(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var supplierCode string
-	if po.SupplierID != nil {
-		supplierCode, _ = h.purchasing().GetSupplierCode(r.Context(), *po.SupplierID) // missing supplier → no code
-	}
+	supplierCode, _ = h.purchasing().GetSupplierCode(r.Context(), po.SupplierID) // missing supplier → no code
 
 	items, err := h.fetchPOItems(r, num)
 	if err != nil {
@@ -1088,7 +1053,7 @@ func findPOBaseFolder(root, poNumber string) string {
 	return ""
 }
 
-func (h *Handler) renderPOFolder(w http.ResponseWriter, r *http.Request, po models.PurchaseOrder, subParts []string) {
+func (h *Handler) renderPOFolder(w http.ResponseWriter, r *http.Request, po purchasing.PO, subParts []string) {
 	root := h.cfg().POFolderRoot
 	if root == "" {
 		http.Error(w, "PO_FOLDER_ROOT is not configured", http.StatusServiceUnavailable)
@@ -1437,7 +1402,7 @@ func (h *Handler) recordPOStatusChange(r *http.Request, tx *txLogger, poID int, 
 // hold given its current lines: "closed" when every line is fully received
 // (received >= ordered), "partially_received" when any qty has been received, or
 // "" (no change) when nothing has been received.
-func derivePOReceiptStatus(items []models.PurchaseOrderLine) string {
+func derivePOReceiptStatus(items []purchasing.POLine) string {
 	if len(items) == 0 {
 		return ""
 	}
@@ -1465,7 +1430,7 @@ func derivePOReceiptStatus(items []models.PurchaseOrderLine) string {
 // skipped and non-positive values are ignored. A value that is present but not a
 // number is a hard error. The returned map holds only the positive deltas keyed by
 // po_line id; an empty map means nothing was entered to receive.
-func parseReceiveDeltas(items []models.PurchaseOrderLine, get func(string) string) (map[int]decimal.Decimal, error) {
+func parseReceiveDeltas(items []purchasing.POLine, get func(string) string) (map[int]decimal.Decimal, error) {
 	deltas := map[int]decimal.Decimal{}
 	for _, it := range items {
 		raw := strings.TrimSpace(get(fmt.Sprintf("recv[%d]", it.ID)))
@@ -1558,7 +1523,7 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 				// (#687); lot_description records the PO as provenance. vendor_lot_number
 				// is captured per line.
 				var lotID *int
-				if items[i].IsLotTracked {
+				if models.TracksLots(items[i].TrackingMode) {
 					vendorLot := fv(r, fmt.Sprintf("vlot[%d]", polID))
 					id, err := inventory.New(tx).CreateLot(r.Context(), *items[i].PartID,
 						inventory.LotCreate{VendorLot: vendorLot, Description: "PO " + num}, &polID)
@@ -1586,11 +1551,7 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 			abort = func() { h.renderError(w, r, "Error reloading PO lines: "+err.Error()) }
 			return errTxAbort
 		}
-		current := make([]models.PurchaseOrderLine, len(lines))
-		for i, l := range lines {
-			current[i] = models.PurchaseOrderLine{Qty: l.Qty, ReceivedQty: l.ReceivedQty}
-		}
-		if target := derivePOReceiptStatus(current); target != "" && target != status &&
+		if target := derivePOReceiptStatus(lines); target != "" && target != status &&
 			poCanTransition(status, target) {
 			if err := h.recordPOStatusChange(r, tx, poID, status, target); err != nil {
 				abort = func() { h.renderError(w, r, "Error updating PO status: "+err.Error()) }
@@ -1750,35 +1711,21 @@ func (h *Handler) POApprovalAction(w http.ResponseWriter, r *http.Request) {
 
 // ── shared helpers ───────────────────────────────────────────────────────────
 
-func (h *Handler) fetchPO(w http.ResponseWriter, r *http.Request, num string) (models.PurchaseOrder, bool) {
+func (h *Handler) fetchPO(w http.ResponseWriter, r *http.Request, num string) (purchasing.PO, bool) {
 	po, err := h.purchasing().GetPO(r.Context(), num)
 	if err == sql.ErrNoRows {
 		h.renderError(w, r, "Purchase order not found")
-		return models.PurchaseOrder{}, false
+		return purchasing.PO{}, false
 	}
 	if err != nil {
 		h.renderError(w, r, "Error retrieving purchase order: "+err.Error())
-		return models.PurchaseOrder{}, false
+		return purchasing.PO{}, false
 	}
-	return models.PurchaseOrder(po), true
+	return po, true
 }
 
-func (h *Handler) fetchPOItems(r *http.Request, num string) ([]models.PurchaseOrderLine, error) {
-	lines, err := h.purchasing().ListPOLines(r.Context(), num)
-	if err != nil {
-		return nil, err
-	}
-	items := make([]models.PurchaseOrderLine, len(lines))
-	for i, l := range lines {
-		items[i] = models.PurchaseOrderLine{ID: l.ID, LineNumber: l.LineNumber, PartNumberSnapshot: l.PartNumberSnapshot,
-			RevisionSnapshot: l.RevisionSnapshot, Description: l.Description, Qty: l.Qty, UnitCost: l.UnitCost,
-			VendorPN: l.VendorPartNumber, PartID: l.PartID, LeadTimeDays: l.LeadTimeDays, ReceivedQty: l.ReceivedQty,
-			DateReceived: l.DateReceived, IsLotTracked: models.TracksLots(l.TrackingMode)}
-		if l.AttID != nil {
-			items[i].PrimaryAtt = &models.Attachment{ID: *l.AttID, FileName: l.AttFileName, Category: l.AttCategory}
-		}
-	}
-	return items, nil
+func (h *Handler) fetchPOItems(r *http.Request, num string) ([]purchasing.POLine, error) {
+	return h.purchasing().ListPOLines(r.Context(), num)
 }
 
 // POReceiptView is one goods-receipt (a 'receipt' ledger row) for the PO detail page.
@@ -1864,7 +1811,7 @@ func rfqBaseNumber(number string) string {
 // RFQNew — GET /rfqs/new
 func (h *Handler) RFQNew(w http.ResponseWriter, r *http.Request) {
 	now := h.userNow(r)
-	po := models.PurchaseOrder{Status: "rfq", IsActive: true, DateRequested: &now}
+	po := purchasing.PO{Status: "rfq", IsActive: true, DateRequested: &now}
 	if u := h.currentUser(r); u != nil {
 		po.Orderer = u.DisplayName
 	}
@@ -1891,8 +1838,8 @@ func (h *Handler) RFQAddSupplier(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	group := source.ID
-	if source.RFQGroupID != nil {
-		group = *source.RFQGroupID
+	if source.RfqGroupID != nil {
+		group = *source.RfqGroupID
 	}
 	items, err := h.fetchPOItems(r, num)
 	if err != nil {
@@ -1901,7 +1848,7 @@ func (h *Handler) RFQAddSupplier(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range items {
 		items[i].UnitCost = decimal.Zero
-		items[i].VendorPN = ""
+		items[i].VendorPartNumber = ""
 		items[i].LeadTimeDays = nil
 	}
 	recID := 0
@@ -1910,7 +1857,7 @@ func (h *Handler) RFQAddSupplier(w http.ResponseWriter, r *http.Request) {
 	}
 	// Blank supplier-specific fields; keep ship-to, notes and quantities.
 	source.Number = ""
-	source.SupplierID = nil
+	source.SupplierID = 0
 	source.SupplierContactID = nil
 	source.SupplierName, source.SupplierContact, source.SupplierEmail = "", "", ""
 	source.SupplierAddress, source.SupplierCity, source.SupplierState = "", "", ""
@@ -2196,8 +2143,8 @@ func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 
 		// #191: lock the whole RFQ group in ID order first, so two quotes of one group
 		// converted at once queue up instead of deadlocking on each other's rows.
-		if quote.RFQGroupID != nil {
-			if err := pur.LockRFQGroup(r.Context(), *quote.RFQGroupID); err != nil {
+		if quote.RfqGroupID != nil {
+			if err := pur.LockRFQGroup(r.Context(), *quote.RfqGroupID); err != nil {
 				abort = func() { h.renderError(w, r, "Error locking RFQ group: "+err.Error()) }
 				return errTxAbort
 			}
@@ -2242,8 +2189,8 @@ func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Decline the other quotes in the group (retained, not deleted).
-		if quote.RFQGroupID != nil {
-			sibIDs, err := pur.ListOpenRFQSiblings(r.Context(), *quote.RFQGroupID, poID)
+		if quote.RfqGroupID != nil {
+			sibIDs, err := pur.ListOpenRFQSiblings(r.Context(), *quote.RfqGroupID, poID)
 			if err != nil {
 				abort = func() { h.renderError(w, r, "Error finding sibling quotes: "+err.Error()) }
 				return errTxAbort
@@ -2400,7 +2347,7 @@ func (h *Handler) POsExportCSV(w http.ResponseWriter, r *http.Request) {
 			p.Orderer, p.Total.StringFixed(2),
 			lineNumStr, p.PartNumber, p.Description,
 			p.Qty.String(), p.UnitCost.StringFixed(2),
-			p.VendorPN,
+			p.VendorPartNumber,
 		})
 	}
 	cw.Flush()

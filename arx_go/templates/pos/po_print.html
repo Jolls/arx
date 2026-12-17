@@ -168,7 +168,7 @@ function printPO(btn) {
         <td>{{.PartNumberSnapshot}}</td>
         <td>{{.RevisionSnapshot}}</td>
         <td>{{.Description}}</td>
-        <td>{{.VendorPN}}</td>
+        <td>{{.VendorPartNumber}}</td>
         <td class="num">{{printf "%.2f" .Qty}}</td>
         <td class="num">${{printf "%.4f" .UnitCost}}</td>
         <td class="num">${{printf "%.2f" (mul .Qty .UnitCost)}}</td>

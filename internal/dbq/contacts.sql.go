@@ -125,26 +125,40 @@ func (q *Queries) GetContact(ctx context.Context, id int) (GetContactRow, error)
 }
 
 const listActiveCompanyContacts = `-- name: ListActiveCompanyContacts :many
-SELECT id, display_name,
-       COALESCE(address, '') AS address, COALESCE(city, '') AS city, COALESCE(state, '') AS state,
-       COALESCE(zipcode, '') AS zipcode, COALESCE(country, '') AS country,
-       COALESCE(phone_1, '') AS phone_1, COALESCE(fax, '') AS fax, COALESCE(email, '') AS email
-FROM contact
-WHERE company_id = $1::int AND is_active = TRUE
-ORDER BY display_name
+SELECT cn.id, cn.company_id, cn.display_name,
+       COALESCE(cn.email, '') AS email,
+       COALESCE(cn.phone_1, '') AS phone_1, COALESCE(cn.phone_2, '') AS phone_2,
+       COALESCE(cn.fax, '') AS fax,
+       COALESCE(cn.address, '') AS address, COALESCE(cn.city, '') AS city,
+       COALESCE(cn.state, '') AS state, COALESCE(cn.zipcode, '') AS zipcode,
+       COALESCE(cn.country, '') AS country,
+       COALESCE(cn.website, '') AS website, COALESCE(cn.is_active, FALSE) AS is_active,
+       COALESCE(cn.notes, '') AS notes, cn.updated_at,
+       COALESCE(su.name, '') AS supplier_name
+FROM contact cn
+LEFT JOIN company su ON cn.company_id = su.id
+WHERE cn.company_id = $1::int AND cn.is_active = TRUE
+ORDER BY cn.display_name
 `
 
 type ListActiveCompanyContactsRow struct {
-	ID          int
-	DisplayName string
-	Address     string
-	City        string
-	State       string
-	Zipcode     string
-	Country     string
-	Phone1      string
-	Fax         string
-	Email       string
+	ID           int
+	CompanyID    *int
+	DisplayName  string
+	Email        string
+	Phone1       string
+	Phone2       string
+	Fax          string
+	Address      string
+	City         string
+	State        string
+	Zipcode      string
+	Country      string
+	Website      string
+	IsActive     bool
+	Notes        string
+	UpdatedAt    *time.Time
+	SupplierName string
 }
 
 func (q *Queries) ListActiveCompanyContacts(ctx context.Context, companyID int) ([]ListActiveCompanyContactsRow, error) {
@@ -158,15 +172,22 @@ func (q *Queries) ListActiveCompanyContacts(ctx context.Context, companyID int) 
 		var i ListActiveCompanyContactsRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.CompanyID,
 			&i.DisplayName,
+			&i.Email,
+			&i.Phone1,
+			&i.Phone2,
+			&i.Fax,
 			&i.Address,
 			&i.City,
 			&i.State,
 			&i.Zipcode,
 			&i.Country,
-			&i.Phone1,
-			&i.Fax,
-			&i.Email,
+			&i.Website,
+			&i.IsActive,
+			&i.Notes,
+			&i.UpdatedAt,
+			&i.SupplierName,
 		); err != nil {
 			return nil, err
 		}
@@ -184,8 +205,8 @@ func (q *Queries) ListActiveCompanyContacts(ctx context.Context, companyID int) 
 const listContactPOs = `-- name: ListContactPOs :many
 SELECT number,
        CASE WHEN supplier_contact_id = $1::int THEN 'Supplier' ELSE 'Receiver' END AS role,
-       COALESCE(supplier_name, '') AS supplier_name, COALESCE(status, '') AS status, date_ordered,
-       COALESCE(total_cost, 0)::numeric AS total_cost
+       COALESCE(supplier_name, '') AS counterparty, COALESCE(status, '') AS status, date_ordered,
+       COALESCE(total_cost, 0)::numeric AS total
 FROM purchase_order
 WHERE supplier_contact_id = $1::int OR receiver_contact_id = $1::int
 ORDER BY date_ordered DESC, id DESC
@@ -194,10 +215,10 @@ ORDER BY date_ordered DESC, id DESC
 type ListContactPOsRow struct {
 	Number       string
 	Role         string
-	SupplierName string
+	Counterparty string
 	Status       string
 	DateOrdered  *time.Time
-	TotalCost    decimal.Decimal
+	Total        decimal.Decimal
 }
 
 func (q *Queries) ListContactPOs(ctx context.Context, contactID int) ([]ListContactPOsRow, error) {
@@ -212,10 +233,10 @@ func (q *Queries) ListContactPOs(ctx context.Context, contactID int) ([]ListCont
 		if err := rows.Scan(
 			&i.Number,
 			&i.Role,
-			&i.SupplierName,
+			&i.Counterparty,
 			&i.Status,
 			&i.DateOrdered,
-			&i.TotalCost,
+			&i.Total,
 		); err != nil {
 			return nil, err
 		}
@@ -232,11 +253,15 @@ func (q *Queries) ListContactPOs(ctx context.Context, contactID int) ([]ListCont
 
 const listContacts = `-- name: ListContacts :many
 SELECT cn.id, cn.company_id, cn.display_name,
-       COALESCE(cn.email, '') AS email, COALESCE(cn.phone_1, '') AS phone_1,
-       COALESCE(cn.city, '') AS city, COALESCE(cn.state, '') AS state,
-       COALESCE(cn.country, '') AS country, COALESCE(cn.website, '') AS website,
-       COALESCE(cn.is_active, FALSE) AS is_active, COALESCE(cn.notes, '') AS notes,
-       cn.updated_at, COALESCE(su.name, '') AS supplier_name
+       COALESCE(cn.email, '') AS email,
+       COALESCE(cn.phone_1, '') AS phone_1, COALESCE(cn.phone_2, '') AS phone_2,
+       COALESCE(cn.fax, '') AS fax,
+       COALESCE(cn.address, '') AS address, COALESCE(cn.city, '') AS city,
+       COALESCE(cn.state, '') AS state, COALESCE(cn.zipcode, '') AS zipcode,
+       COALESCE(cn.country, '') AS country,
+       COALESCE(cn.website, '') AS website, COALESCE(cn.is_active, FALSE) AS is_active,
+       COALESCE(cn.notes, '') AS notes, cn.updated_at,
+       COALESCE(su.name, '') AS supplier_name
 FROM contact cn
 LEFT JOIN company su ON cn.company_id = su.id
 ORDER BY su.name, cn.display_name ASC
@@ -248,8 +273,12 @@ type ListContactsRow struct {
 	DisplayName  string
 	Email        string
 	Phone1       string
+	Phone2       string
+	Fax          string
+	Address      string
 	City         string
 	State        string
+	Zipcode      string
 	Country      string
 	Website      string
 	IsActive     bool
@@ -273,8 +302,12 @@ func (q *Queries) ListContacts(ctx context.Context) ([]ListContactsRow, error) {
 			&i.DisplayName,
 			&i.Email,
 			&i.Phone1,
+			&i.Phone2,
+			&i.Fax,
+			&i.Address,
 			&i.City,
 			&i.State,
+			&i.Zipcode,
 			&i.Country,
 			&i.Website,
 			&i.IsActive,

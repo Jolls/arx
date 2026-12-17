@@ -20,82 +20,26 @@ import (
 )
 
 // SupplierRow is one row in the /suppliers grid.
-type SupplierRow struct {
-	ID                int
-	Name              string
-	SupplierCode      string
-	SupplierPartCount int
-	POCount           int
-	IsActive          bool
-	ContactName       string
-	ContactCountry    string
-}
+type SupplierRow = dbq.ListSupplierRowsRow
 
 // Supplier is a company row plus its default contact's name/phone/email/city.
 // Create and Update ignore ID, the counts, DateModified, PrimaryAttachmentID
 // and the contact fields; Create also ignores the bulk-order options.
-type Supplier struct {
-	ID                  int
-	Name                string
-	SupplierCode        string
-	Notes               string
-	DefaultContact      *int
-	IsActive            bool
-	IsSupplier          bool
-	IsManufacturer      bool
-	SupplierPartCount   int
-	POCount             int
-	DateModified        *time.Time
-	PrimaryAttachmentID *int
-	BulkOrderDelimiter  string
-	BulkOrderPNSource   string
-	ContactName         string
-	ContactPhone        string
-	ContactEmail        string
-	ContactCity         string
-}
+type Supplier = dbq.GetSupplierRow
 
 // SupplierMatch is one supplier typeahead hit.
-type SupplierMatch struct {
-	ID   int
-	Name string
-	City string
-}
+type SupplierMatch = dbq.SearchSuppliersRow
 
 // SupplierPO is one of a supplier's POs.
-type SupplierPO struct {
-	Number      string
-	Status      string
-	DateOrdered *time.Time
-	Total       decimal.Decimal
-}
+type SupplierPO = dbq.ListSupplierPOsRow
 
 // SupplierPartSummary is one row in the supplier dashboard's "Linked Parts" card.
-type SupplierPartSummary struct {
-	PartID      int
-	PartNumber  string
-	Description string
-}
+type SupplierPartSummary = dbq.ListTopSupplierPartsRow
 
 // LinkedPart is a supplier_part row plus its part's details and effective
-// purchase unit, for the supplier's Parts tab.
-type LinkedPart struct {
-	ID             int
-	PartID         int
-	Preference     *int
-	SupplierPN     string
-	SupplierDesc   string
-	LeadTime       string
-	MinIncrement   *decimal.Decimal
-	PartNumber     string
-	Description    string
-	Revision       string
-	Category       string
-	UnitID         *int
-	UnitAbbr       string // explicit purchase unit, else the part's base unit
-	UnitIsExplicit bool
-	ThumbFile      string
-}
+// purchase unit (UnitAbbr: the explicit purchase unit, else the part's base unit),
+// for the supplier's Parts tab.
+type LinkedPart = dbq.ListSupplierLinkedPartsRow
 
 type Service struct{ q *dbq.Queries }
 
@@ -103,29 +47,12 @@ func New(db dbq.DBTX) *Service { return &Service{q: dbq.New(db)} }
 
 // ListSupplierRows returns every company by name, for the /suppliers grid.
 func (s *Service) ListSupplierRows(ctx context.Context) ([]SupplierRow, error) {
-	rows, err := s.q.ListSupplierRows(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SupplierRow, len(rows))
-	for i, r := range rows {
-		out[i] = SupplierRow{ID: r.ID, Name: r.Name, SupplierCode: r.SupplierCode,
-			SupplierPartCount: r.SupplierPartCount, POCount: r.PoCount, IsActive: r.IsActive,
-			ContactName: r.ContactName, ContactCountry: r.ContactCountry}
-	}
-	return out, nil
+	return s.q.ListSupplierRows(ctx)
 }
 
 // GetSupplier returns one company; sql.ErrNoRows when it doesn't exist.
 func (s *Service) GetSupplier(ctx context.Context, id int) (Supplier, error) {
-	r, err := s.q.GetSupplier(ctx, id)
-	return Supplier{ID: r.ID, Name: r.Name, SupplierCode: r.SupplierCode, Notes: r.Notes,
-		DefaultContact: r.DefaultContact, IsActive: r.IsActive, IsSupplier: r.IsSupplier,
-		IsManufacturer: r.IsManufacturer, SupplierPartCount: r.SupplierPartCount, POCount: r.PoCount,
-		DateModified: r.DateModified, PrimaryAttachmentID: r.PrimaryAttachmentID,
-		BulkOrderDelimiter: r.BulkOrderDelimiter, BulkOrderPNSource: r.BulkOrderPnSource,
-		ContactName: r.ContactName, ContactPhone: r.ContactPhone, ContactEmail: r.ContactEmail,
-		ContactCity: r.ContactCity}, err
+	return s.q.GetSupplier(ctx, id)
 }
 
 // GetSupplierCode returns the supplier's code ("" when unset); sql.ErrNoRows when no company has the id.
@@ -166,7 +93,7 @@ func (s *Service) UpdateSupplier(ctx context.Context, id int, sup Supplier) erro
 	return s.q.UpdateSupplier(ctx, dbq.UpdateSupplierParams{
 		Name: sup.Name, SupplierCode: sup.SupplierCode, DefaultContact: sup.DefaultContact,
 		IsActive: sup.IsActive, IsSupplier: sup.IsSupplier, IsManufacturer: sup.IsManufacturer,
-		Notes: sup.Notes, BulkOrderDelimiter: sup.BulkOrderDelimiter, BulkOrderPnSource: sup.BulkOrderPNSource,
+		Notes: sup.Notes, BulkOrderDelimiter: sup.BulkOrderDelimiter, BulkOrderPnSource: sup.BulkOrderPnSource,
 		ID: id,
 	})
 }
@@ -174,15 +101,7 @@ func (s *Service) UpdateSupplier(ctx context.Context, id int, sup Supplier) erro
 // SearchSuppliers returns up to n active companies whose name contains q
 // (case-insensitive, `*` is a wildcard, `%`/`_` match themselves), by name; supplierOnly drops non-suppliers.
 func (s *Service) SearchSuppliers(ctx context.Context, q string, supplierOnly bool, n int) ([]SupplierMatch, error) {
-	rows, err := s.q.SearchSuppliers(ctx, dbq.SearchSuppliersParams{Pattern: "%" + db.EscapeLike(q) + "%", SupplierOnly: supplierOnly, N: n})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SupplierMatch, len(rows))
-	for i, r := range rows {
-		out[i] = SupplierMatch(r)
-	}
-	return out, nil
+	return s.q.SearchSuppliers(ctx, dbq.SearchSuppliersParams{Pattern: "%" + db.EscapeLike(q) + "%", SupplierOnly: supplierOnly, N: n})
 }
 
 // ListSupplierPOs returns supplierID's POs, most recent first (undated first);
@@ -192,41 +111,16 @@ func (s *Service) ListSupplierPOs(ctx context.Context, supplierID, limit int) ([
 	if limit > 0 {
 		n = &limit
 	}
-	rows, err := s.q.ListSupplierPOs(ctx, dbq.ListSupplierPOsParams{SupplierID: supplierID, N: n})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SupplierPO, len(rows))
-	for i, r := range rows {
-		out[i] = SupplierPO{Number: r.Number, Status: r.Status, DateOrdered: r.DateOrdered, Total: r.TotalCost}
-	}
-	return out, nil
+	return s.q.ListSupplierPOs(ctx, dbq.ListSupplierPOsParams{SupplierID: supplierID, N: n})
 }
 
 // SupplierPOLine is one line of one of a supplier's POs.
-type SupplierPOLine struct {
-	Number, Status          string
-	DateOrdered, DateClosed *time.Time
-	LineNumber              int
-	PartID                  *int
-	PartNumber              string
-	VendorPartNumber        string
-	Description             string
-	Qty, UnitCost           decimal.Decimal
-}
+type SupplierPOLine = dbq.ListSupplierPOLinesRow
 
 // ListSupplierPOLines returns every line of every PO for supplierID, newest PO first
 // (undated first), then line number.
 func (s *Service) ListSupplierPOLines(ctx context.Context, supplierID int) ([]SupplierPOLine, error) {
-	rows, err := s.q.ListSupplierPOLines(ctx, supplierID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SupplierPOLine, len(rows))
-	for i, r := range rows {
-		out[i] = SupplierPOLine(r)
-	}
-	return out, nil
+	return s.q.ListSupplierPOLines(ctx, supplierID)
 }
 
 // SupplierPOSummary is a supplier's open-PO tally for its hover popout (#386). Open means
@@ -251,32 +145,13 @@ func (s *Service) GetSupplierPOSummary(ctx context.Context, supplierID int) (Sup
 
 // ListTopSupplierParts returns the first n parts linked to supplierID, by part number.
 func (s *Service) ListTopSupplierParts(ctx context.Context, supplierID, n int) ([]SupplierPartSummary, error) {
-	rows, err := s.q.ListTopSupplierParts(ctx, dbq.ListTopSupplierPartsParams{SupplierID: supplierID, N: n})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SupplierPartSummary, len(rows))
-	for i, r := range rows {
-		out[i] = SupplierPartSummary{PartID: r.ID, PartNumber: r.PartNumber, Description: r.Description}
-	}
-	return out, nil
+	return s.q.ListTopSupplierParts(ctx, dbq.ListTopSupplierPartsParams{SupplierID: supplierID, N: n})
 }
 
 // ListLinkedParts returns supplierID's supplier_part links by part number;
 // ThumbFile is the part's active thumbCategory attachment, if any.
 func (s *Service) ListLinkedParts(ctx context.Context, supplierID int, thumbCategory string) ([]LinkedPart, error) {
-	rows, err := s.q.ListSupplierLinkedParts(ctx, dbq.ListSupplierLinkedPartsParams{SupplierID: supplierID, ThumbCategory: thumbCategory})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]LinkedPart, len(rows))
-	for i, r := range rows {
-		out[i] = LinkedPart{ID: r.ID, PartID: r.PartID, Preference: r.Preference, SupplierPN: r.SupplierPn,
-			SupplierDesc: r.SupplierDesc, LeadTime: r.LeadTime, MinIncrement: r.MinIncrement,
-			PartNumber: r.PartNumber, Description: r.Description, Revision: r.Revision, Category: r.Category,
-			UnitID: r.UomID, UnitAbbr: r.EffectiveUnit, UnitIsExplicit: r.UnitIsExplicit, ThumbFile: r.ThumbFile}
-	}
-	return out, nil
+	return s.q.ListSupplierLinkedParts(ctx, dbq.ListSupplierLinkedPartsParams{SupplierID: supplierID, ThumbCategory: thumbCategory})
 }
 
 // SupplierPOLinks maps each part on supplierID's POs (RFQ quotes excluded) to
@@ -296,233 +171,58 @@ func (s *Service) SupplierPOLinks(ctx context.Context, supplierID int) (map[int]
 }
 
 // PORow is one row in the /pos grid.
-type PORow struct {
-	Number       string
-	Status       string
-	SupplierID   int
-	SupplierName string
-	DateOrdered  *time.Time
-	DateClosed   *time.Time
-	Orderer      string
-	Total        decimal.Decimal
-}
+type PORow = dbq.ListPORowsRow
 
 // POExportRow is one PO line (or a line-less PO, LineNumber nil) for the CSV export.
-type POExportRow struct {
-	Number       string
-	Status       string
-	SupplierName string
-	DateOrdered  *time.Time
-	DateClosed   *time.Time
-	Orderer      string
-	Total        decimal.Decimal
-	LineNumber   *int
-	PartNumber   string
-	Description  string
-	Qty          decimal.Decimal
-	UnitCost     decimal.Decimal
-	VendorPN     string
-}
+type POExportRow = dbq.ListPOExportRowsRow
 
-// PO is a purchase_order row; NULL text reads as "". Its fields match
-// models.PurchaseOrder, so arx_go converts it directly.
-type PO struct {
-	ID                  int
-	Number              string
-	Status              string
-	ApprovalStatus      string
-	IsActive            bool
-	Orderer             string
-	AccountID           string
-	DateOrdered         *time.Time
-	DateRequested       *time.Time
-	DateClosed          *time.Time
-	DatePrinted         *time.Time
-	DateModified        *time.Time
-	SupplierID          *int
-	SupplierName        string
-	SupplierContact     string
-	SupplierContactID   *int
-	SupplierEmail       string
-	SupplierAddress     string
-	SupplierCity        string
-	SupplierState       string
-	SupplierZipcode     string
-	SupplierCountry     string
-	SupplierPhoneNumber string
-	SupplierFaxNumber   string
-	ReceiverID          *int
-	ReceiverName        string
-	ReceiverContact     string
-	ReceiverContactID   *int
-	ReceiverEmail       string
-	ReceiverAddress     string
-	ReceiverCity        string
-	ReceiverState       string
-	ReceiverZipcode     string
-	ReceiverCountry     string
-	ReceiverPhone       string
-	ReceiverFax         string
-	Tax1                *decimal.Decimal
-	ShippingCost        *decimal.Decimal
-	MiscCost            *decimal.Decimal
-	TotalCost           *decimal.Decimal
-	Notes               string
-	InternalNotes       string
-	RFQGroupID          *int
-}
+// PO is a purchase_order row; NULL text reads as "". CreatePO and UpdatePOHeader
+// write a zero SupplierID as NULL, which the NOT NULL column rejects.
+type PO = dbq.GetPORow
 
 // POLine is a po_line row plus its part's tracking mode and primary
 // attachment (AttID nil when there is none).
-type POLine struct {
-	ID                 int
-	LineNumber         int
-	PartNumberSnapshot string
-	RevisionSnapshot   string
-	Description        string
-	Qty                decimal.Decimal
-	UnitCost           decimal.Decimal
-	VendorPartNumber   string
-	PartID             *int
-	LeadTimeDays       *int
-	ReceivedQty        decimal.Decimal
-	DateReceived       *time.Time
-	TrackingMode       string
-	AttID              *int
-	AttFileName        string
-	AttCategory        string
-}
+type POLine = dbq.ListPOLinesRow
 
-// POReceipt is one 'receipt' ledger row recorded against a PO line.
-type POReceipt struct {
-	TxnDate    time.Time
-	PartID     *int
-	PartNumber string
-	Qty        decimal.Decimal
-	Username   string
-	LotID      *int // the lot the receipt created, nil for non-lot-tracked parts
-	LotNumber  string
-}
+// POReceipt is one 'receipt' ledger row recorded against a PO line; LotID is the lot the
+// receipt created, nil for non-lot-tracked parts.
+type POReceipt = dbq.ListPOReceiptsRow
 
 // POEvent is one purchase_order_history row.
-type POEvent struct {
-	EventType  string
-	FromStatus string
-	ToStatus   string
-	Action     string
-	Note       string
-	ChangedBy  string
-	ChangedAt  time.Time
-}
+type POEvent = dbq.ListPOHistoryRow
 
 // SuggestedLink is a PO line whose vendor part number isn't a supplier_part yet.
-type SuggestedLink struct {
-	PartID           int
-	PartNumber       string
-	VendorPartNumber string
-}
+type SuggestedLink = dbq.ListSuggestedLinksRow
 
 // SuggestedPrice is a PO line price point no active price covers yet.
-type SuggestedPrice struct {
-	PartID     int
-	PartNumber string
-	UnitCost   decimal.Decimal
-	Qty        decimal.Decimal
-}
+type SuggestedPrice = dbq.ListSuggestedPricesRow
 
 // RFQGroupLine is one (quote, line) row of an RFQ group; PolID is nil for a
 // quote without lines.
-type RFQGroupLine struct {
-	Number       string
-	SupplierName string
-	SupplierID   int
-	Status       string
-	TotalCost    decimal.Decimal
-	PolID        *int
-	PartNumber   string
-	Revision     string
-	Description  string
-	Qty          decimal.Decimal
-	UnitCost     decimal.Decimal
-	LeadTimeDays *int
-}
+type RFQGroupLine = dbq.ListRFQGroupLinesRow
 
 // RFQQuoteRow is one quote (a PO in an RFQ group) on the /rfqs page.
-type RFQQuoteRow struct {
-	Number        string
-	Status        string
-	SupplierID    int
-	RFQGroupID    int
-	SupplierName  string
-	DateRequested *time.Time
-	Total         decimal.Decimal
-}
+type RFQQuoteRow = dbq.ListRFQQuotesRow
 
 // ListRFQQuotes returns every RFQ quote, newest group first then by number.
 func (s *Service) ListRFQQuotes(ctx context.Context) ([]RFQQuoteRow, error) {
-	rows, err := s.q.ListRFQQuotes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]RFQQuoteRow, len(rows))
-	for i, r := range rows {
-		out[i] = RFQQuoteRow{Number: r.Number, Status: r.Status, SupplierID: r.SupplierID, RFQGroupID: *r.RfqGroupID,
-			SupplierName: r.SupplierName, DateRequested: r.DateRequested, Total: r.TotalCost}
-	}
-	return out, nil
+	return s.q.ListRFQQuotes(ctx)
 }
 
 // ListPORows returns every PO that is not an RFQ quote, number descending.
 func (s *Service) ListPORows(ctx context.Context) ([]PORow, error) {
-	rows, err := s.q.ListPORows(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]PORow, len(rows))
-	for i, r := range rows {
-		out[i] = PORow{Number: r.Number, Status: r.Status, SupplierID: r.SupplierID,
-			SupplierName: r.SupplierName, DateOrdered: r.DateOrdered, DateClosed: r.DateClosed,
-			Orderer: r.Orderer, Total: r.TotalCost}
-	}
-	return out, nil
+	return s.q.ListPORows(ctx)
 }
 
 // ListPOExportRows returns every PO line (number descending, then line
 // number), with a line-less PO as one row.
 func (s *Service) ListPOExportRows(ctx context.Context) ([]POExportRow, error) {
-	rows, err := s.q.ListPOExportRows(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]POExportRow, len(rows))
-	for i, r := range rows {
-		out[i] = POExportRow{Number: r.Number, Status: r.Status, SupplierName: r.SupplierName,
-			DateOrdered: r.DateOrdered, DateClosed: r.DateClosed, Orderer: r.Orderer, Total: r.TotalCost,
-			LineNumber: r.LineNumber, PartNumber: r.PartNumber, Description: r.Description, Qty: r.Qty,
-			UnitCost: r.UnitCost, VendorPN: r.VendorPartNumber}
-	}
-	return out, nil
+	return s.q.ListPOExportRows(ctx)
 }
 
 // GetPO returns the PO with number; sql.ErrNoRows when there is none.
 func (s *Service) GetPO(ctx context.Context, number string) (PO, error) {
-	r, err := s.q.GetPO(ctx, number)
-	if err != nil {
-		return PO{}, err
-	}
-	return PO{ID: r.ID, Number: r.Number, Status: r.Status, ApprovalStatus: r.ApprovalStatus, IsActive: r.IsActive,
-		Orderer: r.Orderer, AccountID: r.AccountID, DateOrdered: r.DateOrdered, DateRequested: r.DateRequested,
-		DateClosed: r.DateClosed, DatePrinted: r.DatePrinted, DateModified: r.DateModified,
-		SupplierID: &r.SupplierID, SupplierName: r.SupplierName, SupplierContact: r.SupplierContact,
-		SupplierContactID: r.SupplierContactID, SupplierEmail: r.SupplierEmail, SupplierAddress: r.SupplierAddress,
-		SupplierCity: r.SupplierCity, SupplierState: r.SupplierState, SupplierZipcode: r.SupplierZipcode,
-		SupplierCountry: r.SupplierCountry, SupplierPhoneNumber: r.SupplierPhoneNumber,
-		SupplierFaxNumber: r.SupplierFaxNumber, ReceiverID: r.ReceiverID, ReceiverName: r.ReceiverName,
-		ReceiverContact: r.ReceiverContact, ReceiverContactID: r.ReceiverContactID, ReceiverEmail: r.ReceiverEmail,
-		ReceiverAddress: r.ReceiverAddress, ReceiverCity: r.ReceiverCity, ReceiverState: r.ReceiverState,
-		ReceiverZipcode: r.ReceiverZipcode, ReceiverCountry: r.ReceiverCountry, ReceiverPhone: r.ReceiverPhone,
-		ReceiverFax: r.ReceiverFax, Tax1: r.Tax1, ShippingCost: r.ShippingCost, MiscCost: r.MiscCost,
-		TotalCost: r.TotalCost, Notes: r.Notes, InternalNotes: r.InternalNotes, RFQGroupID: r.RfqGroupID}, nil
+	return s.q.GetPO(ctx, number)
 }
 
 // GetPOSupplierID returns the supplier of the PO with number; sql.ErrNoRows when there is none.
@@ -532,95 +232,42 @@ func (s *Service) GetPOSupplierID(ctx context.Context, number string) (int, erro
 
 // ListPOLines returns the lines of the PO with number, by line number.
 func (s *Service) ListPOLines(ctx context.Context, number string) ([]POLine, error) {
-	rows, err := s.q.ListPOLines(ctx, number)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]POLine, len(rows))
-	for i, r := range rows {
-		out[i] = POLine(r)
-	}
-	return out, nil
+	return s.q.ListPOLines(ctx, number)
 }
 
 // ListPOReceipts returns the receipts recorded against poID's lines, newest first.
 func (s *Service) ListPOReceipts(ctx context.Context, poID int) ([]POReceipt, error) {
-	rows, err := s.q.ListPOReceipts(ctx, poID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]POReceipt, len(rows))
-	for i, r := range rows {
-		out[i] = POReceipt(r)
-	}
-	return out, nil
+	return s.q.ListPOReceipts(ctx, poID)
 }
 
 // ListPOHistory returns poID's status + approval events, newest first.
 func (s *Service) ListPOHistory(ctx context.Context, poID int) ([]POEvent, error) {
-	rows, err := s.q.ListPOHistory(ctx, poID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]POEvent, len(rows))
-	for i, r := range rows {
-		out[i] = POEvent(r)
-	}
-	return out, nil
+	return s.q.ListPOHistory(ctx, poID)
 }
 
 // ListSuggestedLinks returns the catalog lines on PO number whose vendor part
 // number has no supplier_part row for the PO's supplier.
 func (s *Service) ListSuggestedLinks(ctx context.Context, number string) ([]SuggestedLink, error) {
-	rows, err := s.q.ListSuggestedLinks(ctx, number)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SuggestedLink, len(rows))
-	for i, r := range rows {
-		out[i] = SuggestedLink(r)
-	}
-	return out, nil
+	return s.q.ListSuggestedLinks(ctx, number)
 }
 
 // ListSuggestedPrices returns the distinct catalog-line price points on PO
 // number that no active price of the PO's supplier covers at or below the line qty.
 func (s *Service) ListSuggestedPrices(ctx context.Context, number string) ([]SuggestedPrice, error) {
-	rows, err := s.q.ListSuggestedPrices(ctx, number)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SuggestedPrice, len(rows))
-	for i, r := range rows {
-		out[i] = SuggestedPrice(r)
-	}
-	return out, nil
+	return s.q.ListSuggestedPrices(ctx, number)
 }
 
 // ListRFQGroupLines returns RFQ group groupID's (quote, line) rows, quotes in id order.
 func (s *Service) ListRFQGroupLines(ctx context.Context, groupID int) ([]RFQGroupLine, error) {
-	rows, err := s.q.ListRFQGroupLines(ctx, groupID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]RFQGroupLine, len(rows))
-	for i, r := range rows {
-		out[i] = RFQGroupLine(r)
-	}
-	return out, nil
+	return s.q.ListRFQGroupLines(ctx, groupID)
 }
 
 // POState is a PO's id and workflow state; NULLs read as "".
-type POState struct {
-	ID             int
-	Status         string
-	ApprovalStatus string
-}
+type POState = dbq.GetPOStateRow
 
 // GetPOState returns the PO with number's state; sql.ErrNoRows when there is none.
 func (s *Service) GetPOState(ctx context.Context, number string) (POState, error) {
-	r, err := s.q.GetPOState(ctx, number)
-	return POState(r), err
+	return s.q.GetPOState(ctx, number)
 }
 
 // LockPOState is GetPOState that also locks the PO row for the rest of the transaction (#261).
@@ -786,17 +433,11 @@ func (s *Service) SumPOLines(ctx context.Context, poID int) (decimal.Decimal, er
 }
 
 // RFQQuote is a quote's id, status and links; a NULL status reads as "".
-type RFQQuote struct {
-	ID         int
-	Status     string
-	RFQGroupID *int
-	SupplierID int
-}
+type RFQQuote = dbq.GetRFQQuoteRow
 
 // GetRFQQuote returns the PO with number's id, status and links; sql.ErrNoRows when there is none.
 func (s *Service) GetRFQQuote(ctx context.Context, number string) (RFQQuote, error) {
-	r, err := s.q.GetRFQQuote(ctx, number)
-	return RFQQuote{ID: r.ID, Status: r.Status, RFQGroupID: r.RfqGroupID, SupplierID: r.SupplierID}, err
+	return s.q.GetRFQQuote(ctx, number)
 }
 
 // ListOpenRFQLineIDs returns the ids of every line of every quote in RFQ group groupID that is

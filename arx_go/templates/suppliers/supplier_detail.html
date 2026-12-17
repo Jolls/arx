@@ -36,10 +36,10 @@
                 <div class="card-header">Default Contact</div>
                 <div class="card-body">
                     {{if .Supplier.DefaultContact}}
-                    <div class="detail-row"><strong>Name:</strong><span><a href="/contact/{{derefInt .Supplier.DefaultContact}}" data-popout-url="/popout/contact/{{derefInt .Supplier.DefaultContact}}">{{.Supplier.DisplayName}}</a></span></div>
-                    <div class="detail-row"><strong>Phone:</strong><span>{{if .Supplier.Phone1}}{{.Supplier.Phone1}}{{else}}—{{end}}</span></div>
-                    <div class="detail-row"><strong>Email:</strong><span>{{if .Supplier.Email}}{{.Supplier.Email}}{{else}}—{{end}}</span></div>
-                    <div class="detail-row"><strong>City:</strong><span>{{if .Supplier.City}}{{.Supplier.City}}{{else}}—{{end}}</span></div>
+                    <div class="detail-row"><strong>Name:</strong><span><a href="/contact/{{derefInt .Supplier.DefaultContact}}" data-popout-url="/popout/contact/{{derefInt .Supplier.DefaultContact}}">{{.Supplier.ContactName}}</a></span></div>
+                    <div class="detail-row"><strong>Phone:</strong><span>{{if .Supplier.ContactPhone}}{{.Supplier.ContactPhone}}{{else}}—{{end}}</span></div>
+                    <div class="detail-row"><strong>Email:</strong><span>{{if .Supplier.ContactEmail}}{{.Supplier.ContactEmail}}{{else}}—{{end}}</span></div>
+                    <div class="detail-row"><strong>City:</strong><span>{{if .Supplier.ContactCity}}{{.Supplier.ContactCity}}{{else}}—{{end}}</span></div>
                     {{else}}<p class="text-muted mb-0">No default contact set.</p>{{end}}
                 </div>
             </div>
@@ -58,7 +58,7 @@
                             <tr>
                                 <td><a href="/contact/{{.ID}}" data-popout-url="/popout/contact/{{.ID}}">{{.DisplayName}}</a></td>
                                 <td class="text-truncate" style="max-width:14rem;">{{if .Email}}{{.Email}}{{else}}—{{end}}</td>
-                                <td>{{if .Phone}}{{.Phone}}{{else}}—{{end}}</td>
+                                <td>{{if .Phone1}}{{.Phone1}}{{else}}—{{end}}</td>
                             </tr>
                         {{end}}
                         </tbody>
@@ -75,7 +75,7 @@
                 <div class="card-header">Statistics</div>
                 <div class="card-body">
                     <div class="detail-row"><strong>Linked Parts:</strong><span>{{.Supplier.SupplierPartCount}}</span></div>
-                    <div class="detail-row"><strong>Purchase Orders:</strong><span>{{.Supplier.POCount}}</span></div>
+                    <div class="detail-row"><strong>Purchase Orders:</strong><span>{{.Supplier.PoCount}}</span></div>
                 </div>
             </div>
         </div>

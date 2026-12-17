@@ -13,7 +13,7 @@
     <div class="alert alert-warning" id="suggest-banner">
         <form method="POST" action="/po/{{.PO.Number}}/add-suggestions" class="mt-2">
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-            <input type="hidden" name="supplier_id" value="{{if .PO.SupplierID}}{{derefInt .PO.SupplierID}}{{end}}">
+            <input type="hidden" name="supplier_id" value="{{if .PO.SupplierID}}{{.PO.SupplierID}}{{end}}">
             <input type="hidden" name="links_count" value="{{if .SuggestLinks}}{{len .SuggestLinks}}{{else}}0{{end}}">
             <input type="hidden" name="prices_count" value="{{if .SuggestPrices}}{{len .SuggestPrices}}{{else}}0{{end}}">
             {{if .SuggestLinks}}
@@ -89,7 +89,7 @@
     {{if eq .PO.Status "rfq"}}
     <div class="d-flex gap-2 flex-wrap mb-4 align-items-center">
         <a href="/rfq/{{.PO.Number}}/add-supplier" class="btn btn-sm btn-secondary">Add Supplier Quote</a>
-        {{if .PO.RFQGroupID}}<a href="/rfq/{{derefInt .PO.RFQGroupID}}/compare" class="btn btn-sm btn-primary">Compare Quotes</a>{{end}}
+        {{if .PO.RfqGroupID}}<a href="/rfq/{{derefInt .PO.RfqGroupID}}/compare" class="btn btn-sm btn-primary">Compare Quotes</a>{{end}}
         <span class="vr"></span>
         <form method="POST" action="/rfq/{{.PO.Number}}/convert" class="d-inline">
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
@@ -146,7 +146,7 @@
             <h3>Supplier</h3>
             <div class="detail-row">
                 <strong>Company:</strong>
-                <span>{{if .PO.SupplierID}}<a href="/supplier/{{derefInt .PO.SupplierID}}">{{.PO.SupplierName}}</a>
+                <span>{{if .PO.SupplierID}}<a href="/supplier/{{.PO.SupplierID}}">{{.PO.SupplierName}}</a>
                 {{else}}{{.PO.SupplierName}}{{end}}</span>
             </div>
             <div class="detail-row"><strong>Contact:</strong>   <span>{{if .PO.SupplierContactID}}<a href="/contact/{{derefInt .PO.SupplierContactID}}" data-popout-url="/popout/contact/{{derefInt .PO.SupplierContactID}}">{{.PO.SupplierContact}}</a>{{else}}{{.PO.SupplierContact}}{{end}}</span></div>
@@ -223,7 +223,7 @@
                 </thead>
                 <tbody>
                     {{range .POItems}}
-                    <tr data-bulk-pn="{{if eq $.BulkOrderPNSource "vendor"}}{{.VendorPN}}{{else}}{{.PartNumberSnapshot}}{{end}}" data-bulk-qty="{{.Qty}}">
+                    <tr data-bulk-pn="{{if eq $.BulkOrderPNSource "vendor"}}{{.VendorPartNumber}}{{else}}{{.PartNumberSnapshot}}{{end}}" data-bulk-qty="{{.Qty}}">
                         <td>{{.LineNumber}}</td>
                         <td>
                             {{if .PartID}}<a href="/part/{{derefInt .PartID}}" class="part-number-link" data-popout-url="/popout/part/{{derefInt .PartID}}/where-used">{{.PartNumberSnapshot}}</a>
@@ -235,26 +235,26 @@
                         <td>{{.RevisionSnapshot}}</td>
                         <td>{{.Description}}</td>
                         <td>
-                            {{if .PrimaryAtt}}
-                                {{$f := .PrimaryAtt.FileName}}
+                            {{if .AttID}}
+                                {{$f := .AttFileName}}
                                 {{if isHTTPURL $f}}
-                                    <a href="{{$f}}" target="_blank" rel="noopener noreferrer">{{.VendorPN}}</a>
+                                    <a href="{{$f}}" target="_blank" rel="noopener noreferrer">{{.VendorPartNumber}}</a>
                                 {{else if isLocalDir $f}}
-                                    <a href="{{localDirURL $f}}">{{.VendorPN}}</a>
+                                    <a href="{{localDirURL $f}}">{{.VendorPartNumber}}</a>
                                 {{else if isLocalFile $f}}
                                     {{if isPDF $f}}
-                                        <a href="{{localFileURL $f}}" target="_blank">{{.VendorPN}}</a>
+                                        <a href="{{localFileURL $f}}" target="_blank">{{.VendorPartNumber}}</a>
                                     {{else}}
-                                        <a href="{{localFileURL $f}}" download="{{fileBaseName $f}}">{{.VendorPN}}</a>
+                                        <a href="{{localFileURL $f}}" download="{{fileBaseName $f}}">{{.VendorPartNumber}}</a>
                                     {{end}}
-                                {{else}}{{.VendorPN}}{{end}}
-                            {{else}}{{.VendorPN}}{{end}}
+                                {{else}}{{.VendorPartNumber}}{{end}}
+                            {{else}}{{.VendorPartNumber}}{{end}}
                         </td>
                         <td class="text-end">{{printf "%.2f" .Qty}}</td>
                         <td class="text-end">
                             <span {{if decGE .ReceivedQty .Qty}}class="badge bg-success"{{end}}>{{printf "%.2f" .ReceivedQty}} / {{printf "%.2f" .Qty}}</span>
                             {{if $canReceive}}<input type="number" step="any" min="0" name="recv[{{.ID}}]" class="form-control form-control-sm mt-1 text-end" placeholder="+ qty" data-qty="{{.Qty}}" data-received="{{.ReceivedQty}}">
-                            {{if .IsLotTracked}}<input type="text" name="vlot[{{.ID}}]" class="form-control form-control-sm mt-1 text-end" placeholder="Vendor lot #" title="Lot-controlled part: enter the vendor's lot/batch number for this receipt (optional).">{{end}}{{end}}
+                            {{if tracksLots .TrackingMode}}<input type="text" name="vlot[{{.ID}}]" class="form-control form-control-sm mt-1 text-end" placeholder="Vendor lot #" title="Lot-controlled part: enter the vendor's lot/batch number for this receipt (optional).">{{end}}{{end}}
                         </td>
                         <td class="text-end">${{printf "%.4f" .UnitCost}}</td>
                         <td class="text-end">${{printf "%.2f" (mul .Qty .UnitCost)}}</td>

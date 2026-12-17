@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"arx/arx_go/models"
+
+	"arx/internal/purchasing"
 )
 
 // Vendor page "Parts Ordered" detail tab (#496).
@@ -19,7 +20,7 @@ func renderSupplierTabs(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return renderToString(t, tmpls["layout:suppliers/supplier_pos.html"], "supplier_detail_tabs", map[string]any{
-		"ActiveDetailTab": "pos", "NavBackURL": "", "Supplier": models.Supplier{ID: 7, Name: "V"},
+		"ActiveDetailTab": "pos", "NavBackURL": "", "Supplier": purchasing.Supplier{ID: 7, Name: "V"},
 	})
 }
 
@@ -132,7 +133,7 @@ func TestSupplierPartsOrderedTemplate(t *testing.T) {
 		t.Errorf("template not parsed")
 		return
 	}
-	out := renderToString(t, tm, "layout", coreLayoutFakeData(map[string]any{"ActiveTab": "suppliers", "Supplier": models.Supplier{ID: 7, Name: "V"}}))
+	out := renderToString(t, tm, "layout", coreLayoutFakeData(map[string]any{"ActiveTab": "suppliers", "Supplier": purchasing.Supplier{ID: 7, Name: "V"}}))
 	wantOrder(t, out, `data-rows-url="/api/supplier/7/po-lines/rows"`, "data-empty-message=",
 		">PO #", ">Line #", ">Internal PN", ">Vendor PN", ">Description", ">Qty", ">Unit Cost", ">Date Ordered",
 		">Date Closed", ">PO Status", `aria-label="Pagination"`)

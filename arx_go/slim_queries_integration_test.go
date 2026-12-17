@@ -61,13 +61,13 @@ func TestIntegration_PartBOMEdit_EmptyBOM(t *testing.T) {
 	}
 }
 
-// fetchSupplierBulkOrderOptions falls back to the column defaults for a nil or unknown supplier.
+// fetchSupplierBulkOrderOptions falls back to the column defaults for a zero or unknown supplier.
 func TestIntegration_BulkOrderOptions_NilAndUnknownSupplier(t *testing.T) {
 	h, done := liveHandler(t)
 	defer done()
 	req := getReq("/po/x")
 	unknown := 2147483000
-	for label, id := range map[string]*int{"nil": nil, "unknown": &unknown} {
+	for label, id := range map[string]int{"zero": 0, "unknown": unknown} {
 		d, src := h.fetchSupplierBulkOrderOptions(req, id)
 		if d != "comma" || src != "internal" {
 			t.Errorf("%s supplier: got (%q, %q), want (comma, internal)", label, d, src)
@@ -114,7 +114,7 @@ func TestIntegration_SlimQueries_BulkOrderOptions(t *testing.T) {
 	h, done := liveHandler(t)
 	defer done()
 	sid := 1001
-	stmts := captureSQL(t, h, func() { h.fetchSupplierBulkOrderOptions(getReq("/po/x"), &sid) })
+	stmts := captureSQL(t, h, func() { h.fetchSupplierBulkOrderOptions(getReq("/po/x"), sid) })
 	if len(stmts) != 1 {
 		t.Fatalf("fetchSupplierBulkOrderOptions ran %d statements, want 1", len(stmts))
 	}

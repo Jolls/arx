@@ -33,7 +33,7 @@
                     <option value="">-- None --</option>
                     {{range .Contacts}}
                     <option value="{{.ID}}"
-                        data-phone="{{.Phone}}"
+                        data-phone="{{.Phone1}}"
                         data-email="{{.Email}}"
                         data-city="{{.City}}"
                         {{if and $.Supplier.DefaultContact (eq (derefInt $.Supplier.DefaultContact) .ID)}}selected{{end}}>
@@ -103,8 +103,8 @@
                 <label for="bulk_order_pn_source" class="form-label" data-bs-toggle="tooltip"
                        title="Which part number to use when copying line items for bulk ordering">Bulk Order PN Source</label>
                 <select id="bulk_order_pn_source" name="bulk_order_pn_source" class="form-select">
-                    <option value="internal" {{if eq .Supplier.BulkOrderPNSource "internal"}}selected{{end}}>Internal part number</option>
-                    <option value="vendor"   {{if eq .Supplier.BulkOrderPNSource "vendor"}}selected{{end}}>Vendor part number</option>
+                    <option value="internal" {{if eq .Supplier.BulkOrderPnSource "internal"}}selected{{end}}>Internal part number</option>
+                    <option value="vendor"   {{if eq .Supplier.BulkOrderPnSource "vendor"}}selected{{end}}>Vendor part number</option>
                 </select>
             </div>
         </div>

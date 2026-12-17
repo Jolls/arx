@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"arx/arx_go/models"
+
+	"arx/internal/purchasing"
 )
 
 func TestPOApprovalNext(t *testing.T) {
@@ -204,19 +205,19 @@ func TestBuildRFQGridEmpty(t *testing.T) {
 }
 
 func TestDerivePOReceiptStatus(t *testing.T) {
-	line := func(ordered, received float64) models.PurchaseOrderLine {
-		return models.PurchaseOrderLine{Qty: d(ordered), ReceivedQty: d(received)}
+	line := func(ordered, received float64) purchasing.POLine {
+		return purchasing.POLine{Qty: d(ordered), ReceivedQty: d(received)}
 	}
 	cases := []struct {
 		name  string
-		items []models.PurchaseOrderLine
+		items []purchasing.POLine
 		want  string
 	}{
-		{"nothing received", []models.PurchaseOrderLine{line(10, 0), line(5, 0)}, ""},
-		{"some received", []models.PurchaseOrderLine{line(10, 4), line(5, 0)}, "partially_received"},
-		{"all fully received", []models.PurchaseOrderLine{line(10, 10), line(5, 5)}, "closed"},
-		{"over-receipt counts as full", []models.PurchaseOrderLine{line(10, 12), line(5, 5)}, "closed"},
-		{"mixed full and partial", []models.PurchaseOrderLine{line(10, 10), line(5, 2)}, "partially_received"},
+		{"nothing received", []purchasing.POLine{line(10, 0), line(5, 0)}, ""},
+		{"some received", []purchasing.POLine{line(10, 4), line(5, 0)}, "partially_received"},
+		{"all fully received", []purchasing.POLine{line(10, 10), line(5, 5)}, "closed"},
+		{"over-receipt counts as full", []purchasing.POLine{line(10, 12), line(5, 5)}, "closed"},
+		{"mixed full and partial", []purchasing.POLine{line(10, 10), line(5, 2)}, "partially_received"},
 		{"no lines", nil, ""},
 	}
 	for _, c := range cases {
@@ -227,7 +228,7 @@ func TestDerivePOReceiptStatus(t *testing.T) {
 }
 
 func TestParseReceiveDeltas(t *testing.T) {
-	items := []models.PurchaseOrderLine{{ID: 1}, {ID: 2}, {ID: 3}}
+	items := []purchasing.POLine{{ID: 1}, {ID: 2}, {ID: 3}}
 
 	// Mixed submission: line 1 a valid qty, line 2 blank (skipped), line 3 zero (ignored).
 	form := map[string]string{"recv[1]": "  4.5 ", "recv[2]": "", "recv[3]": "0"}
@@ -310,7 +311,7 @@ func TestFindPOBaseFolder(t *testing.T) {
 
 func TestRenderPOFolder_RootUnconfigured(t *testing.T) {
 	h := filesTestHandler()
-	po := models.PurchaseOrder{ID: 1, Number: "PO-100"}
+	po := purchasing.PO{ID: 1, Number: "PO-100"}
 	req := httptest.NewRequest(http.MethodGet, "/po/PO-100/folder", nil)
 	rec := httptest.NewRecorder()
 	h.renderPOFolder(rec, req, po, nil)
@@ -322,7 +323,7 @@ func TestRenderPOFolder_RootUnconfigured(t *testing.T) {
 func TestRenderPOFolder_NoMatchingBaseFolder(t *testing.T) {
 	h := filesTestHandler()
 	h.cfg().POFolderRoot = t.TempDir()
-	po := models.PurchaseOrder{ID: 1, Number: "PO-100"}
+	po := purchasing.PO{ID: 1, Number: "PO-100"}
 	req := httptest.NewRequest(http.MethodGet, "/po/PO-100/folder", nil)
 	rec := httptest.NewRecorder()
 	h.renderPOFolder(rec, req, po, nil)
@@ -338,7 +339,7 @@ func TestRenderPOFolder_SubpathNotFound(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "PO-100 Vendor"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	po := models.PurchaseOrder{ID: 1, Number: "PO-100"}
+	po := purchasing.PO{ID: 1, Number: "PO-100"}
 	req := httptest.NewRequest(http.MethodGet, "/po/PO-100/folder/missing", nil)
 	rec := httptest.NewRecorder()
 	h.renderPOFolder(rec, req, po, []string{"missing"})
@@ -374,7 +375,7 @@ func TestRenderPOFolder_SortOrderAndListing(t *testing.T) {
 	writeTempFile(t, base, "Banana.txt", "b")
 	writeTempFile(t, base, "apple.txt", "a")
 
-	po := models.PurchaseOrder{ID: 1, Number: "PO-100"}
+	po := purchasing.PO{ID: 1, Number: "PO-100"}
 	req := httptest.NewRequest(http.MethodGet, "/po/PO-100/folder", nil)
 	rec := httptest.NewRecorder()
 	h.renderPOFolder(rec, req, po, nil)
@@ -403,7 +404,7 @@ func TestRenderPOFolder_ParentURLAtDepth(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(base, "a", "b"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	po := models.PurchaseOrder{ID: 1, Number: "PO-100"}
+	po := purchasing.PO{ID: 1, Number: "PO-100"}
 
 	req := httptest.NewRequest(http.MethodGet, "/po/PO-100/folder", nil)
 	rec := httptest.NewRecorder()

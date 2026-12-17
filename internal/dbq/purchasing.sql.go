@@ -130,7 +130,7 @@ INSERT INTO purchase_order (number, status, is_active, orderer, account_id,
 VALUES ($1, $2::text,
   $2::text IN ('rfq', 'draft', 'open', 'sent', 'partially_received'),
   $3::text, $4::text,
-  $5::int, $6::text, $7::text, $8::text,
+  NULLIF($5::int, 0), $6::text, $7::text, $8::text,
   $9::text, $10::text, $11::text, $12::text,
   $13::text, $14::text, $15::text,
   $16::int, $17::text, $18::text, $19::text,
@@ -147,7 +147,7 @@ type CreatePOParams struct {
 	Status              string
 	Orderer             string
 	AccountID           string
-	SupplierID          *int
+	SupplierID          int
 	SupplierName        string
 	SupplierContact     string
 	SupplierEmail       string
@@ -760,7 +760,7 @@ func (q *Queries) ListOpenRFQSiblings(ctx context.Context, arg ListOpenRFQSiblin
 
 const listPOExportRows = `-- name: ListPOExportRows :many
 SELECT p.number, COALESCE(p.status, '') AS status, COALESCE(p.supplier_name, '') AS supplier_name,
-       p.date_ordered, p.date_closed, COALESCE(p.orderer, '') AS orderer, COALESCE(p.total_cost, 0) AS total_cost,
+       p.date_ordered, p.date_closed, COALESCE(p.orderer, '') AS orderer, COALESCE(p.total_cost, 0) AS total,
        l.line_number, COALESCE(l.part_number_snapshot, '') AS part_number, COALESCE(l.description, '') AS description,
        COALESCE(l.qty, 0) AS qty, COALESCE(l.unit_cost, 0) AS unit_cost,
        COALESCE(l.vendor_part_number, '') AS vendor_part_number
@@ -776,7 +776,7 @@ type ListPOExportRowsRow struct {
 	DateOrdered      *time.Time
 	DateClosed       *time.Time
 	Orderer          string
-	TotalCost        decimal.Decimal
+	Total            decimal.Decimal
 	LineNumber       *int
 	PartNumber       string
 	Description      string
@@ -802,7 +802,7 @@ func (q *Queries) ListPOExportRows(ctx context.Context) ([]ListPOExportRowsRow, 
 			&i.DateOrdered,
 			&i.DateClosed,
 			&i.Orderer,
-			&i.TotalCost,
+			&i.Total,
 			&i.LineNumber,
 			&i.PartNumber,
 			&i.Description,
@@ -1034,7 +1034,7 @@ func (q *Queries) ListPOReceipts(ctx context.Context, poID int) ([]ListPOReceipt
 
 const listPORows = `-- name: ListPORows :many
 SELECT number, COALESCE(status, '') AS status, supplier_id, COALESCE(supplier_name, '') AS supplier_name,
-       date_ordered, date_closed, COALESCE(orderer, '') AS orderer, COALESCE(total_cost, 0) AS total_cost
+       date_ordered, date_closed, COALESCE(orderer, '') AS orderer, COALESCE(total_cost, 0) AS total
 FROM purchase_order
 WHERE rfq_group_id IS NULL
 ORDER BY number DESC
@@ -1048,7 +1048,7 @@ type ListPORowsRow struct {
 	DateOrdered  *time.Time
 	DateClosed   *time.Time
 	Orderer      string
-	TotalCost    decimal.Decimal
+	Total        decimal.Decimal
 }
 
 // The /pos grid, number descending. RFQ quotes (rfq_group_id set) live on /rfqs (ListRFQQuotes).
@@ -1069,7 +1069,7 @@ func (q *Queries) ListPORows(ctx context.Context) ([]ListPORowsRow, error) {
 			&i.DateOrdered,
 			&i.DateClosed,
 			&i.Orderer,
-			&i.TotalCost,
+			&i.Total,
 		); err != nil {
 			return nil, err
 		}
@@ -1150,8 +1150,8 @@ func (q *Queries) ListRFQGroupLines(ctx context.Context, groupID int) ([]ListRFQ
 }
 
 const listRFQQuotes = `-- name: ListRFQQuotes :many
-SELECT number, COALESCE(status, '') AS status, supplier_id, rfq_group_id, COALESCE(supplier_name, '') AS supplier_name,
-       date_requested, COALESCE(total_cost, 0) AS total_cost
+SELECT number, COALESCE(status, '') AS status, supplier_id, rfq_group_id::int AS rfq_group_id, COALESCE(supplier_name, '') AS supplier_name,
+       date_requested, COALESCE(total_cost, 0) AS total
 FROM purchase_order
 WHERE rfq_group_id IS NOT NULL
 ORDER BY rfq_group_id DESC, id
@@ -1161,10 +1161,10 @@ type ListRFQQuotesRow struct {
 	Number        string
 	Status        string
 	SupplierID    int
-	RfqGroupID    *int
+	RfqGroupID    int
 	SupplierName  string
 	DateRequested *time.Time
-	TotalCost     decimal.Decimal
+	Total         decimal.Decimal
 }
 
 // Every RFQ quote (a PO row in an RFQ group), newest group first, quotes in creation (R1, R2... R10) order;
@@ -1185,7 +1185,7 @@ func (q *Queries) ListRFQQuotes(ctx context.Context) ([]ListRFQQuotesRow, error)
 			&i.RfqGroupID,
 			&i.SupplierName,
 			&i.DateRequested,
-			&i.TotalCost,
+			&i.Total,
 		); err != nil {
 			return nil, err
 		}
@@ -1307,8 +1307,8 @@ SELECT sp.id, sp.part_id, sp.preference, COALESCE(sp.supplier_pn, '') AS supplie
        sp.min_increment,
        pn.part_number, COALESCE(pn.description, '') AS description, COALESCE(pn.revision, '') AS revision,
        COALESCE(pn.category, '') AS category,
-       sp.uom_id,
-       COALESCE(pu.abbreviation, bu.abbreviation, '')::text AS effective_unit,
+       sp.uom_id AS unit_id,
+       COALESCE(pu.abbreviation, bu.abbreviation, '')::text AS unit_abbr,
        (sp.uom_id IS NOT NULL)::boolean AS unit_is_explicit,
        COALESCE((SELECT MIN(file_name) FROM part_attachment a
                  WHERE a.part_id = pn.id AND a.is_active = TRUE AND a.category = $1::text), '')::text AS thumb_file
@@ -1337,13 +1337,13 @@ type ListSupplierLinkedPartsRow struct {
 	Description    string
 	Revision       string
 	Category       string
-	UomID          *int
-	EffectiveUnit  string
+	UnitID         *int
+	UnitAbbr       string
 	UnitIsExplicit bool
 	ThumbFile      string
 }
 
-// The supplier's Parts tab. effective_unit is the explicit purchase unit, else the part's base
+// The supplier's Parts tab. unit_abbr is the explicit purchase unit, else the part's base
 // unit; thumb_file as in parts.ListParts.
 func (q *Queries) ListSupplierLinkedParts(ctx context.Context, arg ListSupplierLinkedPartsParams) ([]ListSupplierLinkedPartsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSupplierLinkedParts, arg.ThumbCategory, arg.SupplierID)
@@ -1366,8 +1366,8 @@ func (q *Queries) ListSupplierLinkedParts(ctx context.Context, arg ListSupplierL
 			&i.Description,
 			&i.Revision,
 			&i.Category,
-			&i.UomID,
-			&i.EffectiveUnit,
+			&i.UnitID,
+			&i.UnitAbbr,
 			&i.UnitIsExplicit,
 			&i.ThumbFile,
 		); err != nil {
@@ -1484,7 +1484,7 @@ func (q *Queries) ListSupplierPOLinks(ctx context.Context, supplierID int) ([]Li
 }
 
 const listSupplierPOs = `-- name: ListSupplierPOs :many
-SELECT number, COALESCE(status, '') AS status, date_ordered, COALESCE(total_cost, 0)::numeric AS total_cost
+SELECT number, COALESCE(status, '') AS status, date_ordered, COALESCE(total_cost, 0)::numeric AS total
 FROM purchase_order
 WHERE supplier_id = $1::int
 ORDER BY date_ordered DESC, id DESC
@@ -1500,7 +1500,7 @@ type ListSupplierPOsRow struct {
 	Number      string
 	Status      string
 	DateOrdered *time.Time
-	TotalCost   decimal.Decimal
+	Total       decimal.Decimal
 }
 
 // A supplier's POs (RFQ quotes included), most recent first; a NULL n means no limit.
@@ -1517,7 +1517,7 @@ func (q *Queries) ListSupplierPOs(ctx context.Context, arg ListSupplierPOsParams
 			&i.Number,
 			&i.Status,
 			&i.DateOrdered,
-			&i.TotalCost,
+			&i.Total,
 		); err != nil {
 			return nil, err
 		}
@@ -1588,7 +1588,7 @@ func (q *Queries) ListSupplierRows(ctx context.Context) ([]ListSupplierRowsRow, 
 }
 
 const listTopSupplierParts = `-- name: ListTopSupplierParts :many
-SELECT pn.id, pn.part_number, COALESCE(pn.description, '') AS description
+SELECT pn.id AS part_id, pn.part_number, COALESCE(pn.description, '') AS description
 FROM supplier_part sp
 JOIN part pn ON sp.part_id = pn.id
 WHERE sp.supplier_id = $1::int
@@ -1602,7 +1602,7 @@ type ListTopSupplierPartsParams struct {
 }
 
 type ListTopSupplierPartsRow struct {
-	ID          int
+	PartID      int
 	PartNumber  string
 	Description string
 }
@@ -1616,7 +1616,7 @@ func (q *Queries) ListTopSupplierParts(ctx context.Context, arg ListTopSupplierP
 	var items []ListTopSupplierPartsRow
 	for rows.Next() {
 		var i ListTopSupplierPartsRow
-		if err := rows.Scan(&i.ID, &i.PartNumber, &i.Description); err != nil {
+		if err := rows.Scan(&i.PartID, &i.PartNumber, &i.Description); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1898,7 +1898,7 @@ func (q *Queries) SumPOLines(ctx context.Context, poID int) (decimal.Decimal, er
 const updatePOHeader = `-- name: UpdatePOHeader :exec
 UPDATE purchase_order SET
   orderer = $1::text, account_id = $2::text,
-  supplier_id = $3::int, supplier_name = $4::text,
+  supplier_id = NULLIF($3::int, 0), supplier_name = $4::text,
   supplier_contact = $5::text, supplier_email = $6::text,
   supplier_address = $7::text, supplier_city = $8::text,
   supplier_state = $9::text, supplier_zipcode = $10::text,
@@ -1922,7 +1922,7 @@ WHERE number = $37
 type UpdatePOHeaderParams struct {
 	Orderer             string
 	AccountID           string
-	SupplierID          *int
+	SupplierID          int
 	SupplierName        string
 	SupplierContact     string
 	SupplierEmail       string

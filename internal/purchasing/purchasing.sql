@@ -65,7 +65,7 @@ LIMIT sqlc.arg(n)::int;
 
 -- name: ListSupplierPOs :many
 -- A supplier's POs (RFQ quotes included), most recent first; a NULL n means no limit.
-SELECT number, COALESCE(status, '') AS status, date_ordered, COALESCE(total_cost, 0)::numeric AS total_cost
+SELECT number, COALESCE(status, '') AS status, date_ordered, COALESCE(total_cost, 0)::numeric AS total
 FROM purchase_order
 WHERE supplier_id = sqlc.arg(supplier_id)::int
 ORDER BY date_ordered DESC, id DESC
@@ -92,7 +92,7 @@ FROM purchase_order
 WHERE supplier_id = sqlc.arg(supplier_id)::int;
 
 -- name: ListTopSupplierParts :many
-SELECT pn.id, pn.part_number, COALESCE(pn.description, '') AS description
+SELECT pn.id AS part_id, pn.part_number, COALESCE(pn.description, '') AS description
 FROM supplier_part sp
 JOIN part pn ON sp.part_id = pn.id
 WHERE sp.supplier_id = sqlc.arg(supplier_id)::int
@@ -100,15 +100,15 @@ ORDER BY pn.part_number
 LIMIT sqlc.arg(n)::int;
 
 -- name: ListSupplierLinkedParts :many
--- The supplier's Parts tab. effective_unit is the explicit purchase unit, else the part's base
+-- The supplier's Parts tab. unit_abbr is the explicit purchase unit, else the part's base
 -- unit; thumb_file as in parts.ListParts.
 SELECT sp.id, sp.part_id, sp.preference, COALESCE(sp.supplier_pn, '') AS supplier_pn,
        COALESCE(sp.supplier_desc, '') AS supplier_desc, COALESCE(sp.lead_time, '') AS lead_time,
        sp.min_increment,
        pn.part_number, COALESCE(pn.description, '') AS description, COALESCE(pn.revision, '') AS revision,
        COALESCE(pn.category, '') AS category,
-       sp.uom_id,
-       COALESCE(pu.abbreviation, bu.abbreviation, '')::text AS effective_unit,
+       sp.uom_id AS unit_id,
+       COALESCE(pu.abbreviation, bu.abbreviation, '')::text AS unit_abbr,
        (sp.uom_id IS NOT NULL)::boolean AS unit_is_explicit,
        COALESCE((SELECT MIN(file_name) FROM part_attachment a
                  WHERE a.part_id = pn.id AND a.is_active = TRUE AND a.category = sqlc.arg(thumb_category)::text), '')::text AS thumb_file
@@ -130,7 +130,7 @@ ORDER BY po.number DESC;
 -- name: ListPORows :many
 -- The /pos grid, number descending. RFQ quotes (rfq_group_id set) live on /rfqs (ListRFQQuotes).
 SELECT number, COALESCE(status, '') AS status, supplier_id, COALESCE(supplier_name, '') AS supplier_name,
-       date_ordered, date_closed, COALESCE(orderer, '') AS orderer, COALESCE(total_cost, 0) AS total_cost
+       date_ordered, date_closed, COALESCE(orderer, '') AS orderer, COALESCE(total_cost, 0) AS total
 FROM purchase_order
 WHERE rfq_group_id IS NULL
 ORDER BY number DESC;
@@ -138,8 +138,8 @@ ORDER BY number DESC;
 -- name: ListRFQQuotes :many
 -- Every RFQ quote (a PO row in an RFQ group), newest group first, quotes in creation (R1, R2... R10) order;
 -- the /rfqs page groups them.
-SELECT number, COALESCE(status, '') AS status, supplier_id, rfq_group_id, COALESCE(supplier_name, '') AS supplier_name,
-       date_requested, COALESCE(total_cost, 0) AS total_cost
+SELECT number, COALESCE(status, '') AS status, supplier_id, rfq_group_id::int AS rfq_group_id, COALESCE(supplier_name, '') AS supplier_name,
+       date_requested, COALESCE(total_cost, 0) AS total
 FROM purchase_order
 WHERE rfq_group_id IS NOT NULL
 ORDER BY rfq_group_id DESC, id;
@@ -147,7 +147,7 @@ ORDER BY rfq_group_id DESC, id;
 -- name: ListPOExportRows :many
 -- One row per PO line (a PO without lines once, line columns NULL), for the CSV export.
 SELECT p.number, COALESCE(p.status, '') AS status, COALESCE(p.supplier_name, '') AS supplier_name,
-       p.date_ordered, p.date_closed, COALESCE(p.orderer, '') AS orderer, COALESCE(p.total_cost, 0) AS total_cost,
+       p.date_ordered, p.date_closed, COALESCE(p.orderer, '') AS orderer, COALESCE(p.total_cost, 0) AS total,
        l.line_number, COALESCE(l.part_number_snapshot, '') AS part_number, COALESCE(l.description, '') AS description,
        COALESCE(l.qty, 0) AS qty, COALESCE(l.unit_cost, 0) AS unit_cost,
        COALESCE(l.vendor_part_number, '') AS vendor_part_number
@@ -294,7 +294,7 @@ INSERT INTO purchase_order (number, status, is_active, orderer, account_id,
 VALUES (sqlc.arg(number), sqlc.arg(status)::text,
   sqlc.arg(status)::text IN ('rfq', 'draft', 'open', 'sent', 'partially_received'),
   sqlc.arg(orderer)::text, sqlc.arg(account_id)::text,
-  sqlc.narg(supplier_id)::int, sqlc.arg(supplier_name)::text, sqlc.arg(supplier_contact)::text, sqlc.arg(supplier_email)::text,
+  NULLIF(sqlc.arg(supplier_id)::int, 0), sqlc.arg(supplier_name)::text, sqlc.arg(supplier_contact)::text, sqlc.arg(supplier_email)::text,
   sqlc.arg(supplier_address)::text, sqlc.arg(supplier_city)::text, sqlc.arg(supplier_state)::text, sqlc.arg(supplier_zipcode)::text,
   sqlc.arg(supplier_country)::text, sqlc.arg(supplier_phone_number)::text, sqlc.arg(supplier_fax_number)::text,
   sqlc.narg(receiver_id)::int, sqlc.arg(receiver_name)::text, sqlc.arg(receiver_contact)::text, sqlc.arg(receiver_email)::text,
@@ -309,7 +309,7 @@ RETURNING id;
 -- status/is_active change only through status transitions; approval is reset separately.
 UPDATE purchase_order SET
   orderer = sqlc.arg(orderer)::text, account_id = sqlc.arg(account_id)::text,
-  supplier_id = sqlc.narg(supplier_id)::int, supplier_name = sqlc.arg(supplier_name)::text,
+  supplier_id = NULLIF(sqlc.arg(supplier_id)::int, 0), supplier_name = sqlc.arg(supplier_name)::text,
   supplier_contact = sqlc.arg(supplier_contact)::text, supplier_email = sqlc.arg(supplier_email)::text,
   supplier_address = sqlc.arg(supplier_address)::text, supplier_city = sqlc.arg(supplier_city)::text,
   supplier_state = sqlc.arg(supplier_state)::text, supplier_zipcode = sqlc.arg(supplier_zipcode)::text,

@@ -78,6 +78,7 @@ func coreTemplateFuncs() template.FuncMap {
 			}
 			return *d
 		},
+		"tracksLots": models.TracksLots,
 		"derefInt": func(i *int) int {
 			if i == nil {
 				return 0
