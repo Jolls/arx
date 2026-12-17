@@ -1,7 +1,8 @@
 -- name: ListSupplierRows :many
 -- The /suppliers grid: every company with its default contact's name/country.
 SELECT su.id, su.name, COALESCE(su.supplier_code, '') AS supplier_code,
-       COALESCE(su.supplier_part_count, 0) AS supplier_part_count, COALESCE(su.po_count, 0) AS po_count,
+       (SELECT COUNT(*) FROM supplier_part sp WHERE sp.supplier_id = su.id)::int AS supplier_part_count,
+       (SELECT COUNT(*) FROM purchase_order po WHERE po.supplier_id = su.id)::int AS po_count,
        COALESCE(su.is_active, FALSE) AS is_active,
        COALESCE(cn.display_name, '') AS contact_name, COALESCE(cn.country, '') AS contact_country
 FROM company su
@@ -12,7 +13,8 @@ ORDER BY su.name ASC;
 SELECT su.id, su.name, COALESCE(su.supplier_code, '') AS supplier_code, COALESCE(su.notes, '') AS notes,
        su.default_contact, COALESCE(su.is_active, FALSE) AS is_active,
        COALESCE(su.is_supplier, FALSE) AS is_supplier, COALESCE(su.is_manufacturer, FALSE) AS is_manufacturer,
-       COALESCE(su.supplier_part_count, 0) AS supplier_part_count, COALESCE(su.po_count, 0) AS po_count,
+       (SELECT COUNT(*) FROM supplier_part sp WHERE sp.supplier_id = su.id)::int AS supplier_part_count,
+       (SELECT COUNT(*) FROM purchase_order po WHERE po.supplier_id = su.id)::int AS po_count,
        su.date_modified, su.primary_attachment_id,
        su.bulk_order_delimiter, su.bulk_order_pn_source,
        COALESCE(cn.display_name, '') AS contact_name, COALESCE(cn.phone_1, '') AS contact_phone,

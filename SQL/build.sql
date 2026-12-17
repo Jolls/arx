@@ -28,6 +28,7 @@ CREATE TABLE build (
 );
 
 ALTER TABLE build ADD CONSTRAINT FK_build_part FOREIGN KEY (part_id) REFERENCES part (id);
+CREATE INDEX IX_build_output_lot_id ON build (output_lot_id);  -- fk_build_output_lot (#520).
 CREATE INDEX IX_build_part ON build (part_id, build_date);
 
 -- FK_inv_txn_build (inventory_transaction.build_id → build.id, #677) is added here,

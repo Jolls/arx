@@ -19,6 +19,27 @@ import (
 
 const partDetailThumb = `LOCAL:itest\t.png`
 
+// seedPOLines inserts a PO for supplier 1001 numbered number with n lines for partID,
+// so the live po_line_count read has rows to count. The caller's cleanup deletes the
+// part's po_line rows, then the PO by number; it also runs here if an insert fails.
+func seedPOLines(t *testing.T, h *Handler, number string, partID, n int, cleanup func()) {
+	t.Helper()
+	ctx := context.Background()
+	var po int
+	if err := h.queryRowContext(ctx,
+		`INSERT INTO purchase_order (number, supplier_id, supplier_name) VALUES ($1,1001,'itest') RETURNING id`, number).Scan(&po); err != nil {
+		cleanup()
+		t.Fatalf("seed PO: %v", err)
+	}
+	for i := 1; i <= n; i++ {
+		if _, err := h.execContext(ctx,
+			`INSERT INTO po_line (po_id, line_number, part_id, qty) VALUES ($1,$2,$3,1)`, po, i, partID); err != nil {
+			cleanup()
+			t.Fatalf("seed PO line: %v", err)
+		}
+	}
+}
+
 // seedPartDetail seeds FULL (every column set, a uom, a BOM line, a primary
 // attachment and a LOCAL thumbnail) and BARE (every nullable column NULL).
 // Returns the two ids and FULL's primary attachment id.
@@ -26,13 +47,16 @@ func seedPartDetail(t *testing.T, h *Handler) (full, bare, primaryAtt int, clean
 	t.Helper()
 	ctx := context.Background()
 	base := smokeUniq("ITEST-PD")
+	poNum := smokeUniq("ITPO")
 	cleanup = func() {
 		smokeExec(ctx, h, `DELETE FROM bom WHERE parent_part_id=$1`, full)
 		for _, id := range []int{full, bare} {
 			smokeExec(ctx, h, `UPDATE part SET primary_attachment_id=NULL WHERE id=$1`, id)
 			smokeExec(ctx, h, `DELETE FROM part_attachment WHERE part_id=$1`, id)
+			smokeExec(ctx, h, `DELETE FROM po_line WHERE part_id=$1`, id)
 			smokeExec(ctx, h, `DELETE FROM part WHERE id=$1`, id)
 		}
+		smokeExec(ctx, h, `DELETE FROM purchase_order WHERE number=$1`, poNum)
 	}
 	scan := func(dst *int, q string, args ...any) {
 		t.Helper()
@@ -63,8 +87,9 @@ func seedPartDetail(t *testing.T, h *Handler) (full, bare, primaryAtt int, clean
 	exec(`INSERT INTO bom (parent_part_id, component_part_id, line_number, qty) VALUES ($1, 3002, 1, 2)`, full)
 	scan(&primaryAtt, `INSERT INTO part_attachment (part_id, file_name, category, is_active) VALUES ($1,'https://example.com/d.pdf','Drawing',TRUE) RETURNING id`, full)
 	exec(`INSERT INTO part_attachment (part_id, file_name, category, is_active) VALUES ($1,$2,$3,TRUE)`, full, partDetailThumb, thumbnailCategory)
-	exec(`UPDATE part SET primary_attachment_id=$2, attachment_count=7, po_line_count=4 WHERE id=$1`, full, primaryAtt)
-	exec(`UPDATE part SET attachment_count=NULL, po_line_count=NULL WHERE id=$1`, bare)
+	exec(`UPDATE part SET primary_attachment_id=$2 WHERE id=$1`, full, primaryAtt)
+	// The counts are read live: full has 2 active attachments (the drawing and the thumbnail) and 4 PO lines.
+	seedPOLines(t, h, poNum, full, 4, cleanup)
 	return full, bare, primaryAtt, cleanup
 }
 

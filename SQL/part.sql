@@ -50,3 +50,8 @@ ALTER TABLE part ADD CONSTRAINT FK_part_default_supplier FOREIGN KEY (default_su
 ALTER TABLE part ADD CONSTRAINT FK_part_price FOREIGN KEY (price_id) REFERENCES price (id);
 ALTER TABLE part ADD CONSTRAINT FK_part_primary_attachment FOREIGN KEY (primary_attachment_id) REFERENCES part_attachment (id);
 ALTER TABLE part ADD CONSTRAINT FK_part_category FOREIGN KEY (category) REFERENCES part_category (code);
+CREATE INDEX IX_part_category ON part (category);  -- FK_part_category (#520).
+CREATE INDEX IX_part_default_supplier_id ON part (default_supplier_id);  -- FK_part_default_supplier (#520).
+CREATE INDEX IX_part_uom_id ON part (uom_id);  -- FK_part_number_uom (#520).
+CREATE INDEX IX_part_price_id ON part (price_id);  -- FK_part_price (#520).
+CREATE INDEX IX_part_primary_attachment_id ON part (primary_attachment_id);  -- FK_part_primary_attachment (#520).

@@ -310,8 +310,9 @@ func (q *Queries) ListPartsMissingDefaultSupplier(ctx context.Context) ([]ListPa
 const listPartsNoAttachments = `-- name: ListPartsNoAttachments :many
 
 SELECT part_number, COALESCE(description, '') AS description, COALESCE(category, '') AS category
-FROM part
-WHERE is_active = TRUE AND category IN ('BUY','ASM','DWG') AND attachment_count = 0
+FROM part p
+WHERE is_active = TRUE AND category IN ('BUY','ASM','DWG')
+  AND NOT EXISTS (SELECT 1 FROM part_attachment f WHERE f.part_id = p.id AND f.is_active)
 ORDER BY part_number ASC
 `
 
@@ -322,7 +323,6 @@ type ListPartsNoAttachmentsRow struct {
 }
 
 // ── Data-quality gaps ──────────────────────────────────────────────────────────
-// part.attachment_count is trigger-maintained, so it is read directly.
 func (q *Queries) ListPartsNoAttachments(ctx context.Context) ([]ListPartsNoAttachmentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPartsNoAttachments)
 	if err != nil {

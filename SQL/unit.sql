@@ -29,4 +29,6 @@ CREATE TABLE unit (
 ALTER TABLE unit ADD CONSTRAINT FK_unit_part  FOREIGN KEY (part_id)  REFERENCES part (id);
 ALTER TABLE unit ADD CONSTRAINT FK_unit_lot   FOREIGN KEY (lot_id)   REFERENCES lot (id);
 ALTER TABLE unit ADD CONSTRAINT FK_unit_build FOREIGN KEY (build_id) REFERENCES build (id);
+CREATE INDEX IX_unit_build_id ON unit (build_id);  -- FK_unit_build (#520).
+CREATE INDEX IX_unit_lot_id ON unit (lot_id);  -- FK_unit_lot (#520).
 CREATE INDEX IX_unit_part ON unit (part_id, is_active);

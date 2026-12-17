@@ -134,6 +134,8 @@ Trigger DDL lives in `SQL/triggers.sql`. These fire identically in ArxDev, since
 
 These fire for all writers. Do not update `supplier_part_count`, `po_count`, `part.attachment_count`, or `part.po_line_count` manually in application code.
 
+**The app no longer reads these four columns (#520).** The supplier and part lists, the part detail and BOM pages, and the "parts with no attachments" report count live with correlated `COUNT(*)` subqueries or `NOT EXISTS` over the FK-indexed child tables. The columns, their four functions and the triggers stay only because deployed exes still read them; #526 drops them with the next breaking `schema_version` bump.
+
 ## DDL file conventions
 
 - One `.sql` file per table, in `SQL/`.
@@ -141,6 +143,7 @@ These fire for all writers. Do not update `supplier_part_count`, `po_count`, `pa
 - Start with `DROP TABLE IF EXISTS <table> CASCADE;`. **Exception:** `schema_migrations` uses `CREATE TABLE IF NOT EXISTS` instead — re-running reference DDL must never wipe the ledger.
 - Keep the file in sync with schema changes made directly to the live DB.
 - Add `TODO:` comments for known drift between the script and the live schema.
+- **Index every foreign key (#520).** Each FK column gets an `IX_<table>_<column>` index with that column leading, next to its constraint (a partial index doesn't count: it can't serve the FK check on the other rows). Without one, deleting a parent row scans the whole child table and joins on the column can't use an index. A new FK ships its index in the same migration.
 - **Fresh load:** the FKs form cycles (`company` ↔ `contact`, `part` ↔ `part_attachment`), so loading file by file fails. Use `bash SQL/build_schema.sh | psql "$DSN" -q -v ON_ERROR_STOP=1`, which holds every `ALTER TABLE ... FOREIGN KEY` back until all tables exist and runs `triggers.sql` last (`SQL/compose_init.sh` uses it for the local container and the CI `postgres-integration` job). A new table goes in its table list, parents before children.
 
 ## Migrations

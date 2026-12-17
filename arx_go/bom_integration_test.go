@@ -31,13 +31,17 @@ func seedBOM(t *testing.T, h *Handler) (f bomFixture, cleanup func()) {
 	t.Helper()
 	ctx := context.Background()
 	base := smokeUniq("ITEST-BOM")
+	poNum := smokeUniq("ITPO") // purchase_order.number is VARCHAR(32), too short for base
 	f.PN = map[int]string{}
 	var ids []int
 	cleanup = func() {
 		for _, id := range ids {
 			smokeExec(ctx, h, `DELETE FROM bom WHERE parent_part_id=$1 OR component_part_id=$1`, id)
 			smokeExec(ctx, h, `DELETE FROM price WHERE part_id=$1`, id)
+			smokeExec(ctx, h, `DELETE FROM po_line WHERE part_id=$1`, id)
+			smokeExec(ctx, h, `DELETE FROM part_attachment WHERE part_id=$1`, id)
 		}
+		smokeExec(ctx, h, `DELETE FROM purchase_order WHERE number=$1`, poNum)
 		for _, id := range ids {
 			smokeExec(ctx, h, `DELETE FROM part WHERE id=$1`, id)
 		}
@@ -68,11 +72,19 @@ func seedBOM(t *testing.T, h *Handler) (f bomFixture, cleanup func()) {
 	f.P = part("P", ", description, revision, category", ",'parent desc','A','ASM'")
 	f.S = part("S", ", description, revision, category, last_rollup_cost, last_rollup_at",
 		",'sub desc','A','ASM',3.5,'2026-02-03T04:05:06Z'")
-	f.L1 = part("L1", ", description, revision, category, current_cost, default_supplier_id, attachment_count, po_line_count",
-		",'l1 desc','A','BUY',0.4,1001,2,5")
+	f.L1 = part("L1", ", description, revision, category, current_cost, default_supplier_id",
+		",'l1 desc','A','BUY',0.4,1001")
 	f.L2 = part("L2", ", description, revision, category, current_cost", ",'labor desc','','OPS',35")
-	f.L3 = part("L3", ", description, revision, category, current_cost, attachment_count, po_line_count",
-		",NULL,NULL,NULL,NULL,NULL,NULL")
+	f.L3 = part("L3", ", description, revision, category, current_cost", ",NULL,NULL,NULL,NULL")
+	// L1's counts are read live: 2 active attachments (the inactive one is not counted) and 5 PO lines.
+	for i, active := range []bool{true, true, false} {
+		scan(`INSERT INTO part_attachment (part_id, file_name, category, is_active) VALUES ($1,$2,'Drawing',$3) RETURNING id`,
+			f.L1, fmt.Sprintf("https://example.com/l1-%d.pdf", i), active)
+	}
+	po := scan(`INSERT INTO purchase_order (number, supplier_id, supplier_name) VALUES ($1,1001,'itest') RETURNING id`, poNum)
+	for n := 1; n <= 5; n++ {
+		scan(`INSERT INTO po_line (po_id, line_number, part_id, qty) VALUES ($1,$2,$3,1) RETURNING id`, po, n, f.L1)
+	}
 	// L1's preferred price is the lowest active price from its default supplier.
 	for _, p := range []struct {
 		supplier      int

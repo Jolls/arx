@@ -17,6 +17,8 @@ CREATE TABLE price (
 
 ALTER TABLE price ADD CONSTRAINT FK_price_PN       FOREIGN KEY (part_id)     REFERENCES part (id);
 ALTER TABLE price ADD CONSTRAINT FK_price_company  FOREIGN KEY (supplier_id) REFERENCES company (id);
+CREATE INDEX IX_price_supplier_id ON price (supplier_id);  -- FK_price_company (#520).
+CREATE INDEX IX_price_part_id ON price (part_id);  -- FK_price_PN (#520).
 -- Only one active row per (part, supplier, pack_size) at a time. Inactive rows
 -- (price history) are exempt via the partial predicate.
 CREATE UNIQUE INDEX UQ_price_active_combo ON price (part_id, supplier_id, pack_size) WHERE is_active;

@@ -4,9 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.8.136] - 2026-12-17
+## [0.8.137] - 2026-12-17
 ### Changed
 - Reports and inventory use one type per entity: most domain types are now aliases of the sqlc rows, the rest convert through one generic `db.MapRows`, and the hand-written copy loops are gone. The nine dashboard cards share one handler, and the spend, on-time and cycle-time pages share one date-range helper. New render tests execute every touched report and inventory template ([#518](https://github.com/Jolls/arx/issues/518))
+
+## [0.8.136] - 2026-12-17
+### Changed
+- The main Settings save runs in phases (parse, pin restricted fields, apply, connect and swap, write files, respond) instead of one 266-line handler; the four My Preferences saves share one `savePref` skeleton, and the `company_logo`/`digikey_client_id` `app_config` keys are constants. No behavior change; new unit tests pin the signed-out restricted save ([#525](https://github.com/Jolls/arx/issues/525))
+
+## [0.8.135] - 2026-12-17
+### Changed
+- Every foreign key column has an index (39 added), and the part, BOM and supplier lists count attachments, PO lines, supplier parts and POs directly instead of reading the trigger-maintained count columns; the columns and triggers stay until #526 ([#520](https://github.com/Jolls/arx/issues/520))
+### Fixed
+- The migration backfills `purchase_order.is_active` from `status` for older rows that disagree ([#520](https://github.com/Jolls/arx/issues/520))
 
 ## [0.8.133] - 2026-12-16
 ### Changed
