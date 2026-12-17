@@ -84,3 +84,78 @@ func TestIntegration_CountPartBuilds(t *testing.T) {
 		}
 	}
 }
+
+// Read-only — no cleanup. Covers PartUnits + unitsForPart + scanUnitRow + unitRowSelect.
+func TestIntegration_PartUnitsHandler(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	// Success: 3013 (lot_serial) lists its seeded unit with part/lot join fields.
+	req := withID(httptest.NewRequest(http.MethodGet, "/part/3013/units", nil), 3013)
+	rec := httptest.NewRecorder()
+	h.PartUnits(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PartUnits(3013): status %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"SN-3013-001", "ASM-1003", "8306"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("PartUnits(3013): body missing %q", want)
+		}
+	}
+
+	// Tab not applicable: 3004 is not serial/lot_serial tracked.
+	req2 := withID(httptest.NewRequest(http.MethodGet, "/part/3004/units", nil), 3004)
+	rec2 := httptest.NewRecorder()
+	h.PartUnits(rec2, req2)
+	if !strings.Contains(rec2.Body.String(), "does not apply") {
+		t.Errorf("PartUnits(3004): expected tab-not-applicable error, got body: %s", rec2.Body.String())
+	}
+}
+
+// Read-only — no cleanup. Covers PartUnitTrace + fetchUnitRow + genealogy wiring.
+func TestIntegration_PartUnitTraceHandler(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	// Success: unit 8501 belongs to part 3013, has both lot 8306 and build 8203.
+	req := withIDAndUnitID(httptest.NewRequest(http.MethodGet, "/part/3013/units/8501", nil), 3013, 8501)
+	rec := httptest.NewRecorder()
+	h.PartUnitTrace(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PartUnitTrace(3013,8501): status %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"SN-3013-001", "8306", "8203"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("PartUnitTrace(3013,8501): body missing %q", want)
+		}
+	}
+
+	// Invalid unitID: non-numeric route param.
+	badReq := httptest.NewRequest(http.MethodGet, "/part/3013/units/abc", nil)
+	badReq.SetPathValue("id", "3013")
+	badReq.SetPathValue("unitID", "abc")
+	badRec := httptest.NewRecorder()
+	h.PartUnitTrace(badRec, badReq)
+	if badRec.Code != http.StatusNotFound || !strings.Contains(badRec.Body.String(), "Page not found.") {
+		t.Errorf("PartUnitTrace(3013,abc): status %d, want 404 \"Page not found.\", got body: %s", badRec.Code, badRec.Body.String())
+	}
+
+	// Unit belongs to a different part than the URL's {id}: 8502 is part 3007's unit,
+	// requested under part 3013.
+	wrongPartReq := withIDAndUnitID(httptest.NewRequest(http.MethodGet, "/part/3013/units/8502", nil), 3013, 8502)
+	wrongPartRec := httptest.NewRecorder()
+	h.PartUnitTrace(wrongPartRec, wrongPartReq)
+	if !strings.Contains(wrongPartRec.Body.String(), "Unit not found for this part") {
+		t.Errorf("PartUnitTrace(3013,8502): expected \"Unit not found for this part\", got body: %s", wrongPartRec.Body.String())
+	}
+
+	// Nonexistent unit id.
+	missingReq := withIDAndUnitID(httptest.NewRequest(http.MethodGet, "/part/3013/units/999999", nil), 3013, 999999)
+	missingRec := httptest.NewRecorder()
+	h.PartUnitTrace(missingRec, missingReq)
+	if !strings.Contains(missingRec.Body.String(), "Unit not found for this part") {
+		t.Errorf("PartUnitTrace(3013,999999): expected \"Unit not found for this part\", got body: %s", missingRec.Body.String())
+	}
+}

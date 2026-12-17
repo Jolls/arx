@@ -487,3 +487,38 @@ func TestIntegration_POWrites_ImportPartFile(t *testing.T) {
 		t.Errorf("inactive attachment: body missing not-found message")
 	}
 }
+
+// TestIntegration_POUpdate_BlankNewLineNotSaved guards against a whitespace-only
+// new PO line getting inserted: extractPolRows trims each field, so a row where
+// every field is just spaces must still collapse to blank and be skipped, the
+// same as a row with no input at all (#639).
+func TestIntegration_POUpdate_BlankNewLineNotSaved(t *testing.T) {
+	h, hcleanup := liveHandler(t)
+	defer hcleanup()
+	ctx := context.Background()
+
+	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx)
+	defer poCleanup()
+
+	before := countRows(t, h, ctx, fmt.Sprintf("po_line WHERE po_id=%d", poID))
+
+	numID, err := strconv.Atoi(poNumber)
+	if err != nil {
+		t.Fatalf("PO number %q is not numeric: %v", poNumber, err)
+	}
+	rec := httptest.NewRecorder()
+	h.POUpdate(rec, withID(postForm("/po/{id}", url.Values{
+		"supplier_id":                 {"1001"},
+		"new_pol[0][POLPNPartNumber]": {"   "},
+		"new_pol[0][POLDesc]":         {"   "},
+		"new_pol[0][VendorPN]":        {"   "},
+		"new_pol[0][POLQty]":          {"   "},
+		"new_pol[0][POLCost]":         {"   "},
+	}), numID))
+	assert302(t, "POUpdate blank line", rec)
+
+	after := countRows(t, h, ctx, fmt.Sprintf("po_line WHERE po_id=%d", poID))
+	if after != before {
+		t.Errorf("po_line count for PO %d changed from %d to %d; whitespace-only new line should not be saved", poID, before, after)
+	}
+}

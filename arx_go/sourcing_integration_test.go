@@ -3,12 +3,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -603,5 +608,107 @@ func TestIntegration_SupplierPartCreate_DigiKeyManufacturerNameTaken(t *testing.
 	}
 	if n := countByPart(t, h, ctx, "supplier_part", partID); n != 0 {
 		t.Errorf("supplier links = %d, want 0", n)
+	}
+}
+
+// TestIntegration_SupplierPartCreate_DigiKeyImport exercises the #62 fix: a
+// DigiKey-imported "Datasheet"/"Photo" is downloaded and copied into
+// DOC_CONTROL_ROOT like any other attachment (LOCAL: file_name) instead of
+// stored as a bare remote URL, and the "Generate thumbnail from photo"
+// checkbox produces a Thumbnail row from the imported photo.
+func TestIntegration_SupplierPartCreate_DigiKeyImport(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	const seedSupplierID = 1001 // "Acme Fasteners", seeded in seed_test_data.sql
+
+	// A tiny real PNG so generateThumbnailFromPhoto's image.Decode succeeds; the
+	// server path's ".jpg" extension is irrelevant to decoding (format is
+	// sniffed from content) but still exercises the extension-from-URL naming
+	// logic in applyDigiKeyImportExtras.
+	var photoBuf bytes.Buffer
+	if err := png.Encode(&photoBuf, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatalf("encode test photo: %v", err)
+	}
+	photoBytes := photoBuf.Bytes()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/datasheet.pdf":
+			w.Write([]byte("%PDF-1.4 fake datasheet"))
+		case "/photo.jpg":
+			w.Write(photoBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	// srv is on loopback, which the real download client refuses.
+	origFileClient := digikeyFileHTTPClient
+	digikeyFileHTTPClient = srv.Client()
+	defer func() { digikeyFileHTTPClient = origFileClient }()
+
+	docRoot := tempDocControlRoot(t, h)
+	partID, partNumber, cleanupPart := seedThrowawayPart(t, h, ctx, "62")
+	defer cleanupPart()
+	defer func() {
+		deletePartAttachments(ctx, h, partID)
+		_, _ = h.execContext(ctx, `DELETE FROM supplier_part WHERE part_id=$1`, partID)
+	}()
+
+	form := url.Values{
+		"supplier_id":           {strconv.Itoa(seedSupplierID)},
+		"dk_import_datasheet":   {"1"},
+		"dk_datasheet_url":      {srv.URL + "/datasheet.pdf"},
+		"dk_import_photo":       {"1"},
+		"dk_photo_url":          {srv.URL + "/photo.jpg"},
+		"dk_generate_thumbnail": {"1"},
+	}
+	req := postForm(fmt.Sprintf("/part/%d/suppliers", partID), form)
+	rec := httptest.NewRecorder()
+	h.SupplierPartCreate(rec, withID(req, partID))
+	assert302(t, "SupplierPartCreate", rec)
+
+	rows, err := h.queryContext(ctx,
+		`SELECT category, file_name FROM part_attachment WHERE part_id=$1 AND is_active=TRUE`,
+		partID)
+	if err != nil {
+		t.Fatalf("query attachments: %v", err)
+	}
+	got := map[string]string{}
+	for rows.Next() {
+		var category, fileName sql.NullString
+		if err := rows.Scan(&category, &fileName); err != nil {
+			rows.Close()
+			t.Fatalf("scan attachment: %v", err)
+		}
+		got[category.String] = fileName.String
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows: %v", err)
+	}
+	rows.Close()
+
+	const partDesc = "Integration Test Part"
+	wantDatasheet := "LOCAL:" + buildAttachmentFileName(partNumber, "", partDesc, "Datasheet", ".pdf")
+	wantPhoto := "LOCAL:" + buildAttachmentFileName(partNumber, "", partDesc, "Photo", ".jpg")
+	wantThumb := "LOCAL:" + buildAttachmentFileName(partNumber, "", partDesc, thumbnailCategory, ".png")
+
+	if got["Datasheet"] != wantDatasheet {
+		t.Errorf("Datasheet file_name = %q, want %q", got["Datasheet"], wantDatasheet)
+	}
+	if got["Photo"] != wantPhoto {
+		t.Errorf("Photo file_name = %q, want %q", got["Photo"], wantPhoto)
+	}
+	if got[thumbnailCategory] != wantThumb {
+		t.Errorf("%s file_name = %q, want %q", thumbnailCategory, got[thumbnailCategory], wantThumb)
+	}
+
+	for label, want := range map[string]string{"Datasheet": wantDatasheet, "Photo": wantPhoto, thumbnailCategory: wantThumb} {
+		name := strings.TrimPrefix(want, "LOCAL:")
+		if _, err := os.Stat(filepath.Join(docRoot, name)); err != nil {
+			t.Errorf("%s: expected file at %s, stat err = %v", label, name, err)
+		}
 	}
 }

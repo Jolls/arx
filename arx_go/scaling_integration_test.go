@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	arxdb "arx/internal/db"
 )
@@ -446,5 +447,54 @@ func TestIntegration_HiddenEvents_FreshPool(t *testing.T) {
 	run(ctx, fmt.Sprintf("SELECT 1 /* %s */", smokeUniq("hidden")))
 	if want := (hidden{1, 1, 0, 1}); got(st) != want {
 		t.Errorf("query needing a second connection: %+v, want %+v", got(st), want)
+	}
+}
+
+// simulatedRTT is the per-round-trip latency to the Azure-hosted ArxProd DB
+// (CLAUDE.md latency principle, #290), used to turn a local round-trip count into
+// a production-like wall-clock estimate.
+const simulatedRTT = 80 * time.Millisecond
+
+// TestIntegration_RouteRoundTrips profiles every GET route in routeBudgets (route_budget_test.go)
+// against ArxDev. It logs SQL round-trip count, local timing and a simulated Azure latency
+// (count x 80 ms) per route (#613, #361), and fails when a page exceeds its round-trip budget.
+// Budgets are the measured count: raising one is a deliberate decision, lowering one locks in
+// a win. "Round trips" means the critical path on a page that fans out (#426); the total
+// queries are logged alongside, as is "hidden": connection opens, statement preparations and
+// idle pings, which cost real round trips but are not queries, so they are logged, not
+// budgeted (#430). TestRouteBudgetsCoverAllGETRoutes fails the build when a GET route has
+// neither a row nor a documented exemption.
+// Calls handlers directly with the seeded admin on the context (bypassing RequireAuth and CSRF),
+// through a one-pattern mux so path values are set exactly as buildRouter sets them.
+func TestIntegration_RouteRoundTrips(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	admin, err := h.userByID(context.Background(), seedAdminUserID)
+	if err != nil {
+		t.Fatalf("load seeded admin: %v", err)
+	}
+
+	for _, c := range routeBudgets(h) {
+		start := time.Now()
+		rec, st := getThroughMux(c.pattern, c.fn, c.target, admin)
+		t.Logf("[PROFILE] %-28s %-44s %3d round trips (%d queries, budget %3d; hidden: %s)  local %8s  est. Azure %8s  (status %d)",
+			c.name, c.target, st.count, st.queries, c.budget, st.hiddenSummary(), time.Since(start).Round(time.Millisecond),
+			(time.Duration(st.count) * simulatedRTT).Round(time.Millisecond), rec.Code)
+
+		wantStatus := c.status
+		if wantStatus == 0 {
+			wantStatus = http.StatusOK
+		}
+		if rec.Code != wantStatus {
+			t.Errorf("%s: got status %d, want %d. body: %s", c.name, rec.Code, wantStatus, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), c.wantBody) {
+			t.Errorf("%s: body missing expected marker %q", c.name, c.wantBody)
+		}
+		if st.count > c.budget {
+			t.Errorf("%s: %d SQL round trips, budget %d (~%s at %s RTT) — see #361",
+				c.name, st.count, c.budget, time.Duration(st.count)*simulatedRTT, simulatedRTT)
+		}
 	}
 }

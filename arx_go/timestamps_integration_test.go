@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -217,5 +219,72 @@ func TestIntegration_TestReportRowsResultDateUsesUserZone(t *testing.T) {
 		if seen == 0 {
 			t.Errorf("%s: no seeded results in report rows: %s", c.tz, rec.Body.String())
 		}
+	}
+}
+
+// TestIntegration_UpdatedAtSentinel guards against handler bugs that touch (or cascade an
+// update onto) rows other than the one intended: seed_test_data.sql pins updated_at on every
+// seeded row in these tables to a fixed sentinel instead of CURRENT_TIMESTAMP, so any drift here means
+// something wrote to a row this test suite never asked to change.
+func TestIntegration_UpdatedAtSentinel(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	const sentinel = "2020-01-01T00:00:00"
+
+	checks := []struct {
+		table string
+		idCol string
+		ids   []int
+	}{
+		{"contact", "id", []int{2001, 2002, 2003, 2004, 2005}},
+		{"users", "id", []int{8001, 8002}},
+		{"form_row", "id", []int{6101, 6102, 6103, 6104, 6105, 6106, 6107, 6108}},
+		{"form_record", "id", []int{7001, 7002, 7003, 7004, 7005}},
+		{"result", "id", []int{
+			7101, 7102, 7103, 7104, 7105, 7106, 7107, 7108,
+			7109, 7110, 7111, 7112, 7113, 7114, 7115, 7116,
+		}},
+	}
+
+	for _, c := range checks {
+		for _, id := range c.ids {
+			var got sql.NullTime
+			err := h.queryRowContext(ctx,
+				fmt.Sprintf(`SELECT updated_at FROM %s WHERE %s=$1`, c.table, c.idCol), id,
+			).Scan(&got)
+			if err != nil {
+				t.Fatalf("SELECT updated_at FROM %s WHERE %s=%d: %v", c.table, c.idCol, id, err)
+			}
+			if !got.Valid || got.Time.UTC().Format("2006-01-02T15:04:05") != sentinel {
+				t.Errorf("%s id %d: updated_at = %v, want sentinel %s (row was touched by something, "+
+					"or ArxDev needs SQL/seed_test_data.sql re-run)",
+					c.table, id, got, sentinel)
+			}
+		}
+	}
+
+	// app_config and named_queries key off setting_key/name, not id.
+	var appConfigUpdated sql.NullTime
+	if err := h.queryRowContext(ctx,
+		`SELECT updated_at FROM app_config WHERE setting_key=$1`, "schema_version",
+	).Scan(&appConfigUpdated); err != nil {
+		t.Fatalf("SELECT updated_at FROM app_config: %v", err)
+	}
+	if !appConfigUpdated.Valid || appConfigUpdated.Time.UTC().Format("2006-01-02T15:04:05") != sentinel {
+		t.Errorf("app_config schema_version: updated_at = %v, want sentinel %s (or ArxDev needs reseeding)",
+			appConfigUpdated, sentinel)
+	}
+
+	var namedQueryUpdated sql.NullTime
+	if err := h.queryRowContext(ctx,
+		`SELECT updated_at FROM named_queries WHERE name=$1`, "fil_category_for_pn",
+	).Scan(&namedQueryUpdated); err != nil {
+		t.Fatalf("SELECT updated_at FROM named_queries: %v", err)
+	}
+	if !namedQueryUpdated.Valid || namedQueryUpdated.Time.UTC().Format("2006-01-02T15:04:05") != sentinel {
+		t.Errorf("named_queries fil_category_for_pn: updated_at = %v, want sentinel %s (or ArxDev needs reseeding)",
+			namedQueryUpdated, sentinel)
 	}
 }

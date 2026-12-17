@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"net/http"
@@ -686,5 +687,498 @@ func TestIntegration_CheckSchemaVersionStates(t *testing.T) {
 	h2.CheckSchemaVersion(ctx)
 	if s := h2.st(); s.schemaMismatch != "" || !strings.HasPrefix(s.dbConnError, "could not read schema_version (") {
 		t.Errorf("closed DB: mismatch=%q connErr=%q", s.schemaMismatch, s.dbConnError)
+	}
+}
+
+// TestIntegration_ReportsDashboard_RendersAllCards exercises ReportsDashboard's
+// page-handler assembly — the actual page handler that assembles all dashboard
+// cards and renders the template — which no test previously invoked, even
+// though 3 of its underlying card queries are individually integration-tested
+// (#816).
+// TestIntegration_ReportsDashboard_RendersAllCards checks the shell (#435): every card's
+// header (and the two inline counts' own header) renders on /reports itself. The eight
+// slower cards' data now comes from their own fragment endpoints instead — see
+// TestIntegration_ReportsDashboard_CardFragments.
+func TestIntegration_ReportsDashboard_RendersAllCards(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	rec := httptest.NewRecorder()
+	h.ReportsDashboard(rec, httptest.NewRequest(http.MethodGet, "/reports", nil))
+
+	assertStatus(t, "ReportsDashboard", rec, http.StatusOK)
+	body := rec.Body.String()
+	for _, want := range []string{
+		"Open POs",
+		"POs Received This Month",
+		"Recent Activity",
+		"Top Failing Steps",
+		"Lowest Yield Forms",
+		"Stale WIP Records",
+		"POs Pending Approval",
+		"Below Reorder Point",
+		"Recent Lots",
+		"Recent Builds",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("ReportsDashboard: body missing %q", want)
+		}
+	}
+}
+
+// TestIntegration_ReportsDashboard_CardFragments checks the eight lazy-loaded card
+// endpoints (#435) each render their own data, which TestIntegration_ReportsDashboard_RendersAllCards
+// no longer sees on /reports itself now that these cards are deferred.
+func TestIntegration_ReportsDashboard_CardFragments(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	for _, c := range []struct {
+		name string
+		fn   func(http.ResponseWriter, *http.Request)
+		want string
+	}{
+		{"recent-lots", h.ReportsDashboardRecentLots, "/part/3013/lots/8306"},
+		{"recent-builds", h.ReportsDashboardRecentBuilds, "/popout/build/8203"},
+	} {
+		rec := httptest.NewRecorder()
+		c.fn(rec, httptest.NewRequest(http.MethodGet, "/api/reports/dashboard/"+c.name, nil))
+		assertStatus(t, "ReportsDashboard "+c.name, rec, http.StatusOK)
+		if body := rec.Body.String(); !strings.Contains(body, c.want) {
+			t.Errorf("ReportsDashboard %s: body missing %q", c.name, c.want)
+		}
+	}
+}
+
+// csvRowsContain reports whether rows contains a row exactly equal to want.
+func csvRowsContain(rows [][]string, want []string) bool {
+	for _, row := range rows {
+		if len(row) != len(want) {
+			continue
+		}
+		match := true
+		for i := range row {
+			if row[i] != want[i] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
+// TestIntegration_QuerySpendBySupplier verifies querySpendBySupplier's
+// aggregation and descending sort against pinned seed po_line/purchase_order
+// rows (#815).
+func TestIntegration_QuerySpendBySupplier(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	rows, err := h.reports().SpendBySupplier(context.Background(), reports.DateRange{})
+	if err != nil {
+		t.Fatalf("querySpendBySupplier: %v", err)
+	}
+	byName := map[string]float64{}
+	var order []string
+	for _, row := range rows {
+		byName[row.SupplierName] = row.TotalSpend.InexactFloat64()
+		order = append(order, row.SupplierName)
+	}
+	assertFloatEqual(t, "Acme Fasteners total spend", byName["Acme Fasteners"], 282.50)
+	assertFloatEqual(t, "Precision Machining Co total spend", byName["Precision Machining Co"], 168.00) // incl. unlinked po_line 5513 (4 x 15.00, PO 5009)
+
+	acmeIdx, precisionIdx := -1, -1
+	for i, name := range order {
+		if name == "Acme Fasteners" {
+			acmeIdx = i
+		}
+		if name == "Precision Machining Co" {
+			precisionIdx = i
+		}
+	}
+	if acmeIdx == -1 || precisionIdx == -1 || acmeIdx > precisionIdx {
+		t.Errorf("expected Acme Fasteners before Precision Machining Co in descending spend order, got %v", order)
+	}
+}
+
+// TestIntegration_QuerySpendByPart verifies querySpendByPart's aggregation
+// and descending sort against pinned seed po_line rows (#815).
+func TestIntegration_QuerySpendByPart(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	rows, err := h.reports().SpendByPart(context.Background(), reports.DateRange{})
+	if err != nil {
+		t.Fatalf("querySpendByPart: %v", err)
+	}
+	byPart := map[string]float64{}
+	var order []string
+	for _, row := range rows {
+		byPart[row.PartNumber] = row.TotalSpend.InexactFloat64()
+		order = append(order, row.PartNumber)
+	}
+	assertFloatEqual(t, "RAW-1002 total spend", byPart["RAW-1002"], 205.00)
+	assertFloatEqual(t, "RAW-1001 total spend", byPart["RAW-1001"], 100.00)
+	assertFloatEqual(t, "BUY-1001 total spend", byPart["BUY-1001"], 85.50)
+
+	want := []string{"RAW-1002", "RAW-1001", "BUY-1001"}
+	idx := map[string]int{}
+	for i, name := range order {
+		idx[name] = i
+	}
+	for i := 1; i < len(want); i++ {
+		if idx[want[i-1]] >= idx[want[i]] {
+			t.Errorf("expected %v in descending spend order, got %v", want, order)
+			break
+		}
+	}
+}
+
+// TestIntegration_QueryOnTimeDelivery verifies queryOnTimeDelivery's on-time
+// percentage and avg-days-late math against the one seed po_line row
+// (5504, part of PO 5003/Acme Fasteners) that has lead_time_days,
+// date_received, and its PO's date_ordered all set (#815). Requires ArxDev
+// reseeded with the lead_time_days=50 addition to po_line 5504 in
+// SQL/seed_test_data.sql — until reseeded this test fails against the old
+// (lead_time_days IS NULL) row.
+func TestIntegration_QueryOnTimeDelivery(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	rows, err := h.reports().OnTimeDelivery(context.Background(), reports.DateRange{})
+	if err != nil {
+		t.Fatalf("queryOnTimeDelivery: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("len(rows) = %d, want 1 (rows=%+v)", len(rows), rows)
+	}
+	row := rows[0]
+	if row.SupplierName != "Acme Fasteners" {
+		t.Errorf("SupplierName = %q, want %q", row.SupplierName, "Acme Fasteners")
+	}
+	if row.TotalLines != 1 {
+		t.Errorf("TotalLines = %d, want 1", row.TotalLines)
+	}
+	if row.OnTimeLines != 1 {
+		t.Errorf("OnTimeLines = %d, want 1", row.OnTimeLines)
+	}
+	assertFloatEqual(t, "OnTimePct", row.OnTimePct, 100.0)
+	assertFloatEqual(t, "AvgDaysLate", row.AvgDaysLate, -6.0)
+}
+
+// TestIntegration_QueryPOCycleTime verifies queryPOCycleTime's LEAD-paired
+// stage-duration math against the seed purchase_order_history entry/exit pairs:
+// draft 5002 (3d), 5003 (7d), 5004 (2d); open 5003 (44d), 5004 (10d) (#815, #312).
+func TestIntegration_QueryPOCycleTime(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	rows, err := h.reports().POCycleTime(context.Background(), reports.DateRange{})
+	if err != nil {
+		t.Fatalf("queryPOCycleTime: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("len(rows) = %d, want 2 (rows=%+v)", len(rows), rows)
+	}
+	for i, want := range []struct {
+		stage string
+		count int
+		avg   float64
+	}{{"draft", 3, 4.0}, {"open", 2, 27.0}} {
+		if rows[i].Stage != want.stage {
+			t.Errorf("rows[%d].Stage = %q, want %q", i, rows[i].Stage, want.stage)
+		}
+		if rows[i].PoCount != want.count {
+			t.Errorf("%s PoCount = %d, want %d", want.stage, rows[i].PoCount, want.count)
+		}
+		assertFloatEqual(t, want.stage+" AvgDays", rows[i].AvgDays, want.avg)
+	}
+}
+
+// TestIntegration_QueryDataQualityParts verifies the three data-quality gap
+// queries against pinned seed part rows (#815).
+func TestIntegration_QueryDataQualityParts(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	containsPN := func(rows []reports.DataQualityPart, pn string) bool {
+		for _, r := range rows {
+			if r.PartNumber == pn {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("no_attachments", func(t *testing.T) {
+		rows, err := h.reports().PartsNoAttachments(ctx)
+		if err != nil {
+			t.Fatalf("queryPartsNoAttachments: %v", err)
+		}
+		for _, want := range []string{"BUY-1002", "BUY-1003", "ASM-1001", "ASM-1002", "ASM-1003"} {
+			if !containsPN(rows, want) {
+				t.Errorf("expected %s present, rows=%+v", want, rows)
+			}
+		}
+		for _, notWant := range []string{"BUY-1001", "BUY-1004"} {
+			if containsPN(rows, notWant) {
+				t.Errorf("expected %s absent, rows=%+v", notWant, rows)
+			}
+		}
+	})
+
+	t.Run("missing_default_supplier", func(t *testing.T) {
+		rows, err := h.reports().PartsMissingDefaultSupplier(ctx)
+		if err != nil {
+			t.Fatalf("queryPartsMissingDefaultSupplier: %v", err)
+		}
+		if len(rows) != 1 || rows[0].PartNumber != "BUY-1003" {
+			t.Errorf("rows = %+v, want exactly one row for BUY-1003", rows)
+		}
+	})
+
+	t.Run("stale_rollup", func(t *testing.T) {
+		rows, err := h.reports().PartsStaleRollup(ctx)
+		if err != nil {
+			t.Fatalf("queryPartsStaleRollup: %v", err)
+		}
+		if !containsPN(rows, "RAW-1002") {
+			t.Errorf("expected RAW-1002 present, rows=%+v", rows)
+		}
+		for _, notWant := range []string{"ASM-1001", "ASM-1002"} {
+			if containsPN(rows, notWant) {
+				t.Errorf("expected %s absent (has a rollup), rows=%+v", notWant, rows)
+			}
+		}
+	})
+}
+
+// TestIntegration_ReportsHandlers_EndToEnd exercises ReportsSpend, ReportsOnTime,
+// ReportsCycleTime, and ReportsDataQuality's page-handler assembly (query +
+// template render), asserting a clean 200 with no renderError output (#815).
+func TestIntegration_ReportsHandlers_EndToEnd(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	cases := []struct {
+		name   string
+		fn     http.HandlerFunc
+		target string
+	}{
+		{"ReportsSpend", h.ReportsSpend, "/reports/spend?range=custom"},
+		{"ReportsOnTime", h.ReportsOnTime, "/reports/on-time?range=custom"},
+		{"ReportsCycleTime", h.ReportsCycleTime, "/reports/cycle-time?range=custom"},
+		{"ReportsDataQuality", h.ReportsDataQuality, "/reports/data-quality"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, c.target, nil)
+			rec := httptest.NewRecorder()
+			c.fn(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
+			}
+			if strings.Contains(rec.Body.String(), "Error loading") {
+				t.Errorf("response body contains an error: %s", rec.Body.String())
+			}
+		})
+	}
+}
+
+// TestIntegration_ReportsSpendBySupplierExportCSV verifies the spend-by-supplier
+// CSV export's header and a pinned data row (#815).
+func TestIntegration_ReportsSpendBySupplierExportCSV(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	req := httptest.NewRequest(http.MethodGet, "/reports/spend/export-suppliers.csv?range=custom", nil)
+	rec := httptest.NewRecorder()
+	h.ReportsSpendBySupplierExportCSV(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
+	}
+	records, err := csv.NewReader(rec.Body).ReadAll()
+	if err != nil {
+		t.Fatalf("parse CSV: %v", err)
+	}
+	if len(records) == 0 || !csvRowsContain(records[:1], []string{"Supplier", "Total Spend"}) {
+		t.Fatalf("header row = %v, want [Supplier Total Spend]", records)
+	}
+	if !csvRowsContain(records[1:], []string{"Acme Fasteners", "282.50"}) {
+		t.Errorf("rows = %v, want to contain [Acme Fasteners 282.50]", records[1:])
+	}
+}
+
+// TestIntegration_ReportsSpendByPartExportCSV verifies the spend-by-part CSV
+// export's header and a pinned data row (#815).
+func TestIntegration_ReportsSpendByPartExportCSV(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	req := httptest.NewRequest(http.MethodGet, "/reports/spend/export-parts.csv?range=custom", nil)
+	rec := httptest.NewRecorder()
+	h.ReportsSpendByPartExportCSV(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
+	}
+	records, err := csv.NewReader(rec.Body).ReadAll()
+	if err != nil {
+		t.Fatalf("parse CSV: %v", err)
+	}
+	if len(records) == 0 || !csvRowsContain(records[:1], []string{"Part Number", "Description", "Total Spend"}) {
+		t.Fatalf("header row = %v, want [Part Number Name Total Spend]", records)
+	}
+	if !csvRowsContain(records[1:], []string{"RAW-1002", "Stainless Steel Bar Stock (Lot-Controlled)", "205.00"}) {
+		t.Errorf("rows = %v, want to contain RAW-1002/Stainless Steel Bar Stock (Lot-Controlled)/205.00", records[1:])
+	}
+}
+
+// TestIntegration_ReportsOnTimeExportCSV verifies the on-time delivery CSV
+// export's header and pinned data row (#815). Requires the same ArxDev reseed
+// as TestIntegration_QueryOnTimeDelivery.
+func TestIntegration_ReportsOnTimeExportCSV(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	req := httptest.NewRequest(http.MethodGet, "/reports/on-time/export.csv?range=custom", nil)
+	rec := httptest.NewRecorder()
+	h.ReportsOnTimeExportCSV(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
+	}
+	records, err := csv.NewReader(rec.Body).ReadAll()
+	if err != nil {
+		t.Fatalf("parse CSV: %v", err)
+	}
+	wantHeader := []string{"Supplier", "Total Lines", "On-Time Lines", "On-Time %", "Avg Days Late"}
+	if len(records) == 0 || !csvRowsContain(records[:1], wantHeader) {
+		t.Fatalf("header row = %v, want %v", records, wantHeader)
+	}
+	if !csvRowsContain(records[1:], []string{"Acme Fasteners", "1", "1", "100.0", "-6.0"}) {
+		t.Errorf("rows = %v, want to contain [Acme Fasteners 1 1 100.0 -6.0]", records[1:])
+	}
+}
+
+// TestIntegration_ReportsCycleTimeExportCSV verifies the PO cycle time CSV
+// export's header and pinned data row (#815).
+func TestIntegration_ReportsCycleTimeExportCSV(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	req := httptest.NewRequest(http.MethodGet, "/reports/cycle-time/export.csv?range=custom", nil)
+	rec := httptest.NewRecorder()
+	h.ReportsCycleTimeExportCSV(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
+	}
+	records, err := csv.NewReader(rec.Body).ReadAll()
+	if err != nil {
+		t.Fatalf("parse CSV: %v", err)
+	}
+	if len(records) == 0 || !csvRowsContain(records[:1], []string{"Stage", "PO Count", "Avg Days"}) {
+		t.Fatalf("header row = %v, want [Stage PO Count Avg Days]", records)
+	}
+	if !csvRowsContain(records[1:], []string{"draft", "3", "4.0"}) {
+		t.Errorf("rows = %v, want to contain [draft 3 4.0]", records[1:])
+	}
+}
+
+// TestIntegration_ReportsDataQualityNoAttachmentsExportCSV verifies the
+// missing-attachments CSV export's header and a pinned data row (#815).
+func TestIntegration_ReportsDataQualityNoAttachmentsExportCSV(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	req := httptest.NewRequest(http.MethodGet, "/reports/data-quality/export-no-attachments.csv", nil)
+	rec := httptest.NewRecorder()
+	h.ReportsDataQualityNoAttachmentsExportCSV(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
+	}
+	records, err := csv.NewReader(rec.Body).ReadAll()
+	if err != nil {
+		t.Fatalf("parse CSV: %v", err)
+	}
+	if len(records) == 0 || !csvRowsContain(records[:1], []string{"Part Number", "Description", "Category"}) {
+		t.Fatalf("header row = %v, want [Part Number Name Category]", records)
+	}
+	found := false
+	for _, row := range records[1:] {
+		if len(row) > 0 && row[0] == "BUY-1002" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("rows = %v, want a row starting with BUY-1002", records[1:])
+	}
+}
+
+// TestIntegration_ReportsDataQualityMissingSupplierExportCSV verifies the
+// missing-default-supplier CSV export's header and its single data row (#815).
+func TestIntegration_ReportsDataQualityMissingSupplierExportCSV(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	req := httptest.NewRequest(http.MethodGet, "/reports/data-quality/export-missing-supplier.csv", nil)
+	rec := httptest.NewRecorder()
+	h.ReportsDataQualityMissingSupplierExportCSV(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
+	}
+	records, err := csv.NewReader(rec.Body).ReadAll()
+	if err != nil {
+		t.Fatalf("parse CSV: %v", err)
+	}
+	if len(records) == 0 || !csvRowsContain(records[:1], []string{"Part Number", "Description", "Category"}) {
+		t.Fatalf("header row = %v, want [Part Number Name Category]", records)
+	}
+	dataRows := records[1:]
+	if len(dataRows) != 1 || len(dataRows[0]) == 0 || dataRows[0][0] != "BUY-1003" {
+		t.Errorf("data rows = %v, want exactly one row starting with BUY-1003", dataRows)
+	}
+}
+
+// TestIntegration_ReportsDataQualityStaleRollupExportCSV verifies the
+// no/stale-rollup CSV export's header and a pinned data row (#815).
+func TestIntegration_ReportsDataQualityStaleRollupExportCSV(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	req := httptest.NewRequest(http.MethodGet, "/reports/data-quality/export-stale-rollup.csv", nil)
+	rec := httptest.NewRecorder()
+	h.ReportsDataQualityStaleRollupExportCSV(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body.String())
+	}
+	records, err := csv.NewReader(rec.Body).ReadAll()
+	if err != nil {
+		t.Fatalf("parse CSV: %v", err)
+	}
+	if len(records) == 0 || !csvRowsContain(records[:1], []string{"Part Number", "Description", "Category"}) {
+		t.Fatalf("header row = %v, want [Part Number Name Category]", records)
+	}
+	found := false
+	for _, row := range records[1:] {
+		if len(row) > 0 && row[0] == "RAW-1002" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("rows = %v, want a row starting with RAW-1002", records[1:])
+	}
+}
+
+// TestIntegration_UtilitiesChecksRun runs every Settings → Utilities data-quality
+// check against ArxDev and fails on any query error — these queries have no other
+// live-DB coverage, so a malformed SQL string would otherwise only surface at runtime.
+func TestIntegration_UtilitiesChecksRun(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+	for _, check := range []func(context.Context) (utilCheck, error){
+		h.checkDeadLinks, h.checkSoftDeletedAttachmentPointers, h.checkPOActiveDrift,
+	} {
+		if c, err := check(ctx); err != nil {
+			t.Errorf("%s: %v", c.Title, err)
+		}
 	}
 }

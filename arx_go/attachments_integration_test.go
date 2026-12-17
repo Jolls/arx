@@ -15,6 +15,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"arx/internal/urlutil"
 )
 
 // partAttachmentRow is the stored state of one part_attachment row.
@@ -480,4 +483,812 @@ func TestIntegration_SharedRoot_SupplierReplaceKeepsPartLinkedFile(t *testing.T)
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("file still linked by a part attachment was removed: %v", err)
 	}
+}
+
+// seedThrowawayAttachment inserts a throwaway part_attachment row (via
+// InsertReturningID)
+// and returns its id and a cleanup that hard-deletes it. Shared by the
+// #809/#821 attachment tests below.
+func seedThrowawayAttachment(t *testing.T, h *Handler, ctx context.Context, partID int, fileName, category string) (id int, cleanup func()) {
+	t.Helper()
+	if err := h.queryRowContext(ctx, `INSERT INTO part_attachment (part_id, file_name, category, sort_order) VALUES ($1,$2,$3,1) RETURNING id`, partID, fileName, category).Scan(&id); err != nil {
+		t.Fatalf("seed part_attachment: %v", err)
+	}
+	return id, func() {
+		_, _ = h.execContext(ctx, `DELETE FROM part_attachment WHERE id=$1`, id)
+	}
+}
+
+// deleteAttachmentRow / deleteCompanyAttachmentRow hard-delete one attachment row,
+// clearing any parent primary pointer at it first (see deletePartAttachments).
+func deleteAttachmentRow(ctx context.Context, h *Handler, attID int) {
+	_, _ = h.execContext(ctx, `UPDATE part SET primary_attachment_id=NULL WHERE primary_attachment_id=$1`, attID)
+	_, _ = h.execContext(ctx, `DELETE FROM part_attachment WHERE id=$1`, attID)
+}
+
+func deleteCompanyAttachmentRow(ctx context.Context, h *Handler, attID int) {
+	_, _ = h.execContext(ctx, `UPDATE company SET primary_attachment_id=NULL WHERE primary_attachment_id=$1`, attID)
+	_, _ = h.execContext(ctx, `DELETE FROM company_attachment WHERE supplier_attachment_id=$1`, attID)
+}
+
+// TestIntegration_ResolveAttachmentFileInput exercises resolveAttachmentFileInput's
+// manual-link, import, move, collision, link-existing, replace-in-place, and
+// part-not-found branches (#809).
+
+func TestIntegration_ResolveAttachmentFileInput(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	partID, partNumber, partCleanup := seedThrowawayPart(t, h, ctx, "809")
+	defer partCleanup()
+	wantName := buildAttachmentFileName(partNumber, "A", "Integration Test Part", "Datasheet", ".txt")
+
+	t.Run("manual_filfilename_no_import", func(t *testing.T) {
+		req := postForm("/x", url.Values{"FILFileName": {"http://example.com/foo.pdf"}})
+		result := h.resolveAttachmentFileInput(ctx, req, 999999999, "A", "Datasheet", "", "", nil, true)
+		if result.FileName != urlutil.NormalizeLink("http://example.com/foo.pdf") {
+			t.Errorf("FileName = %q, want normalized manual link", result.FileName)
+		}
+		if result.Collision != nil || result.ErrMsg != "" {
+			t.Errorf("unexpected side fields: %+v", result)
+		}
+	})
+
+	t.Run("doc_control_root_not_configured", func(t *testing.T) {
+		orig := h.cfg().DocControlRoot
+		h.cfg().DocControlRoot = ""
+		defer func() { h.cfg().DocControlRoot = orig }()
+		req := postMultipart(t, "/x", url.Values{}, "upload_file", "path.txt", []byte("x"))
+		upload := multipartUploadSource(attachmentUploads(req, "upload_file")[0])
+		result := h.resolveAttachmentFileInput(ctx, req, partID, "A", "Datasheet", "", "", &upload, true)
+		if result.ErrMsg != "DOC_CONTROL_ROOT is not configured; cannot import files." {
+			t.Errorf("ErrMsg = %q", result.ErrMsg)
+		}
+	})
+
+	t.Run("fresh_import_copy", func(t *testing.T) {
+		docRoot := tempDocControlRoot(t, h)
+		req := postMultipart(t, "/x", url.Values{}, "upload_file", "test.txt", []byte("hello world"))
+		upload := multipartUploadSource(attachmentUploads(req, "upload_file")[0])
+		result := h.resolveAttachmentFileInput(ctx, req, partID, "A", "Datasheet", "", "", &upload, true)
+		if result.ErrMsg != "" {
+			t.Fatalf("unexpected ErrMsg: %s", result.ErrMsg)
+		}
+		if result.FileName != "LOCAL:"+wantName {
+			t.Errorf("FileName = %q, want %q", result.FileName, "LOCAL:"+wantName)
+		}
+		gotBytes, err := os.ReadFile(filepath.Join(docRoot, wantName))
+		if err != nil {
+			t.Fatalf("read copied file: %v", err)
+		}
+		if string(gotBytes) != "hello world" {
+			t.Errorf("copied file contents = %q, want %q", gotBytes, "hello world")
+		}
+	})
+
+	t.Run("import_collision", func(t *testing.T) {
+		docRoot := tempDocControlRoot(t, h)
+		if err := os.WriteFile(filepath.Join(docRoot, wantName), []byte("original bytes"), 0644); err != nil {
+			t.Fatalf("pre-create target: %v", err)
+		}
+		req := postMultipart(t, "/x", url.Values{}, "upload_file", "test.txt", []byte("new bytes"))
+		upload := multipartUploadSource(attachmentUploads(req, "upload_file")[0])
+		result := h.resolveAttachmentFileInput(ctx, req, partID, "A", "Datasheet", "", "", &upload, true)
+		if result.Collision == nil {
+			t.Fatalf("expected Collision, got nil (result=%+v)", result)
+		}
+		if result.Collision["Name"] != wantName {
+			t.Errorf("Collision = %+v, want Name=%q", result.Collision, wantName)
+		}
+		if result.FileName != "" {
+			t.Errorf("expected empty FileName on collision, got %+v", result)
+		}
+		gotBytes, err := os.ReadFile(filepath.Join(docRoot, wantName))
+		if err != nil {
+			t.Fatalf("read target: %v", err)
+		}
+		if string(gotBytes) != "original bytes" {
+			t.Errorf("target file was modified: got %q, want %q", gotBytes, "original bytes")
+		}
+	})
+
+	t.Run("link_existing_skips_copy", func(t *testing.T) {
+		docRoot := tempDocControlRoot(t, h)
+		if err := os.WriteFile(filepath.Join(docRoot, wantName), []byte("hello"), 0644); err != nil {
+			t.Fatalf("pre-create target: %v", err)
+		}
+		req := postForm("/x", url.Values{"link_existing": {"1"}, "link_name": {wantName}})
+		result := h.resolveAttachmentFileInput(ctx, req, partID, "A", "Datasheet", "", "", nil, true)
+		if result.FileName != "LOCAL:"+wantName {
+			t.Errorf("FileName = %q, want %q", result.FileName, "LOCAL:"+wantName)
+		}
+		gotBytes, err := os.ReadFile(filepath.Join(docRoot, wantName))
+		if err != nil || string(gotBytes) != "hello" {
+			t.Errorf("linked file bytes changed: got %q err %v, want unchanged %q", gotBytes, err, "hello")
+		}
+	})
+
+	t.Run("link_existing_rejects_path_traversal", func(t *testing.T) {
+		tempDocControlRoot(t, h)
+		req := postForm("/x", url.Values{"link_existing": {"1"}, "link_name": {`..\..\evil.txt`}})
+		result := h.resolveAttachmentFileInput(ctx, req, partID, "A", "Datasheet", "", "", nil, true)
+		if result.ErrMsg == "" {
+			t.Fatalf("expected ErrMsg for path-traversal link_name, got %+v", result)
+		}
+	})
+
+	t.Run("replace_name_uses_replace_local_file", func(t *testing.T) {
+		docRoot := tempDocControlRoot(t, h)
+		if err := os.WriteFile(filepath.Join(docRoot, wantName), []byte("old bytes"), 0644); err != nil {
+			t.Fatalf("pre-create target: %v", err)
+		}
+		req := postMultipart(t, "/x", url.Values{}, "upload_file", "test.txt", []byte("new bytes"))
+		upload := multipartUploadSource(attachmentUploads(req, "upload_file")[0])
+		result := h.resolveAttachmentFileInput(ctx, req, partID, "A", "Datasheet", "", wantName, &upload, true)
+		if result.Collision != nil {
+			t.Errorf("expected no Collision, got %+v", result.Collision)
+		}
+		if result.FileName != "LOCAL:"+wantName {
+			t.Errorf("FileName = %q, want %q", result.FileName, "LOCAL:"+wantName)
+		}
+		gotBytes, err := os.ReadFile(filepath.Join(docRoot, wantName))
+		if err != nil {
+			t.Fatalf("read target: %v", err)
+		}
+		if string(gotBytes) != "new bytes" {
+			t.Errorf("target file contents = %q, want %q (should be swapped in place)", gotBytes, "new bytes")
+		}
+	})
+
+	t.Run("part_not_found", func(t *testing.T) {
+		tempDocControlRoot(t, h)
+		req := postMultipart(t, "/x", url.Values{}, "upload_file", "path.txt", []byte("x"))
+		upload := multipartUploadSource(attachmentUploads(req, "upload_file")[0])
+		result := h.resolveAttachmentFileInput(ctx, req, 999999999, "A", "Datasheet", "", "", &upload, true)
+		if !strings.HasPrefix(result.ErrMsg, "Error loading part: ") {
+			t.Errorf("ErrMsg = %q, want prefix %q", result.ErrMsg, "Error loading part: ")
+		}
+	})
+}
+
+// TestIntegration_AttachmentDuplicateHash exercises the #71 content-hash
+// dedup flow end to end: hash populated on create, a duplicate link warned
+// on (not saved) and dismissible via confirm_duplicate, soft-deleted rows
+// excluded from comparison, a metadata-only edit leaving hash untouched, and
+// part_attachment/company_attachment checked independently of each other.
+func TestIntegration_AttachmentDuplicateHash(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	link := "http://example.test/dup-71-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+
+	partA, _, cleanupA := seedThrowawayPart(t, h, ctx, "71a")
+	defer cleanupA()
+	partB, _, cleanupB := seedThrowawayPart(t, h, ctx, "71b")
+	defer cleanupB()
+	partC, _, cleanupC := seedThrowawayPart(t, h, ctx, "71c")
+	defer cleanupC()
+
+	attVals := url.Values{"FILFileName": {link}, "FILPNRev": {"A"}, "category": {"itest-71"}}
+
+	// 1. First create succeeds and gets a hash.
+	rec := httptest.NewRecorder()
+	h.PartAttachmentCreate(rec, withID(postForm(fmt.Sprintf("/part/%d/attachments", partA), attVals), partA))
+	assert302(t, "PartAttachmentCreate (first)", rec)
+
+	var attIDA int
+	if err := h.queryRowContext(ctx,
+		`SELECT MAX(id) FROM part_attachment WHERE part_id=$1`, partA,
+	).Scan(&attIDA); err != nil || attIDA == 0 {
+		t.Fatalf("could not retrieve first attachment id: %v", err)
+	}
+	defer func() {
+		deleteAttachmentRow(ctx, h, attIDA)
+	}()
+
+	var hashA sql.NullString
+	if err := h.queryRowContext(ctx,
+		`SELECT hash FROM part_attachment WHERE id=$1`, attIDA,
+	).Scan(&hashA); err != nil {
+		t.Fatalf("select hash: %v", err)
+	}
+	if !hashA.Valid || len(hashA.String) != 64 {
+		t.Fatalf("hash after first create = %+v, want a 64-char hash", hashA)
+	}
+
+	// 2. company_attachment is checked independently of part_attachment: the
+	// same link is not flagged there even while rowA is active.
+	companyName := "ITEST-71-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	var companyID int
+	if err := h.queryRowContext(ctx,
+		`INSERT INTO company (name, is_active) VALUES ($1,TRUE) RETURNING id`, companyName,
+	).Scan(&companyID); err != nil {
+		t.Fatalf("seed company: %v", err)
+	}
+	defer func() {
+		_, _ = h.execContext(ctx, `DELETE FROM company WHERE id=$1`, companyID)
+	}()
+
+	rec = httptest.NewRecorder()
+	h.SupplierAttachmentCreate(rec, withID(postForm(fmt.Sprintf("/supplier/%d/attachments", companyID),
+		url.Values{"file_path": {link}}), companyID))
+	assert302(t, "SupplierAttachmentCreate (cross-table independence)", rec)
+
+	var companyAttID int
+	if err := h.queryRowContext(ctx,
+		`SELECT MAX(supplier_attachment_id) FROM company_attachment WHERE supplier_id=$1`, companyID,
+	).Scan(&companyAttID); err != nil || companyAttID == 0 {
+		t.Fatalf("could not retrieve company attachment id: %v", err)
+	}
+	defer func() {
+		deleteCompanyAttachmentRow(ctx, h, companyAttID)
+	}()
+
+	// 3. Same URL on a different part is flagged, not saved.
+	rec = httptest.NewRecorder()
+	h.PartAttachmentCreate(rec, withID(postForm(fmt.Sprintf("/part/%d/attachments", partB), attVals), partB))
+	assertStatus(t, "PartAttachmentCreate (duplicate)", rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), "identical to an attachment") {
+		t.Errorf("expected duplicate-warning banner text, got body: %s", rec.Body.String())
+	}
+	var countB int
+	if err := h.queryRowContext(ctx,
+		`SELECT COUNT(*) FROM part_attachment WHERE part_id=$1`, partB,
+	).Scan(&countB); err != nil {
+		t.Fatalf("count part B attachments: %v", err)
+	}
+	if countB != 0 {
+		t.Errorf("part B attachment count = %d, want 0 (duplicate must not be saved)", countB)
+	}
+
+	// 4. Re-posting with confirm_duplicate=1 saves it, with the same hash.
+	confirmVals := url.Values{"FILFileName": {link}, "FILPNRev": {"A"}, "category": {"itest-71"}, "confirm_duplicate": {"1"}}
+	rec = httptest.NewRecorder()
+	h.PartAttachmentCreate(rec, withID(postForm(fmt.Sprintf("/part/%d/attachments", partB), confirmVals), partB))
+	assert302(t, "PartAttachmentCreate (confirm_duplicate)", rec)
+
+	var attIDB int
+	var hashB sql.NullString
+	if err := h.queryRowContext(ctx,
+		`SELECT id, hash FROM part_attachment WHERE part_id=$1`, partB,
+	).Scan(&attIDB, &hashB); err != nil {
+		t.Fatalf("select part B attachment: %v", err)
+	}
+	defer func() {
+		deleteAttachmentRow(ctx, h, attIDB)
+	}()
+	if hashB.String != hashA.String {
+		t.Errorf("hash after confirm_duplicate = %q, want %q (same link)", hashB.String, hashA.String)
+	}
+
+	// 5. Soft-deleting every existing active row with this hash means a new
+	// create with the same link is no longer flagged.
+	if _, err := h.execContext(ctx,
+		`UPDATE part_attachment SET is_active=FALSE WHERE id IN ($1,$2)`,
+		attIDA, attIDB,
+	); err != nil {
+		t.Fatalf("soft-delete attIDA/attIDB: %v", err)
+	}
+
+	rec = httptest.NewRecorder()
+	h.PartAttachmentCreate(rec, withID(postForm(fmt.Sprintf("/part/%d/attachments", partC), attVals), partC))
+	assert302(t, "PartAttachmentCreate (after soft-delete)", rec)
+
+	var attIDC int
+	if err := h.queryRowContext(ctx,
+		`SELECT MAX(id) FROM part_attachment WHERE part_id=$1`, partC,
+	).Scan(&attIDC); err != nil || attIDC == 0 {
+		t.Fatalf("could not retrieve third attachment id: %v", err)
+	}
+	defer func() {
+		deleteAttachmentRow(ctx, h, attIDC)
+	}()
+
+	// 6. A metadata-only edit (comment change, same link) leaves hash untouched.
+	var hashCBefore sql.NullString
+	if err := h.queryRowContext(ctx,
+		`SELECT hash FROM part_attachment WHERE id=$1`, attIDC,
+	).Scan(&hashCBefore); err != nil {
+		t.Fatalf("select hash before update: %v", err)
+	}
+
+	rec = httptest.NewRecorder()
+	h.PartAttachmentUpdate(rec, withIDAndAttID(postForm(fmt.Sprintf("/part/%d/attachments/%d", partC, attIDC),
+		url.Values{"FILFileName": {link}, "FILPNRev": {"A"}, "category": {"itest-71"}, "comment": {"metadata only"}}),
+		partC, attIDC))
+	assert302(t, "PartAttachmentUpdate (metadata only)", rec)
+
+	var hashCAfter sql.NullString
+	if err := h.queryRowContext(ctx,
+		`SELECT hash FROM part_attachment WHERE id=$1`, attIDC,
+	).Scan(&hashCAfter); err != nil {
+		t.Fatalf("select hash after update: %v", err)
+	}
+	if hashCAfter.String != hashCBefore.String {
+		t.Errorf("hash changed after metadata-only edit: before %q, after %q", hashCBefore.String, hashCAfter.String)
+	}
+
+	// 7. Replacing a file's content in place — a re-upload that happens to
+	// generate the same name as the current file (same part/rev/category/ext)
+	// — must still recompute hash, even though the file_name column itself
+	// doesn't change.
+	partD, _, cleanupD := seedThrowawayPart(t, h, ctx, "71d")
+	defer cleanupD()
+	tempDocControlRoot(t, h)
+
+	rec = httptest.NewRecorder()
+	h.PartAttachmentCreate(rec, withID(postMultipart(t, fmt.Sprintf("/part/%d/attachments", partD),
+		url.Values{"FILPNRev": {"A"}, "category": {"itest-71-inplace"}}, "upload_file", "orig.txt", []byte("original bytes")),
+		partD))
+	assert302(t, "PartAttachmentCreate (file, for in-place replace test)", rec)
+
+	var attIDD int
+	var hashDBefore sql.NullString
+	if err := h.queryRowContext(ctx,
+		`SELECT id, hash FROM part_attachment WHERE part_id=$1`, partD,
+	).Scan(&attIDD, &hashDBefore); err != nil {
+		t.Fatalf("select part D attachment: %v", err)
+	}
+	defer func() {
+		deleteAttachmentRow(ctx, h, attIDD)
+	}()
+
+	rec = httptest.NewRecorder()
+	h.PartAttachmentUpdate(rec, withIDAndAttID(postMultipart(t, fmt.Sprintf("/part/%d/attachments/%d", partD, attIDD),
+		url.Values{"FILPNRev": {"A"}, "category": {"itest-71-inplace"}}, "upload_file", "new.txt", []byte("replaced bytes")),
+		partD, attIDD))
+	assert302(t, "PartAttachmentUpdate (in-place replace)", rec)
+
+	var hashDAfter sql.NullString
+	if err := h.queryRowContext(ctx,
+		`SELECT hash FROM part_attachment WHERE id=$1`, attIDD,
+	).Scan(&hashDAfter); err != nil {
+		t.Fatalf("select hash after in-place replace: %v", err)
+	}
+	wantHash := hashBytes([]byte("replaced bytes"))
+	if hashDAfter.String != wantHash {
+		t.Errorf("hash after in-place replace = %q, want %q (sha256 of new content, not %q)", hashDAfter.String, wantHash, hashDBefore.String)
+	}
+}
+
+// TestIntegration_AttachmentCreateEmptyFileNameNoop exercises (#442): canceling
+// a duplicate-hash warning on a manually-linked (non-imported) file/URL posts
+// back with no FILFileName (the Cancel form has no discard_import field for
+// that case), and PartAttachmentCreate must treat that as a no-op rather than
+// inserting a blank attachment row.
+func TestIntegration_AttachmentCreateEmptyFileNameNoop(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	partID, _, cleanupPart := seedThrowawayPart(t, h, ctx, "442")
+	defer cleanupPart()
+
+	var countBefore int
+	if err := h.queryRowContext(ctx,
+		`SELECT COUNT(*) FROM part_attachment WHERE part_id=$1`, partID,
+	).Scan(&countBefore); err != nil {
+		t.Fatalf("count before: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	h.PartAttachmentCreate(rec, withID(postForm(fmt.Sprintf("/part/%d/attachments", partID), url.Values{}), partID))
+	assert302(t, "PartAttachmentCreate (empty FILFileName, cancel no-op)", rec)
+
+	var countAfter int
+	if err := h.queryRowContext(ctx,
+		`SELECT COUNT(*) FROM part_attachment WHERE part_id=$1`, partID,
+	).Scan(&countAfter); err != nil {
+		t.Fatalf("count after: %v", err)
+	}
+	if countAfter != countBefore {
+		t.Errorf("part_attachment count after empty-FILFileName post = %d, want %d (no row inserted)", countAfter, countBefore)
+	}
+}
+
+// TestIntegration_DeleteAttachmentFileIfUnshared exercises the shared-attachment
+// consolidation-on-delete check for both the part_attachment and company_attachment
+// tables (#809) — in particular the orphan-risk case: a file still referenced by
+// another active row must survive deletion of this row's reference to it.
+func TestIntegration_DeleteAttachmentFileIfUnshared(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	seedPart := func(t *testing.T) (partID int, cleanup func()) {
+		id, _, cl := seedThrowawayPart(t, h, ctx, "809")
+		return id, cl
+	}
+	seedAttachment := func(t *testing.T, partID int, fileName string) (attID int, cleanup func()) {
+		return seedThrowawayAttachment(t, h, ctx, partID, fileName, "Test")
+	}
+
+	t.Run("not_shared_removes_file", func(t *testing.T) {
+		docRoot := t.TempDir()
+		partID, cleanupPart := seedPart(t)
+		defer cleanupPart()
+		const name = "unshared.txt"
+		attID, cleanupAtt := seedAttachment(t, partID, "LOCAL:"+name)
+		defer cleanupAtt()
+		if err := os.WriteFile(filepath.Join(docRoot, name), []byte("x"), 0644); err != nil {
+			t.Fatalf("write file: %v", err)
+		}
+		if err := deleteAttachmentFileIfUnshared(ctx, h.attachments().PartFileInUse, attID, "LOCAL:"+name, docRoot, name); err != nil {
+			t.Fatalf("deleteAttachmentFileIfUnshared: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(docRoot, name)); !os.IsNotExist(err) {
+			t.Errorf("expected file removed, stat err = %v", err)
+		}
+	})
+
+	t.Run("shared_preserves_file", func(t *testing.T) {
+		docRoot := t.TempDir()
+		partID, cleanupPart := seedPart(t)
+		defer cleanupPart()
+		const name = "shared.txt"
+		att1, cleanup1 := seedAttachment(t, partID, "LOCAL:"+name)
+		defer cleanup1()
+		_, cleanup2 := seedAttachment(t, partID, "LOCAL:"+name)
+		defer cleanup2()
+		if err := os.WriteFile(filepath.Join(docRoot, name), []byte("x"), 0644); err != nil {
+			t.Fatalf("write file: %v", err)
+		}
+		if err := deleteAttachmentFileIfUnshared(ctx, h.attachments().PartFileInUse, att1, "LOCAL:"+name, docRoot, name); err != nil {
+			t.Fatalf("deleteAttachmentFileIfUnshared: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(docRoot, name)); err != nil {
+			t.Errorf("expected file preserved (still shared), stat err = %v", err)
+		}
+	})
+
+	t.Run("inactive_sharer_does_not_count", func(t *testing.T) {
+		docRoot := t.TempDir()
+		partID, cleanupPart := seedPart(t)
+		defer cleanupPart()
+		const name = "inactive-sharer.txt"
+		att1, cleanup1 := seedAttachment(t, partID, "LOCAL:"+name)
+		defer cleanup1()
+		att2, cleanup2 := seedAttachment(t, partID, "LOCAL:"+name)
+		defer cleanup2()
+		if _, err := h.execContext(ctx, `UPDATE part_attachment SET is_active=FALSE WHERE id=$1`, att2); err != nil {
+			t.Fatalf("soft-delete second row: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(docRoot, name), []byte("x"), 0644); err != nil {
+			t.Fatalf("write file: %v", err)
+		}
+		if err := deleteAttachmentFileIfUnshared(ctx, h.attachments().PartFileInUse, att1, "LOCAL:"+name, docRoot, name); err != nil {
+			t.Fatalf("deleteAttachmentFileIfUnshared: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(docRoot, name)); !os.IsNotExist(err) {
+			t.Errorf("expected file removed (inactive sharer shouldn't count), stat err = %v", err)
+		}
+	})
+
+	t.Run("already_gone_file_not_error", func(t *testing.T) {
+		docRoot := t.TempDir()
+		partID, cleanupPart := seedPart(t)
+		defer cleanupPart()
+		const name = "never-existed.txt"
+		attID, cleanupAtt := seedAttachment(t, partID, "LOCAL:"+name)
+		defer cleanupAtt()
+		if err := deleteAttachmentFileIfUnshared(ctx, h.attachments().PartFileInUse, attID, "LOCAL:"+name, docRoot, name); err != nil {
+			t.Errorf("expected nil error for already-gone file, got %v", err)
+		}
+	})
+
+	t.Run("table_agnostic_supplier_side", func(t *testing.T) {
+		docRoot := t.TempDir()
+		supplierName := "ITEST-809-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+		var supplierID int
+		if err := h.queryRowContext(ctx,
+			`INSERT INTO company (name, is_active) VALUES ($1,TRUE) RETURNING id`, supplierName,
+		).Scan(&supplierID); err != nil {
+			t.Fatalf("seed company: %v", err)
+		}
+		const name = "supplier-file.txt"
+		var attID int
+		if err := h.queryRowContext(ctx,
+			`INSERT INTO company_attachment (supplier_id, file_path) VALUES ($1,$2) RETURNING supplier_attachment_id`,
+			supplierID, "LOCAL:"+name,
+		).Scan(&attID); err != nil {
+			t.Fatalf("seed company_attachment: %v", err)
+		}
+		defer func() {
+			_, _ = h.execContext(ctx, `DELETE FROM company_attachment WHERE supplier_attachment_id=$1`, attID)
+			_, _ = h.execContext(ctx, `DELETE FROM company WHERE id=$1`, supplierID)
+		}()
+		if err := os.WriteFile(filepath.Join(docRoot, name), []byte("x"), 0644); err != nil {
+			t.Fatalf("write file: %v", err)
+		}
+		if err := deleteAttachmentFileIfUnshared(ctx, h.attachments().CompanyFileInUse, attID, "LOCAL:"+name, docRoot, name); err != nil {
+			t.Fatalf("deleteAttachmentFileIfUnshared: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(docRoot, name)); !os.IsNotExist(err) {
+			t.Errorf("expected file removed, stat err = %v", err)
+		}
+	})
+}
+
+// TestIntegration_SetPrimaryAttachment exercises SetPartPrimary / SetCompanyPrimary set/clear
+// logic for both the part and supplier (company) primary-attachment pointer (#809).
+func TestIntegration_SetPrimaryAttachment(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	t.Run("set_and_clear_on_part", func(t *testing.T) {
+		partID, _, partCleanup := seedThrowawayPart(t, h, ctx, "809")
+		defer partCleanup()
+		attID, attCleanup := seedThrowawayAttachment(t, h, ctx, partID, "LOCAL:primary-test.txt", "Test")
+		defer attCleanup()
+
+		if err := h.attachments().SetPartPrimary(ctx, partID, &attID); err != nil {
+			t.Fatalf("SetPartPrimary(set): %v", err)
+		}
+		var gotPrimary sql.NullInt64
+		if err := h.queryRowContext(ctx, `SELECT primary_attachment_id FROM part WHERE id=$1`, partID).Scan(&gotPrimary); err != nil {
+			t.Fatalf("select primary_attachment_id: %v", err)
+		}
+		if !gotPrimary.Valid || int(gotPrimary.Int64) != attID {
+			t.Errorf("primary_attachment_id = %+v, want %d", gotPrimary, attID)
+		}
+
+		if err := h.attachments().SetPartPrimary(ctx, partID, nil); err != nil {
+			t.Fatalf("SetPartPrimary(clear): %v", err)
+		}
+		if err := h.queryRowContext(ctx, `SELECT primary_attachment_id FROM part WHERE id=$1`, partID).Scan(&gotPrimary); err != nil {
+			t.Fatalf("select primary_attachment_id after clear: %v", err)
+		}
+		if gotPrimary.Valid {
+			t.Errorf("primary_attachment_id = %+v after clear, want NULL", gotPrimary)
+		}
+	})
+
+	t.Run("set_on_supplier", func(t *testing.T) {
+		supplierName := "ITEST-809-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+		var supplierID int
+		if err := h.queryRowContext(ctx,
+			`INSERT INTO company (name, is_active) VALUES ($1,TRUE) RETURNING id`, supplierName,
+		).Scan(&supplierID); err != nil {
+			t.Fatalf("seed company: %v", err)
+		}
+		var attID int
+		defer func() {
+			_, _ = h.execContext(ctx, `DELETE FROM company_attachment WHERE supplier_attachment_id=$1`, attID)
+			_, _ = h.execContext(ctx, `DELETE FROM company WHERE id=$1`, supplierID)
+		}()
+		if err := h.queryRowContext(ctx,
+			`INSERT INTO company_attachment (supplier_id, file_path) VALUES ($1,$2) RETURNING supplier_attachment_id`,
+			supplierID, "LOCAL:supplier-primary-test.txt",
+		).Scan(&attID); err != nil {
+			t.Fatalf("seed company_attachment: %v", err)
+		}
+
+		if err := h.attachments().SetCompanyPrimary(ctx, supplierID, &attID); err != nil {
+			t.Fatalf("SetCompanyPrimary: %v", err)
+		}
+		var gotPrimary sql.NullInt64
+		if err := h.queryRowContext(ctx, `SELECT primary_attachment_id FROM company WHERE id=$1`, supplierID).Scan(&gotPrimary); err != nil {
+			t.Fatalf("select primary_attachment_id: %v", err)
+		}
+		if !gotPrimary.Valid || int(gotPrimary.Int64) != attID {
+			t.Errorf("primary_attachment_id = %+v, want %d", gotPrimary, attID)
+		}
+	})
+
+	t.Run("noop_on_nonexistent_parent", func(t *testing.T) {
+		if err := h.attachments().SetPartPrimary(ctx, 999999999, nil); err != nil {
+			t.Errorf("expected nil error for nonexistent parentID, got %v", err)
+		}
+	})
+}
+
+// TestIntegration_AutoPrimaryAttachment covers #121: the first attachment on a part
+// or supplier becomes its primary, later ones don't displace it, and deleting the
+// primary promotes the next active attachment (or clears it when none remain).
+func TestIntegration_AutoPrimaryAttachment(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	primaryOf := func(t *testing.T, table string, id int) sql.NullInt64 {
+		t.Helper()
+		var p sql.NullInt64
+		if err := h.queryRowContext(ctx, fmt.Sprintf(`SELECT primary_attachment_id FROM %s WHERE id=$1`, table), id).Scan(&p); err != nil {
+			t.Fatalf("select primary_attachment_id: %v", err)
+		}
+		return p
+	}
+	wantPrimary := func(t *testing.T, label, table string, id int, want int) {
+		t.Helper()
+		got := primaryOf(t, table, id)
+		if want == 0 {
+			if got.Valid {
+				t.Errorf("%s: primary = %d, want NULL", label, got.Int64)
+			}
+			return
+		}
+		if !got.Valid || int(got.Int64) != want {
+			t.Errorf("%s: primary = %+v, want %d", label, got, want)
+		}
+	}
+
+	t.Run("part", func(t *testing.T) {
+		partID, _, partCleanup := seedThrowawayPart(t, h, ctx, "121")
+		defer partCleanup()
+		defer deletePartAttachments(ctx, h, partID)
+
+		insert := func(name, category string) int {
+			t.Helper()
+			sortOrder := 1
+			if err := h.insertAttachmentRow(ctx, partID, name, "A", category, &sortOrder, "", nil, nil, ""); err != nil {
+				t.Fatalf("insertAttachmentRow: %v", err)
+			}
+			var id int
+			if err := h.queryRowContext(ctx, `SELECT MAX(id) FROM part_attachment WHERE part_id=$1`, partID).Scan(&id); err != nil {
+				t.Fatalf("select new attachment id: %v", err)
+			}
+			return id
+		}
+		remove := func(attID int) {
+			t.Helper()
+			rec := httptest.NewRecorder()
+			h.PartAttachmentDelete(rec, withIDAndAttID(
+				postForm(fmt.Sprintf("/part/%d/attachments/%d/delete", partID, attID), url.Values{}), partID, attID))
+			assert302(t, "PartAttachmentDelete", rec)
+		}
+
+		first := insert("LOCAL:auto-primary-1.txt", "Test")
+		wantPrimary(t, "after first insert", "part", partID, first)
+
+		second := insert("LOCAL:auto-primary-2.txt", "Test")
+		wantPrimary(t, "after second insert", "part", partID, first)
+
+		insert("LOCAL:auto-primary-thumb.png", thumbnailCategory)
+		wantPrimary(t, "generated thumbnail does not displace", "part", partID, first)
+
+		remove(first)
+		wantPrimary(t, "after deleting primary", "part", partID, second)
+
+		remove(second)
+		wantPrimary(t, "only a generated thumbnail left", "part", partID, 0)
+	})
+
+	t.Run("supplier", func(t *testing.T) {
+		var supplierID int
+		if err := h.queryRowContext(ctx,
+			`INSERT INTO company (name, is_active) VALUES ($1,TRUE) RETURNING id`,
+			"ITEST-121-"+strconv.FormatInt(time.Now().UnixNano(), 10),
+		).Scan(&supplierID); err != nil {
+			t.Fatalf("seed company: %v", err)
+		}
+		defer func() {
+			_, _ = h.execContext(ctx, `UPDATE company SET primary_attachment_id=NULL WHERE id=$1`, supplierID)
+			_, _ = h.execContext(ctx, `DELETE FROM company_attachment WHERE supplier_id=$1`, supplierID)
+			_, _ = h.execContext(ctx, `DELETE FROM company WHERE id=$1`, supplierID)
+		}()
+
+		insert := func(link string) int {
+			t.Helper()
+			rec := httptest.NewRecorder()
+			h.SupplierAttachmentCreate(rec, withID(postForm(fmt.Sprintf("/supplier/%d/attachments", supplierID),
+				url.Values{"file_path": {link}}), supplierID))
+			assert302(t, "SupplierAttachmentCreate", rec)
+			var id int
+			if err := h.queryRowContext(ctx,
+				`SELECT MAX(supplier_attachment_id) FROM company_attachment WHERE supplier_id=$1`, supplierID).Scan(&id); err != nil {
+				t.Fatalf("select new attachment id: %v", err)
+			}
+			return id
+		}
+		remove := func(attID int) {
+			t.Helper()
+			rec := httptest.NewRecorder()
+			h.SupplierAttachmentDelete(rec, withIDAndAttID(
+				postForm(fmt.Sprintf("/supplier/%d/attachments/%d/delete", supplierID, attID), url.Values{}), supplierID, attID))
+			assert302(t, "SupplierAttachmentDelete", rec)
+		}
+
+		first := insert("LOCAL:auto-primary-supplier-1.txt")
+		wantPrimary(t, "after first insert", "company", supplierID, first)
+
+		second := insert("LOCAL:auto-primary-supplier-2.txt")
+		wantPrimary(t, "after second insert", "company", supplierID, first)
+
+		remove(first)
+		wantPrimary(t, "after deleting primary", "company", supplierID, second)
+
+		remove(second)
+		wantPrimary(t, "no active attachments left", "company", supplierID, 0)
+	})
+}
+
+// TestIntegration_UpsertGeneratedAttachment exercises upsertGeneratedAttachment's
+// find-or-create semantics directly, isolated from the PDF render pipeline (#821).
+func TestIntegration_UpsertGeneratedAttachment(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	seedPart := func(t *testing.T) (partID int, cleanup func()) {
+		id, _, partCleanup := seedThrowawayPart(t, h, ctx, "821")
+		return id, func() {
+			deletePartAttachments(ctx, h, id)
+			partCleanup()
+		}
+	}
+	seedAttachment := func(t *testing.T, partID int, fileName, category string) int {
+		id, _ := seedThrowawayAttachment(t, h, ctx, partID, fileName, category)
+		return id
+	}
+
+	t.Run("insert_path", func(t *testing.T) {
+		partID, cleanupPart := seedPart(t)
+		defer cleanupPart()
+
+		if err := h.upsertGeneratedAttachment(ctx, partID, "A", thumbnailCategory, "LOCAL:new.png", ""); err != nil {
+			t.Fatalf("upsertGeneratedAttachment: %v", err)
+		}
+		var fileName string
+		if err := h.queryRowContext(ctx,
+			`SELECT file_name FROM part_attachment WHERE part_id=$1 AND category=$2`, partID, thumbnailCategory,
+		).Scan(&fileName); err != nil {
+			t.Fatalf("select inserted row: %v", err)
+		}
+		if fileName != "LOCAL:new.png" {
+			t.Errorf("file_name = %q, want %q", fileName, "LOCAL:new.png")
+		}
+	})
+
+	t.Run("update_path_not_shared", func(t *testing.T) {
+		docRoot := tempDocControlRoot(t, h)
+		partID, cleanupPart := seedPart(t)
+		defer cleanupPart()
+		const oldName = "old-thumb.png"
+		if _, err := writeIntoDocControl(docRoot, oldName, []byte("old")); err != nil {
+			t.Fatalf("seed old file: %v", err)
+		}
+		attID := seedAttachment(t, partID, "LOCAL:"+oldName, thumbnailCategory)
+
+		if err := h.upsertGeneratedAttachment(ctx, partID, "B", thumbnailCategory, "LOCAL:new-thumb.png", ""); err != nil {
+			t.Fatalf("upsertGeneratedAttachment: %v", err)
+		}
+		var gotID int
+		var fileName string
+		if err := h.queryRowContext(ctx,
+			`SELECT id, file_name FROM part_attachment WHERE part_id=$1 AND category=$2`, partID, thumbnailCategory,
+		).Scan(&gotID, &fileName); err != nil {
+			t.Fatalf("select updated row: %v", err)
+		}
+		if gotID != attID {
+			t.Errorf("row id changed: got %d, want %d (same row updated in place)", gotID, attID)
+		}
+		if fileName != "LOCAL:new-thumb.png" {
+			t.Errorf("file_name = %q, want %q", fileName, "LOCAL:new-thumb.png")
+		}
+		if _, err := os.Stat(filepath.Join(docRoot, oldName)); !os.IsNotExist(err) {
+			t.Errorf("expected old file removed, stat err = %v", err)
+		}
+	})
+
+	t.Run("update_path_shared_old_file_preserved", func(t *testing.T) {
+		docRoot := tempDocControlRoot(t, h)
+		partID, cleanupPart := seedPart(t)
+		defer cleanupPart()
+		const sharedName = "shared-thumb.png"
+		if _, err := writeIntoDocControl(docRoot, sharedName, []byte("shared")); err != nil {
+			t.Fatalf("seed shared file: %v", err)
+		}
+		seedAttachment(t, partID, "LOCAL:"+sharedName, thumbnailCategory)
+		seedAttachment(t, partID, "LOCAL:"+sharedName, "Photo") // unrelated row sharing the same filename
+
+		if err := h.upsertGeneratedAttachment(ctx, partID, "C", thumbnailCategory, "LOCAL:fresh-thumb.png", ""); err != nil {
+			t.Fatalf("upsertGeneratedAttachment: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(docRoot, sharedName)); err != nil {
+			t.Errorf("expected shared old file preserved, stat err = %v", err)
+		}
+	})
 }

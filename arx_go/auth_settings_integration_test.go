@@ -7,12 +7,14 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/csv"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -679,4 +681,542 @@ func TestIntegration_SettingsBackup_FileSetAndSecretRows(t *testing.T) {
 	if !strings.Contains(files["part"], "ASM-1001") {
 		t.Error("part.csv lacks the seeded ASM-1001 row")
 	}
+}
+
+// TestIntegration_UserPODefaults verifies userByID scans the per-user PO defaults
+// columns (#463): admin (8001) is seeded with receiver 1003 + contact 2005; tester
+// (8002) has none (NULL → 0). Guards the new SELECT/scan and the seed alignment.
+// Read-only — no cleanup.
+func TestIntegration_UserPODefaults(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	admin, err := h.userByID(ctx, 8001)
+	if err != nil || admin == nil {
+		t.Fatalf("userByID(8001): %v", err)
+	}
+	if admin.DefaultPOReceiverID != 1003 || admin.DefaultPOContactID != 2005 {
+		t.Errorf("admin PO defaults = receiver %d / contact %d, want 1003 / 2005 (ArxDev may need reseeding)",
+			admin.DefaultPOReceiverID, admin.DefaultPOContactID)
+	}
+
+	tester, err := h.userByID(ctx, 8002)
+	if err != nil || tester == nil {
+		t.Fatalf("userByID(8002): %v", err)
+	}
+	if tester.DefaultPOReceiverID != 0 || tester.DefaultPOContactID != 0 {
+		t.Errorf("tester PO defaults = receiver %d / contact %d, want 0 / 0 (NULL columns)",
+			tester.DefaultPOReceiverID, tester.DefaultPOContactID)
+	}
+}
+
+// TestIntegration_LoginPost_ValidCredentials exercises LoginPost's normal-login
+// success branch (issue #758) — bcrypt compare, session cookie set, redirect to
+// the fallback landing route for a fresh user with no DefaultRoute. Every
+// redirect in this codebase's handlers uses http.StatusSeeOther (303), not 302.
+func TestIntegration_LoginPost_ValidCredentials(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	username := "itest-login-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	const password = "correct-horse-battery-staple"
+	if err := h.createUser(ctx, username, "Integration Test User", password, false); err != nil {
+		t.Fatalf("createUser: %v", err)
+	}
+	defer func() {
+		_, _ = h.execContext(ctx, `DELETE FROM users WHERE username=$1`, username)
+	}()
+
+	rec := httptest.NewRecorder()
+	h.LoginPost(rec, postForm("/login", url.Values{"username": {username}, "password": {password}}))
+	assertStatus(t, "LoginPost(valid)", rec, http.StatusSeeOther)
+	if loc := rec.Header().Get("Location"); loc != "/parts" {
+		t.Errorf("Location = %q, want /parts (fallback landing route)", loc)
+	}
+	if len(rec.Result().Cookies()) == 0 {
+		t.Error("no session cookie set on successful login")
+	}
+}
+
+// TestIntegration_LoginPost_InvalidPassword and TestIntegration_LoginPost_UnknownUsername
+// both hit the same "invalid username or password" branch — a wrong password for
+// a real user, and a username that doesn't exist at all.
+func TestIntegration_LoginPost_InvalidPassword(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	username := "itest-login-badpw-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := h.createUser(ctx, username, "Integration Test User", "the-real-password", false); err != nil {
+		t.Fatalf("createUser: %v", err)
+	}
+	defer func() {
+		_, _ = h.execContext(ctx, `DELETE FROM users WHERE username=$1`, username)
+	}()
+
+	rec := httptest.NewRecorder()
+	h.LoginPost(rec, postForm("/login", url.Values{"username": {username}, "password": {"wrong-password"}}))
+	assertStatus(t, "LoginPost(wrong password)", rec, http.StatusSeeOther)
+	if loc := rec.Header().Get("Location"); !strings.HasPrefix(loc, "/login?error=") {
+		t.Errorf("Location = %q, want prefix /login?error=", loc)
+	}
+}
+
+func TestIntegration_LoginPost_UnknownUsername(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	rec := httptest.NewRecorder()
+	h.LoginPost(rec, postForm("/login", url.Values{
+		"username": {"itest-nonexistent-" + strconv.FormatInt(time.Now().UnixNano(), 10)},
+		"password": {"whatever"},
+	}))
+	assertStatus(t, "LoginPost(unknown username)", rec, http.StatusSeeOther)
+	if loc := rec.Header().Get("Location"); loc != "/login?error=invalid+username+or+password" {
+		t.Errorf("Location = %q, want /login?error=invalid+username+or+password", loc)
+	}
+}
+
+// TestIntegration_SettingsUsersCreate_Success/_MissingFields cover
+// SettingsUsersCreate's two branches with a real admin in context.
+func TestIntegration_SettingsUsersCreate_Success(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	username := "itest-create-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	rec := httptest.NewRecorder()
+	h.SettingsUsersCreate(rec, adminCtx(postForm("/settings/users", url.Values{
+		"username": {username}, "display_name": {"Integration Test User"}, "password": {"a-password"},
+	})))
+	assertStatus(t, "SettingsUsersCreate", rec, http.StatusSeeOther)
+	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users" {
+		t.Errorf("Location = %q, want /settings?tab=users", loc)
+	}
+
+	var isAdmin bool
+	if err := h.queryRowContext(ctx,
+		`SELECT is_admin FROM users WHERE username=$1`, username,
+	).Scan(&isAdmin); err != nil {
+		t.Fatalf("SELECT after create: %v", err)
+	}
+	if isAdmin {
+		t.Error("user created via SettingsUsersCreate has is_admin=1, want 0 (only bootstrap creates an admin)")
+	}
+	_, _ = h.execContext(ctx, `DELETE FROM users WHERE username=$1`, username)
+}
+
+func TestIntegration_SettingsUsersCreate_MissingFields(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	username := "itest-create-missing-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	rec := httptest.NewRecorder()
+	h.SettingsUsersCreate(rec, adminCtx(postForm("/settings/users", url.Values{
+		"username": {username}, "display_name": {"Integration Test User"}, "password": {""},
+	})))
+	assertStatus(t, "SettingsUsersCreate(missing password)", rec, http.StatusSeeOther)
+	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users&error=all+fields+required" {
+		t.Errorf("Location = %q, want /settings?tab=users&error=all+fields+required", loc)
+	}
+
+	var n int
+	if err := h.queryRowContext(ctx,
+		`SELECT COUNT(*) FROM users WHERE username=$1`, username,
+	).Scan(&n); err != nil {
+		t.Fatalf("count after rejected create: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("row count for %q = %d, want 0 (no row should be inserted)", username, n)
+	}
+}
+
+// TestIntegration_SettingsUsersResetPassword_Success/_EmptyPassword cover both
+// branches of the password-reset handler.
+func TestIntegration_SettingsUsersResetPassword_Success(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	username := "itest-resetpw-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := h.createUser(ctx, username, "Integration Test User", "old-password", false); err != nil {
+		t.Fatalf("createUser: %v", err)
+	}
+	var userID int
+	if err := h.queryRowContext(ctx,
+		`SELECT id FROM users WHERE username=$1`, username,
+	).Scan(&userID); err != nil {
+		t.Fatalf("look up created user id: %v", err)
+	}
+	defer func() {
+		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
+	}()
+
+	rec := httptest.NewRecorder()
+	h.SettingsUsersResetPassword(rec, withUserID(adminCtx(postForm(
+		fmt.Sprintf("/settings/users/%d/password", userID), url.Values{"password": {"new-password"}},
+	)), userID))
+	assertStatus(t, "SettingsUsersResetPassword", rec, http.StatusSeeOther)
+
+	var hash string
+	if err := h.queryRowContext(ctx,
+		`SELECT password_hash FROM users WHERE id=$1`, userID,
+	).Scan(&hash); err != nil {
+		t.Fatalf("SELECT password_hash: %v", err)
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte("new-password")) != nil {
+		t.Error("password_hash does not match the new password after reset")
+	}
+}
+
+func TestIntegration_SettingsUsersResetPassword_EmptyPassword(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	username := "itest-resetpw-empty-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := h.createUser(ctx, username, "Integration Test User", "old-password", false); err != nil {
+		t.Fatalf("createUser: %v", err)
+	}
+	var userID int
+	var beforeHash string
+	if err := h.queryRowContext(ctx,
+		`SELECT id, password_hash FROM users WHERE username=$1`, username,
+	).Scan(&userID, &beforeHash); err != nil {
+		t.Fatalf("look up created user: %v", err)
+	}
+	defer func() {
+		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
+	}()
+
+	rec := httptest.NewRecorder()
+	h.SettingsUsersResetPassword(rec, withUserID(adminCtx(postForm(
+		fmt.Sprintf("/settings/users/%d/password", userID), url.Values{"password": {""}},
+	)), userID))
+	assertStatus(t, "SettingsUsersResetPassword(empty)", rec, http.StatusSeeOther)
+	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users&error=password+required" {
+		t.Errorf("Location = %q, want /settings?tab=users&error=password+required", loc)
+	}
+
+	var afterHash string
+	if err := h.queryRowContext(ctx,
+		`SELECT password_hash FROM users WHERE id=$1`, userID,
+	).Scan(&afterHash); err != nil {
+		t.Fatalf("SELECT password_hash after rejected reset: %v", err)
+	}
+	if afterHash != beforeHash {
+		t.Error("password_hash changed despite empty password being rejected")
+	}
+}
+
+// A password bcrypt refuses (over 72 bytes) gets the reset-failed redirect, not
+// a bare 500, and leaves the hash alone (#513).
+func TestIntegration_SettingsUsersResetPassword_TooLongPassword(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	username := "itest-resetpw-long-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := h.createUser(ctx, username, "Integration Test User", "old-password", false); err != nil {
+		t.Fatalf("createUser: %v", err)
+	}
+	var userID int
+	var beforeHash string
+	if err := h.queryRowContext(ctx,
+		`SELECT id, password_hash FROM users WHERE username=$1`, username,
+	).Scan(&userID, &beforeHash); err != nil {
+		t.Fatalf("look up created user: %v", err)
+	}
+	defer func() {
+		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
+	}()
+
+	rec := httptest.NewRecorder()
+	h.SettingsUsersResetPassword(rec, withUserID(adminCtx(postForm(
+		fmt.Sprintf("/settings/users/%d/password", userID), url.Values{"password": {strings.Repeat("x", 73)}},
+	)), userID))
+	assertStatus(t, "SettingsUsersResetPassword(too long)", rec, http.StatusSeeOther)
+	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users&error=could+not+reset+password" {
+		t.Errorf("Location = %q, want /settings?tab=users&error=could+not+reset+password", loc)
+	}
+
+	var afterHash string
+	if err := h.queryRowContext(ctx,
+		`SELECT password_hash FROM users WHERE id=$1`, userID,
+	).Scan(&afterHash); err != nil {
+		t.Fatalf("SELECT password_hash after rejected reset: %v", err)
+	}
+	if afterHash != beforeHash {
+		t.Error("password_hash changed despite the too-long password being rejected")
+	}
+}
+
+// TestIntegration_SettingsUsersToggleActive_Success flips is_active both
+// directions and confirms invalidateUserCache ran on each toggle.
+func TestIntegration_SettingsUsersToggleActive_Success(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	username := "itest-toggleactive-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := h.createUser(ctx, username, "Integration Test User", "a-password", false); err != nil {
+		t.Fatalf("createUser: %v", err)
+	}
+	var userID int
+	if err := h.queryRowContext(ctx,
+		`SELECT id FROM users WHERE username=$1`, username,
+	).Scan(&userID); err != nil {
+		t.Fatalf("look up created user id: %v", err)
+	}
+	defer func() {
+		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
+	}()
+
+	readActive := func() bool {
+		var active bool
+		if err := h.queryRowContext(ctx,
+			`SELECT is_active FROM users WHERE id=$1`, userID,
+		).Scan(&active); err != nil {
+			t.Fatalf("read is_active: %v", err)
+		}
+		return active
+	}
+	toggle := func() {
+		h.userCache[userID] = &userCacheEntry{user: &User{ID: userID}, expires: time.Now().Add(time.Minute)}
+		rec := httptest.NewRecorder()
+		h.SettingsUsersToggleActive(rec, withUserID(adminCtx(postForm(
+			fmt.Sprintf("/settings/users/%d/toggle-active", userID), url.Values{},
+		)), userID))
+		assertStatus(t, "SettingsUsersToggleActive", rec, http.StatusSeeOther)
+		if _, ok := h.userCache[userID]; ok {
+			t.Error("userCache entry still present after toggle; invalidateUserCache did not run")
+		}
+	}
+
+	if !readActive() {
+		t.Fatal("newly created user is_active = false, want true (DDL default)")
+	}
+	toggle()
+	if readActive() {
+		t.Error("is_active still true after first toggle, want false")
+	}
+	toggle()
+	if !readActive() {
+		t.Error("is_active still false after second toggle, want true")
+	}
+}
+
+func TestIntegration_SettingsUsersToggleActive_CannotDeactivateSelf(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	var before bool
+	if err := h.queryRowContext(ctx,
+		`SELECT is_active FROM users WHERE id=8001`,
+	).Scan(&before); err != nil {
+		t.Fatalf("read admin is_active: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	h.SettingsUsersToggleActive(rec, withUserID(adminCtx(postForm(
+		"/settings/users/8001/toggle-active", url.Values{},
+	)), 8001))
+	assertStatus(t, "SettingsUsersToggleActive(self)", rec, http.StatusSeeOther)
+	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users&error=cannot+deactivate+your+own+account" {
+		t.Errorf("Location = %q, want /settings?tab=users&error=cannot+deactivate+your+own+account", loc)
+	}
+
+	var after bool
+	if err := h.queryRowContext(ctx,
+		`SELECT is_active FROM users WHERE id=8001`,
+	).Scan(&after); err != nil {
+		t.Fatalf("re-read admin is_active: %v", err)
+	}
+	if after != before {
+		t.Error("admin is_active changed despite the self-deactivate guard")
+	}
+}
+
+// TestIntegration_SettingsUsersToggleApprove_Success and
+// TestIntegration_SettingsUsersToggleApproveRecords_Success mirror ToggleActive's
+// success shape for can_approve_po / can_approve_records (neither has a
+// self-guard, unlike ToggleActive/ToggleAdmin).
+func TestIntegration_SettingsUsersToggleApprove_Success(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	username := "itest-toggleapprove-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := h.createUser(ctx, username, "Integration Test User", "a-password", false); err != nil {
+		t.Fatalf("createUser: %v", err)
+	}
+	var userID int
+	if err := h.queryRowContext(ctx,
+		`SELECT id FROM users WHERE username=$1`, username,
+	).Scan(&userID); err != nil {
+		t.Fatalf("look up created user id: %v", err)
+	}
+	defer func() {
+		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
+	}()
+
+	rec := httptest.NewRecorder()
+	h.SettingsUsersToggleApprove(rec, withUserID(adminCtx(postForm(
+		fmt.Sprintf("/settings/users/%d/toggle-approve", userID), url.Values{},
+	)), userID))
+	assertStatus(t, "SettingsUsersToggleApprove", rec, http.StatusSeeOther)
+
+	var canApprove bool
+	if err := h.queryRowContext(ctx,
+		`SELECT can_approve_po FROM users WHERE id=$1`, userID,
+	).Scan(&canApprove); err != nil {
+		t.Fatalf("read can_approve_po: %v", err)
+	}
+	if !canApprove {
+		t.Error("can_approve_po still false after toggle, want true")
+	}
+}
+
+func TestIntegration_SettingsUsersToggleApproveRecords_Success(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	username := "itest-toggleapproverec-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := h.createUser(ctx, username, "Integration Test User", "a-password", false); err != nil {
+		t.Fatalf("createUser: %v", err)
+	}
+	var userID int
+	if err := h.queryRowContext(ctx,
+		`SELECT id FROM users WHERE username=$1`, username,
+	).Scan(&userID); err != nil {
+		t.Fatalf("look up created user id: %v", err)
+	}
+	defer func() {
+		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
+	}()
+
+	rec := httptest.NewRecorder()
+	h.SettingsUsersToggleApproveRecords(rec, withUserID(adminCtx(postForm(
+		fmt.Sprintf("/settings/users/%d/toggle-approve-records", userID), url.Values{},
+	)), userID))
+	assertStatus(t, "SettingsUsersToggleApproveRecords", rec, http.StatusSeeOther)
+
+	var canApprove bool
+	if err := h.queryRowContext(ctx,
+		`SELECT can_approve_records FROM users WHERE id=$1`, userID,
+	).Scan(&canApprove); err != nil {
+		t.Fatalf("read can_approve_records: %v", err)
+	}
+	if !canApprove {
+		t.Error("can_approve_records still false after toggle, want true")
+	}
+}
+
+func TestIntegration_SettingsUsersToggleAdmin_Success(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	username := "itest-toggleadmin-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := h.createUser(ctx, username, "Integration Test User", "a-password", false); err != nil {
+		t.Fatalf("createUser: %v", err)
+	}
+	var userID int
+	if err := h.queryRowContext(ctx,
+		`SELECT id FROM users WHERE username=$1`, username,
+	).Scan(&userID); err != nil {
+		t.Fatalf("look up created user id: %v", err)
+	}
+	defer func() {
+		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
+	}()
+
+	rec := httptest.NewRecorder()
+	h.SettingsUsersToggleAdmin(rec, withUserID(adminCtx(postForm(
+		fmt.Sprintf("/settings/users/%d/toggle-admin", userID), url.Values{},
+	)), userID))
+	assertStatus(t, "SettingsUsersToggleAdmin", rec, http.StatusSeeOther)
+
+	var isAdmin bool
+	if err := h.queryRowContext(ctx,
+		`SELECT is_admin FROM users WHERE id=$1`, userID,
+	).Scan(&isAdmin); err != nil {
+		t.Fatalf("read is_admin: %v", err)
+	}
+	if !isAdmin {
+		t.Error("is_admin still false after toggle, want true")
+	}
+}
+
+func TestIntegration_SettingsUsersToggleAdmin_CannotRemoveOwnAdmin(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	var before bool
+	if err := h.queryRowContext(ctx,
+		`SELECT is_admin FROM users WHERE id=8001`,
+	).Scan(&before); err != nil {
+		t.Fatalf("read admin is_admin: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	h.SettingsUsersToggleAdmin(rec, withUserID(adminCtx(postForm(
+		"/settings/users/8001/toggle-admin", url.Values{},
+	)), 8001))
+	assertStatus(t, "SettingsUsersToggleAdmin(self)", rec, http.StatusSeeOther)
+	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users&error=cannot+remove+your+own+admin+rights" {
+		t.Errorf("Location = %q, want /settings?tab=users&error=cannot+remove+your+own+admin+rights", loc)
+	}
+
+	var after bool
+	if err := h.queryRowContext(ctx,
+		`SELECT is_admin FROM users WHERE id=8001`,
+	).Scan(&after); err != nil {
+		t.Fatalf("re-read admin is_admin: %v", err)
+	}
+	if after != before {
+		t.Error("admin is_admin changed despite the self-remove guard")
+	}
+}
+
+// SettingsBackup's users.csv drops password_hash on Postgres, where
+// rows.Columns() returns lowercase-folded names (#28).
+func TestIntegration_SettingsBackup_UsersExcludesPasswordHash(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	rec := httptest.NewRecorder()
+	h.SettingsBackup(rec, httptest.NewRequest(http.MethodGet, "/settings/backup", nil))
+	assertStatus(t, "SettingsBackup", rec, http.StatusOK)
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatalf("open zip: %v", err)
+	}
+	for _, f := range zr.File {
+		if !strings.HasSuffix(f.Name, "users.csv") {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatalf("open users.csv: %v", err)
+		}
+		header, err := csv.NewReader(rc).Read()
+		rc.Close()
+		if err != nil {
+			t.Fatalf("read users.csv header: %v", err)
+		}
+		for _, col := range header {
+			if strings.EqualFold(col, "password_hash") {
+				t.Fatalf("users.csv header %v includes password_hash", header)
+			}
+		}
+		return
+	}
+	t.Fatal("backup zip has no users.csv")
 }

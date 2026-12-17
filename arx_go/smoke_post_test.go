@@ -8,8 +8,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
-	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -30,74 +28,6 @@ import (
 // POCreate (PO sequence), CreateRecord (step materialization), and the various
 // update/transition/toggle routes — are deliberate follow-ups; this first cut
 // covers the create surface most likely to silently break.
-
-var smokeSeq int64
-
-// smokeUniq returns a collision-free token for unique part numbers / names.
-func smokeUniq(prefix string) string {
-	return fmt.Sprintf("%s-%d-%d", prefix, time.Now().UnixNano(), atomic.AddInt64(&smokeSeq, 1))
-}
-
-func smokeExec(ctx context.Context, h *Handler, query string, args ...any) {
-	_, _ = h.execContext(ctx, query, args...)
-}
-
-func countRows(t *testing.T, h *Handler, ctx context.Context, table string) int {
-	t.Helper()
-	var n int
-	if err := h.queryRowContext(ctx,
-		fmt.Sprintf("SELECT COUNT(*) FROM %s", table)).Scan(&n); err != nil {
-		t.Fatalf("count %s: %v", table, err)
-	}
-	return n
-}
-
-// locID parses the numeric id out of a redirect Location like "/part/42".
-func locID(t *testing.T, rec *httptest.ResponseRecorder, prefix string) int {
-	t.Helper()
-	loc := rec.Header().Get("Location")
-	id, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(loc, prefix), "/details")) // part saves land on /part/{id}/details (#378)
-	if err != nil || id == 0 {
-		t.Fatalf("could not parse id from Location %q (prefix %q): %v", loc, prefix, err)
-	}
-	return id
-}
-
-// seedPart creates a part of the given category via PartsCreate and returns its
-// id plus a cleanup that hard-deletes it.
-func seedPart(t *testing.T, h *Handler, ctx context.Context, category string) (int, func()) {
-	t.Helper()
-	rec := httptest.NewRecorder()
-	h.PartsCreate(rec, postForm("/parts", url.Values{
-		"part_number":    {smokeUniq("SMOKE-PN")},
-		"revision":       {"A"},
-		"description":    {"smoke part"},
-		"category":       {category},
-		"release_status": {"U"},
-		"active":         {"1"},
-	}))
-	id := locID(t, rec, "/part/")
-	return id, func() {
-		smokeExec(ctx, h, "DELETE FROM part WHERE id=$1", id)
-	}
-}
-
-// seedSupplier creates a company via SuppliersCreate and returns its id plus a
-// cleanup. The same row doubles as a manufacturer for MfgPartCreate.
-func seedSupplier(t *testing.T, h *Handler, ctx context.Context) (int, func()) {
-	t.Helper()
-	rec := httptest.NewRecorder()
-	h.SuppliersCreate(rec, postForm("/suppliers", url.Values{
-		"name":            {smokeUniq("SMOKE-SUP")},
-		"is_active":       {"1"},
-		"is_supplier":     {"1"},
-		"is_manufacturer": {"1"},
-	}))
-	id := locID(t, rec, "/supplier/")
-	return id, func() {
-		smokeExec(ctx, h, "DELETE FROM company WHERE id=$1", id)
-	}
-}
 
 type smokePost struct {
 	name   string

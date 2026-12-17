@@ -205,3 +205,21 @@ func TestIntegration_APIPartSearch_LiteralAndGlob(t *testing.T) {
 		t.Errorf("q=*: hits = %+v, want ids %d and %d", hits, ids[2], ids[3])
 	}
 }
+
+// APISupplierPN autofills a PO line from seeded supplier_part 4002 (part 3002 /
+// supplier 1002) and the smallest-pack active price tier (4204, pack_size 1).
+func TestIntegration_APISupplierPN_ReturnsFirstByPreference(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	rec := httptest.NewRecorder()
+	h.APISupplierPN(rec, httptest.NewRequest(http.MethodGet, "/api/supplier-part?part_id=3002&supplier_id=1002", nil))
+	assertStatus(t, "APISupplierPN", rec, http.StatusOK)
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v (body %s)", err, rec.Body.String())
+	}
+	if got["supplier_pn"] != "PMC-M3X8" || got["min_increment"] != float64(1000) || got["price_ea"] != 0.10 {
+		t.Fatalf("got %v, want supplier_pn=PMC-M3X8 min_increment=1000 price_ea=0.1", got)
+	}
+}

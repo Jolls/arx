@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"arx/internal/inventory"
 	"github.com/shopspring/decimal"
+
+	"arx/internal/inventory"
 )
 
 // Characterization tests for the inventory domain (#222): gaps the older integration tests
@@ -791,5 +793,503 @@ func TestIntegration_InventoryFindUnitIDBySerial(t *testing.T) {
 	}
 	if id, err := inv.FindUnitIDBySerial(ctx, 3012, "SN-3005-001"); err != nil || id != nil {
 		t.Errorf("same serial on another part = %v, %v; want nil", id, err)
+	}
+}
+
+// Read-only — no cleanup. Covers lotsForPart + scanLotRow + lotRowSelect + PartLots.
+func TestIntegration_LotsForPart(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	lots, err := h.inventory().ListPartLots(ctx, 3007)
+	if err != nil {
+		t.Fatalf("lotsForPart(3007): %v", err)
+	}
+	if len(lots) != 2 {
+		t.Fatalf("lotsForPart(3007): len = %d, want 2", len(lots))
+	}
+	// Newest first: 8303 (2026-05-22) before 8301 (2026-05-15).
+	if lots[0].ID != 8303 || lots[1].ID != 8301 {
+		t.Fatalf("lotsForPart(3007) order = [%d,%d], want [8303,8301]", lots[0].ID, lots[1].ID)
+	}
+	for _, lr := range lots {
+		if lr.PartID != 3007 || lr.PartNumber != "RAW-1002" {
+			t.Errorf("lot %d: PartID=%d PartNumber=%q, want 3007/RAW-1002", lr.ID, lr.PartID, lr.PartNumber)
+		}
+	}
+	if lots[1].VendorLot != "SS304-LOT-0088" {
+		t.Errorf("lot 8301.VendorLot = %q, want %q", lots[1].VendorLot, "SS304-LOT-0088")
+	}
+	if lots[1].LotDescription != "PO 5003" {
+		t.Errorf("lot 8301.LotDescription = %q, want %q", lots[1].LotDescription, "PO 5003")
+	}
+	if lots[0].VendorLot != "" {
+		t.Errorf("lot 8303.VendorLot = %q, want \"\" (NULL)", lots[0].VendorLot)
+	}
+	if lots[0].LotDescription != "Cycle count - unlabeled found lot" {
+		t.Errorf("lot 8303.LotDescription = %q, want %q", lots[0].LotDescription, "Cycle count - unlabeled found lot")
+	}
+
+	empty, err := h.inventory().ListPartLots(ctx, 3099999)
+	if err != nil {
+		t.Fatalf("lotsForPart(no lots): %v", err)
+	}
+	if len(empty) != 0 {
+		t.Errorf("lotsForPart(no lots): len = %d, want 0", len(empty))
+	}
+
+	rec := httptest.NewRecorder()
+	h.PartLots(rec, withID(httptest.NewRequest(http.MethodGet, "/part/3007/lots", nil), 3007))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PartLots(3007): status %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"8301", "8303", "RAW-1002"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("PartLots(3007): body missing %q", want)
+		}
+	}
+
+	rec2 := httptest.NewRecorder()
+	h.PartLots(rec2, withID(httptest.NewRequest(http.MethodGet, "/part/3005/lots", nil), 3005))
+	if !strings.Contains(rec2.Body.String(), "does not apply to") {
+		t.Errorf("PartLots(3005, not lot-tracked): expected tab-not-applicable error, got body: %s", rec2.Body.String())
+	}
+}
+
+// Read-only — no cleanup. Covers fetchLotRow directly.
+func TestIntegration_FetchLotRow(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	lr, found, err := h.inventory().GetLot(ctx, 8301)
+	if err != nil {
+		t.Fatalf("fetchLotRow(8301): %v", err)
+	}
+	if !found {
+		t.Fatalf("fetchLotRow(8301): found = false, want true")
+	}
+	if lr.PartID != 3007 || lr.LotNumber != "8301" || !lr.IsActive {
+		t.Errorf("fetchLotRow(8301) = %+v, want PartID=3007 LotNumber=8301 IsActive=true", lr)
+	}
+
+	_, found2, err := h.inventory().GetLot(ctx, 999999999)
+	if err != nil {
+		t.Fatalf("fetchLotRow(nonexistent): %v", err)
+	}
+	if found2 {
+		t.Errorf("fetchLotRow(nonexistent): found = true, want false")
+	}
+}
+
+// The shared guard test — the ONE place lotBelongsToPart is exercised directly.
+// PartLotTrace/LotEdit/LotUpdate and PartStockAdjust below reuse this guard's wiring
+// without re-deriving its true/false logic.
+func TestIntegration_LotBelongsToPart(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	var inactiveLotID int
+	if err := h.queryRowContext(ctx,
+		`INSERT INTO lot (part_id, lot_number, lot_description, is_active) VALUES ($1, 'ITEST-INACTIVE', 'itest inactive lot', FALSE) RETURNING id`,
+		3007,
+	).Scan(&inactiveLotID); err != nil {
+		t.Fatalf("seed inactive lot: %v", err)
+	}
+	defer smokeExec(ctx, h, `DELETE FROM lot WHERE id=$1`, inactiveLotID)
+
+	tx, err := h.beginTx(ctx)
+	if err != nil {
+		t.Fatalf("beginTx: %v", err)
+	}
+	defer tx.Rollback()
+
+	if ok, err := inventory.New(tx).LotBelongsToPart(ctx, 8301, 3007); err != nil || !ok {
+		t.Errorf("lotBelongsToPart(8301,3007) = %v,%v, want true,nil", ok, err)
+	}
+	if ok, err := inventory.New(tx).LotBelongsToPart(ctx, 8301, 3012); err != nil || ok {
+		t.Errorf("lotBelongsToPart(8301,3012) = %v,%v, want false,nil (wrong part)", ok, err)
+	}
+	if ok, err := inventory.New(tx).LotBelongsToPart(ctx, 999999999, 3007); err != nil || ok {
+		t.Errorf("lotBelongsToPart(nonexistent,3007) = %v,%v, want false,nil", ok, err)
+	}
+	if ok, err := inventory.New(tx).LotBelongsToPart(ctx, inactiveLotID, 3007); err != nil || ok {
+		t.Errorf("lotBelongsToPart(inactive,3007) = %v,%v, want false,nil (inactive)", ok, err)
+	}
+}
+
+// Covers PartLotTrace + genealogy wiring for lots + the lot-not-found/wrong-part guards.
+func TestIntegration_PartLotTrace(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	rec := httptest.NewRecorder()
+	h.PartLotTrace(rec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3013/lots/8306", nil), 3013, 8306))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PartLotTrace(3013,8306): status %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"8302", "8303", "8301", "ASM-1002", "RAW-1002"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("PartLotTrace(3013,8306): body missing %q", want)
+		}
+	}
+
+	wrongPartRec := httptest.NewRecorder()
+	h.PartLotTrace(wrongPartRec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3012/lots/8301", nil), 3012, 8301))
+	if !strings.Contains(wrongPartRec.Body.String(), "Lot not found for this part") {
+		t.Errorf("PartLotTrace(3012,8301, wrong part): expected \"Lot not found for this part\", got body: %s", wrongPartRec.Body.String())
+	}
+
+	missingRec := httptest.NewRecorder()
+	h.PartLotTrace(missingRec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3007/lots/999999999", nil), 3007, 999999999))
+	if !strings.Contains(missingRec.Body.String(), "Lot not found for this part") {
+		t.Errorf("PartLotTrace(3007,999999999): expected \"Lot not found for this part\", got body: %s", missingRec.Body.String())
+	}
+
+	badReq := httptest.NewRequest(http.MethodGet, "/part/3007/lots/abc", nil)
+	badReq.SetPathValue("id", "3007")
+	badReq.SetPathValue("lotID", "abc")
+	badRec := httptest.NewRecorder()
+	h.PartLotTrace(badRec, badReq)
+	if badRec.Code != http.StatusNotFound || !strings.Contains(badRec.Body.String(), "Page not found.") {
+		t.Errorf("PartLotTrace(3007,abc): status %d, want 404 \"Page not found.\", got body: %s", badRec.Code, badRec.Body.String())
+	}
+
+	tabRec := httptest.NewRecorder()
+	h.PartLotTrace(tabRec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3005/lots/1", nil), 3005, 1))
+	if !strings.Contains(tabRec.Body.String(), "does not apply to") {
+		t.Errorf("PartLotTrace(3005, not lot-tracked): expected tab-not-applicable error, got body: %s", tabRec.Body.String())
+	}
+}
+
+// Covers LotEdit (GET) and LotUpdate (POST) together — Update's happy path is verified
+// by re-fetching the throwaway lot after the call.
+func TestIntegration_LotEditAndUpdate(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	rec := httptest.NewRecorder()
+	h.LotEdit(rec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3007/lots/8301/edit", nil), 3007, 8301))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("LotEdit(3007,8301): status %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"8301", "PO 5003", "SS304-LOT-0088"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("LotEdit(3007,8301): body missing %q", want)
+		}
+	}
+
+	wrongPartRec := httptest.NewRecorder()
+	h.LotEdit(wrongPartRec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3012/lots/8301/edit", nil), 3012, 8301))
+	if !strings.Contains(wrongPartRec.Body.String(), "Lot not found for this part") {
+		t.Errorf("LotEdit(3012,8301, wrong part): expected \"Lot not found for this part\", got body: %s", wrongPartRec.Body.String())
+	}
+
+	// LotUpdate happy path — a throwaway lot, not one of the shared seed lots.
+	var throwawayLotID int
+	if err := h.queryRowContext(ctx,
+		`INSERT INTO lot (part_id, lot_number, lot_description, is_active) VALUES ($1, 'ITEST-LOTUPD', 'orig desc', TRUE) RETURNING id`,
+		3007,
+	).Scan(&throwawayLotID); err != nil {
+		t.Fatalf("seed throwaway lot: %v", err)
+	}
+	defer smokeExec(ctx, h, `DELETE FROM lot WHERE id=$1`, throwawayLotID)
+
+	updateRec := httptest.NewRecorder()
+	h.LotUpdate(updateRec, withIDAndLotID(postForm(fmt.Sprintf("/part/3007/lots/%d", throwawayLotID), url.Values{
+		"lot_description": {"new desc"}, "vendor_lot": {"NEWVENDOR123"},
+	}), 3007, throwawayLotID))
+	assert302(t, "LotUpdate", updateRec)
+
+	var gotDesc, gotVendor string
+	if err := h.queryRowContext(ctx,
+		`SELECT lot_description, vendor_lot_number FROM lot WHERE id=$1`, throwawayLotID,
+	).Scan(&gotDesc, &gotVendor); err != nil {
+		t.Fatalf("select updated lot: %v", err)
+	}
+	if gotDesc != "new desc" || gotVendor != "NEWVENDOR123" {
+		t.Errorf("lot after update: desc=%q vendor=%q, want %q/%q", gotDesc, gotVendor, "new desc", "NEWVENDOR123")
+	}
+
+	// Wrong-part guard: POST against the throwaway lot but under a different part id.
+	wrongUpdateRec := httptest.NewRecorder()
+	h.LotUpdate(wrongUpdateRec, withIDAndLotID(postForm(fmt.Sprintf("/part/3012/lots/%d", throwawayLotID), url.Values{
+		"lot_description": {"hacked desc"}, "vendor_lot": {"HACKED"},
+	}), 3012, throwawayLotID))
+	if !strings.Contains(wrongUpdateRec.Body.String(), "Lot not found for this part") {
+		t.Errorf("LotUpdate(wrong part): expected \"Lot not found for this part\", got body: %s", wrongUpdateRec.Body.String())
+	}
+	var afterDesc string
+	if err := h.queryRowContext(ctx,
+		`SELECT lot_description FROM lot WHERE id=$1`, throwawayLotID,
+	).Scan(&afterDesc); err != nil {
+		t.Fatalf("select lot after wrong-part update: %v", err)
+	}
+	if afterDesc != "new desc" {
+		t.Errorf("lot_description after wrong-part update = %q, want unchanged %q (guard should block the write)", afterDesc, "new desc")
+	}
+
+	// Invalid lotID: non-numeric route param.
+	badReq := postForm("/part/3007/lots/abc", url.Values{})
+	badReq.SetPathValue("id", "3007")
+	badReq.SetPathValue("lotID", "abc")
+	badRec := httptest.NewRecorder()
+	h.LotUpdate(badRec, badReq)
+	if badRec.Code != http.StatusNotFound || !strings.Contains(badRec.Body.String(), "Page not found.") {
+		t.Errorf("LotUpdate(abc): status %d, want 404 \"Page not found.\", got body: %s", badRec.Code, badRec.Body.String())
+	}
+
+	tabRec := httptest.NewRecorder()
+	h.LotUpdate(tabRec, withIDAndLotID(postForm("/part/3005/lots/1", url.Values{}), 3005, 1))
+	if !strings.Contains(tabRec.Body.String(), "does not apply to") {
+		t.Errorf("LotUpdate(3005, not lot-tracked): expected tab-not-applicable error, got body: %s", tabRec.Body.String())
+	}
+}
+
+// Read-only — no cleanup. Covers AllLots (page shell) and AllLotsRows (#411).
+func TestIntegration_AllLots(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	rec := httptest.NewRecorder()
+	h.AllLots(rec, httptest.NewRequest(http.MethodGet, "/lots", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `data-rows-url="/api/lots/rows"`) {
+		t.Fatalf("AllLots: status %d, want 200 with the rows table", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	h.AllLotsRows(rec, httptest.NewRequest(http.MethodGet, "/api/lots/rows", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("AllLotsRows: status %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{`"id":8301`, `"id":8302`, `"id":8303`, `"id":8306`, "RAW-1002", "ASM-1003"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("AllLotsRows: body missing %q", want)
+		}
+	}
+}
+
+// Read-only — no cleanup. Covers AllUnitsRows and AllBuildsRows (#362, #411).
+func TestIntegration_AllUnitsAndBuilds(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+
+	for _, tc := range []struct {
+		path    string
+		handler http.HandlerFunc
+		want    []string
+	}{
+		{"/api/units/rows", h.AllUnitsRows, []string{"SN-3013-001", "SN-3007-A1", "SN-3005-MANUAL-1"}},
+		{"/api/builds/rows", h.AllBuildsRows, []string{`"id":8201`, `"id":8202`, `"id":8203`, "ASM-1003"}},
+	} {
+		rec := httptest.NewRecorder()
+		tc.handler(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d, want 200", tc.path, rec.Code)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(rec.Body.String(), want) {
+				t.Errorf("%s: body missing %q", tc.path, want)
+			}
+		}
+	}
+}
+
+// Covers PartStockAdjust, reusing the lotBelongsToPart guard already proven above —
+// only asserts the handler wires it correctly, not the guard's own true/false logic.
+func TestIntegration_PartStockAdjust(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	// Non-lot-tracked happy path: part 3002 (BUY-1001) is never marked lot-tracked in
+	// the seed, and BUY is a stockable category so ShowInventory()/partForWrite("transactions")
+	// pass regardless of pre-existing ledger activity.
+	const nonLotTrackedPart = 3002
+	var stockBefore float64
+	if err := h.queryRowContext(ctx,
+		`SELECT stock_on_hand FROM part WHERE id=$1`, nonLotTrackedPart,
+	).Scan(&stockBefore); err != nil {
+		t.Fatalf("select stock_on_hand before: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	h.PartStockAdjust(rec, withID(postForm(fmt.Sprintf("/part/%d/adjust-stock", nonLotTrackedPart), url.Values{
+		"qty": {"5"}, "reason": {"itest count correction"}, "txn_date": {"2026-07-01"},
+	}), nonLotTrackedPart))
+	assert302(t, "PartStockAdjust (non-lot-tracked)", rec)
+
+	var txnID int
+	var stockAfter float64
+	if err := h.queryRowContext(ctx,
+		`SELECT stock_on_hand FROM part WHERE id=$1`, nonLotTrackedPart,
+	).Scan(&stockAfter); err != nil {
+		t.Fatalf("select stock_on_hand after: %v", err)
+	}
+	if stockAfter != stockBefore+5 {
+		t.Errorf("stock_on_hand after = %v, want %v (before %v + 5)", stockAfter, stockBefore+5, stockBefore)
+	}
+	var qty float64
+	var note string
+	var lotIDNull sql.NullInt64
+	if err := h.queryRowContext(ctx,
+		`SELECT id, qty, note, lot_id FROM inventory_transaction WHERE part_id=$1 AND txn_type='adjustment' ORDER BY id DESC LIMIT 1`,
+		nonLotTrackedPart,
+	).Scan(&txnID, &qty, &note, &lotIDNull); err != nil {
+		t.Fatalf("select new ledger row: %v", err)
+	}
+	defer func() {
+		smokeExec(ctx, h, `DELETE FROM inventory_transaction WHERE id=$1`, txnID)
+		smokeExec(ctx, h, `UPDATE part SET stock_on_hand=$1 WHERE id=$2`, stockBefore, nonLotTrackedPart)
+	}()
+	if qty != 5 || note != "itest count correction" || lotIDNull.Valid {
+		t.Errorf("ledger row: qty=%v note=%q lot_id.Valid=%v, want 5/\"itest count correction\"/false", qty, note, lotIDNull.Valid)
+	}
+
+	// Missing/zero qty.
+	zeroRec := httptest.NewRecorder()
+	h.PartStockAdjust(zeroRec, withID(postForm(fmt.Sprintf("/part/%d/adjust-stock", nonLotTrackedPart), url.Values{
+		"qty": {"0"}, "reason": {"x"},
+	}), nonLotTrackedPart))
+	if !strings.Contains(zeroRec.Body.String(), "Enter a non-zero quantity") {
+		t.Errorf("PartStockAdjust(qty=0): expected \"Enter a non-zero quantity\", got body: %s", zeroRec.Body.String())
+	}
+
+	// Missing reason.
+	noReasonRec := httptest.NewRecorder()
+	h.PartStockAdjust(noReasonRec, withID(postForm(fmt.Sprintf("/part/%d/adjust-stock", nonLotTrackedPart), url.Values{
+		"qty": {"5"},
+	}), nonLotTrackedPart))
+	if !strings.Contains(noReasonRec.Body.String(), "A reason is required") {
+		t.Errorf("PartStockAdjust(no reason): expected \"A reason is required\", got body: %s", noReasonRec.Body.String())
+	}
+
+	// Lot-tracked, pick an existing active lot (3007, lot 8301).
+	const lotTrackedPart = 3007
+	var lotStockBefore float64
+	if err := h.queryRowContext(ctx,
+		`SELECT stock_on_hand FROM part WHERE id=$1`, lotTrackedPart,
+	).Scan(&lotStockBefore); err != nil {
+		t.Fatalf("select stock_on_hand before (lot-tracked): %v", err)
+	}
+	pickRec := httptest.NewRecorder()
+	h.PartStockAdjust(pickRec, withID(postForm(fmt.Sprintf("/part/%d/adjust-stock", lotTrackedPart), url.Values{
+		"qty": {"3"}, "reason": {"itest"}, "lot_id": {"8301"},
+	}), lotTrackedPart))
+	assert302(t, "PartStockAdjust (existing lot)", pickRec)
+
+	var pickTxnID int
+	var pickLotID int64
+	var lotStockAfter float64
+	if err := h.queryRowContext(ctx,
+		`SELECT stock_on_hand FROM part WHERE id=$1`, lotTrackedPart,
+	).Scan(&lotStockAfter); err != nil {
+		t.Fatalf("select stock_on_hand after (lot-tracked): %v", err)
+	}
+	if lotStockAfter != lotStockBefore+3 {
+		t.Errorf("stock_on_hand (lot-tracked) after = %v, want %v", lotStockAfter, lotStockBefore+3)
+	}
+	if err := h.queryRowContext(ctx,
+		`SELECT id, lot_id FROM inventory_transaction WHERE part_id=$1 AND txn_type='adjustment' ORDER BY id DESC LIMIT 1`,
+		lotTrackedPart,
+	).Scan(&pickTxnID, &pickLotID); err != nil {
+		t.Fatalf("select new ledger row (lot-tracked): %v", err)
+	}
+	defer func() {
+		smokeExec(ctx, h, `DELETE FROM inventory_transaction WHERE id=$1`, pickTxnID)
+		smokeExec(ctx, h, `UPDATE part SET stock_on_hand=$1 WHERE id=$2`, lotStockBefore, lotTrackedPart)
+	}()
+	if pickLotID != 8301 {
+		t.Errorf("ledger row lot_id = %d, want 8301", pickLotID)
+	}
+
+	// Lot-tracked, lot belongs to a DIFFERENT part (guard from TestIntegration_LotBelongsToPart).
+	wrongLotRec := httptest.NewRecorder()
+	h.PartStockAdjust(wrongLotRec, withID(postForm(fmt.Sprintf("/part/%d/adjust-stock", lotTrackedPart), url.Values{
+		"qty": {"3"}, "reason": {"itest"}, "lot_id": {"8302"},
+	}), lotTrackedPart))
+	if !strings.Contains(wrongLotRec.Body.String(), "Selected lot is not an active lot of this part") {
+		t.Errorf("PartStockAdjust(wrong-part lot): expected guard message, got body: %s", wrongLotRec.Body.String())
+	}
+	var afterWrongLotStock float64
+	if err := h.queryRowContext(ctx,
+		`SELECT stock_on_hand FROM part WHERE id=$1`, lotTrackedPart,
+	).Scan(&afterWrongLotStock); err != nil {
+		t.Fatalf("select stock_on_hand after wrong-lot attempt: %v", err)
+	}
+	if afterWrongLotStock != lotStockAfter {
+		t.Errorf("stock_on_hand changed after blocked wrong-lot adjustment: before=%v after=%v", lotStockAfter, afterWrongLotStock)
+	}
+
+	// Both lot_id and new_lot_number set.
+	bothRec := httptest.NewRecorder()
+	h.PartStockAdjust(bothRec, withID(postForm(fmt.Sprintf("/part/%d/adjust-stock", lotTrackedPart), url.Values{
+		"qty": {"1"}, "reason": {"itest"}, "lot_id": {"8301"}, "new_lot_number": {"ITEST-BOTH"},
+	}), lotTrackedPart))
+	if !strings.Contains(bothRec.Body.String(), "Choose an existing lot or enter a new lot number, not both") {
+		t.Errorf("PartStockAdjust(both lot_id+new_lot_number): expected guard message, got body: %s", bothRec.Body.String())
+	}
+
+	// Neither lot_id nor new_lot_number set.
+	neitherRec := httptest.NewRecorder()
+	h.PartStockAdjust(neitherRec, withID(postForm(fmt.Sprintf("/part/%d/adjust-stock", lotTrackedPart), url.Values{
+		"qty": {"1"}, "reason": {"itest"},
+	}), lotTrackedPart))
+	if !strings.Contains(neitherRec.Body.String(), "select a lot or enter a new lot number") {
+		t.Errorf("PartStockAdjust(no lot fields): expected guard message, got body: %s", neitherRec.Body.String())
+	}
+
+	// new_lot_number creates a brand-new lot inline.
+	newLotNumber := "ITEST-NEWLOT-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	newLotRec := httptest.NewRecorder()
+	h.PartStockAdjust(newLotRec, withID(postForm(fmt.Sprintf("/part/%d/adjust-stock", lotTrackedPart), url.Values{
+		"qty": {"2"}, "reason": {"itest new lot"}, "new_lot_number": {newLotNumber},
+	}), lotTrackedPart))
+	assert302(t, "PartStockAdjust (new lot)", newLotRec)
+
+	var newLotID int
+	if err := h.queryRowContext(ctx,
+		`SELECT id FROM lot WHERE part_id=$1 AND lot_number=$2`, lotTrackedPart, newLotNumber,
+	).Scan(&newLotID); err != nil {
+		t.Fatalf("select new lot: %v", err)
+	}
+	var newLotDesc string
+	if err := h.queryRowContext(ctx,
+		`SELECT lot_description FROM lot WHERE id=$1`, newLotID,
+	).Scan(&newLotDesc); err != nil {
+		t.Fatalf("select new lot description: %v", err)
+	}
+	if newLotDesc != "Manual entry" {
+		t.Errorf("new lot description = %q, want %q", newLotDesc, "Manual entry")
+	}
+	var newLotTxnID int
+	var newLotTxnLotID int64
+	if err := h.queryRowContext(ctx,
+		`SELECT id, lot_id FROM inventory_transaction WHERE part_id=$1 AND txn_type='adjustment' ORDER BY id DESC LIMIT 1`,
+		lotTrackedPart,
+	).Scan(&newLotTxnID, &newLotTxnLotID); err != nil {
+		t.Fatalf("select new-lot ledger row: %v", err)
+	}
+	defer func() {
+		smokeExec(ctx, h, `DELETE FROM inventory_transaction WHERE id=$1`, newLotTxnID)
+		smokeExec(ctx, h, `DELETE FROM lot WHERE id=$1`, newLotID)
+		smokeExec(ctx, h, `UPDATE part SET stock_on_hand=stock_on_hand-2 WHERE id=$1`, lotTrackedPart)
+	}()
+	if int(newLotTxnLotID) != newLotID {
+		t.Errorf("new-lot ledger row lot_id = %d, want %d", newLotTxnLotID, newLotID)
+	}
+
+	// Invalid lot_id (non-numeric).
+	invalidLotRec := httptest.NewRecorder()
+	h.PartStockAdjust(invalidLotRec, withID(postForm(fmt.Sprintf("/part/%d/adjust-stock", lotTrackedPart), url.Values{
+		"qty": {"1"}, "reason": {"itest"}, "lot_id": {"abc"},
+	}), lotTrackedPart))
+	if !strings.Contains(invalidLotRec.Body.String(), "Invalid lot selection") {
+		t.Errorf("PartStockAdjust(invalid lot_id): expected \"Invalid lot selection\", got body: %s", invalidLotRec.Body.String())
 	}
 }
