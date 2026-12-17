@@ -89,9 +89,18 @@ func seedPOFixture(t *testing.T, h *Handler) (f poFixture, cleanup func()) {
 		VALUES ($1,$2,'2 Other Ave','Otherton','OS','22222','Ruritania','555-0401','555-0402','o@example.com',TRUE) RETURNING id`, f.ConOName, f.Co)
 	exec(`UPDATE company SET default_contact=$2 WHERE id=$1`, f.Co, f.ConD)
 
-	scan(&f.P1, `INSERT INTO part (part_number, description, revision, category, tracking_mode) VALUES ($1,'p1','C','BUY','lot') RETURNING id`, f.PN1)
+	part := func(dst *int, p partSeed) {
+		t.Helper()
+		id, err := insertPart(ctx, h, p)
+		if err != nil {
+			cleanup()
+			t.Fatalf("seed: %v", err)
+		}
+		*dst = id
+	}
+	part(&f.P1, partSeed{f.PN1, map[string]any{"description": "p1", "revision": "C", "category": "BUY", "tracking_mode": "lot"}})
 	partIDs = append(partIDs, f.P1)
-	scan(&f.P2, `INSERT INTO part (part_number, description, revision, category) VALUES ($1,'p2',NULL,'BUY') RETURNING id`, f.PN2)
+	part(&f.P2, partSeed{f.PN2, map[string]any{"description": "p2", "revision": nil, "category": "BUY"}})
 	partIDs = append(partIDs, f.P2)
 	scan(&f.Att, `INSERT INTO part_attachment (part_id, file_name, category, is_active) VALUES ($1,'LOCAL:itest\pr-dwg.pdf','Drawing',TRUE) RETURNING id`,
 		f.P1)
@@ -185,8 +194,7 @@ func getReq(path string) *http.Request { return httptest.NewRequest(http.MethodG
 
 // fetchPO: every header field on the full PO, NULLs on the bare one, unknown number.
 func TestIntegration_POReads_FetchPO(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 
@@ -233,8 +241,7 @@ func TestIntegration_POReads_FetchPO(t *testing.T) {
 
 // fetchPOItems: line order and every mapped field, including the primary attachment and lot tracking.
 func TestIntegration_POReads_FetchPOItems(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 
@@ -276,8 +283,7 @@ func TestIntegration_POReads_FetchPOItems(t *testing.T) {
 // fetchPOReceipts (receipts only, newest first, id DESC on ties) and fetchPOHistory (changed_at
 // DESC, id DESC; NULLs read as "").
 func TestIntegration_POReads_ReceiptsAndHistory(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 	req := getReq("/po/x")
@@ -322,8 +328,7 @@ func TestIntegration_POReads_ReceiptsAndHistory(t *testing.T) {
 // Suggest links: a vendor PN on a catalog line with no matching supplier_part. Suggest prices: a
 // catalog line with a cost no active price covers at or below its qty, DISTINCT.
 func TestIntegration_POReads_Suggestions(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 	req := getReq("/po/x")
@@ -357,8 +362,7 @@ func TestIntegration_POReads_Suggestions(t *testing.T) {
 // PORows: the fixture's non-RFQ rows in number DESC order, NULL fields empty; RFQ quotes
 // (rfq_group_id set) live on /rfqs.
 func TestIntegration_POReads_Rows(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 
@@ -399,8 +403,7 @@ func TestIntegration_POReads_Rows(t *testing.T) {
 
 // RFQRows: the fixture's quotes folded into one open group, quotes by number, cost from the one priced quote.
 func TestIntegration_RFQRows(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 
@@ -431,8 +434,7 @@ func TestIntegration_RFQRows(t *testing.T) {
 // POsExportCSV: one record per line (number DESC, line_number), a PO without lines as one record
 // with blank line columns. Failed before #221 (joined po_line on nonexistent columns).
 func TestIntegration_POReads_ExportCSV(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 
@@ -475,8 +477,7 @@ func TestIntegration_POReads_ExportCSV(t *testing.T) {
 // applyPODefaults: the user's default contact wins, else the receiver company's default contact;
 // no receiver → noDefaultReceiver; an unknown receiver company still sets ReceiverID.
 func TestIntegration_POReads_ApplyPODefaults(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 
@@ -517,8 +518,7 @@ func TestIntegration_POReads_ApplyPODefaults(t *testing.T) {
 
 // resolvePolRev: the form value wins; otherwise the part's revision, "" when unknown or NULL.
 func TestIntegration_POReads_ResolvePolRev(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 	req := getReq("/po/x")
@@ -539,13 +539,12 @@ func TestIntegration_POReads_ResolvePolRev(t *testing.T) {
 
 // POPrint puts the supplier's code in the title; POOpenFolder 404s for an unknown PO.
 func TestIntegration_POReads_PrintAndOpenFolder(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 
 	rec := httptest.NewRecorder()
-	h.POPrint(rec, withIDStr(getReq("/po/x/print"), f.Full))
+	h.POPrint(rec, withPath(getReq("/po/x/print"), "id", f.Full))
 	assertStatus(t, "POPrint", rec, http.StatusOK)
 	if want := "<title>" + f.Full + " PQ1</title>"; !strings.Contains(rec.Body.String(), want) {
 		t.Errorf("POPrint missing %q", want)
@@ -555,15 +554,14 @@ func TestIntegration_POReads_PrintAndOpenFolder(t *testing.T) {
 	h.cfg().POFolderRoot = t.TempDir()
 	defer func() { h.cfg().POFolderRoot = saved }()
 	rec = httptest.NewRecorder()
-	h.POOpenFolder(rec, withIDStr(httptest.NewRequest(http.MethodPost, "/po/x/open-folder", nil), f.Bare+"x"))
+	h.POOpenFolder(rec, withPath(httptest.NewRequest(http.MethodPost, "/po/x/open-folder", nil), "id", f.Bare+"x"))
 	assertStatus(t, "POOpenFolder unknown", rec, http.StatusNotFound)
 }
 
 // RFQCompare: one column per quote in id order (Q2 has no lines and no supplier name), the quoted
 // line's revision and lead time.
 func TestIntegration_POReads_RFQCompare(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 

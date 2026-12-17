@@ -40,8 +40,7 @@ func wantNoBody(t *testing.T, label, body string, nots ...string) {
 
 // Characterization (#378): current dashboard render, BOM redirect, tab gating.
 func TestIntegration_PartDetail_Characterization_Dashboard(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	_, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 
@@ -51,8 +50,7 @@ func TestIntegration_PartDetail_Characterization_Dashboard(t *testing.T) {
 }
 
 func TestIntegration_PartDetail_Characterization_BOMRedirect(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, _, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 
@@ -66,8 +64,7 @@ func TestIntegration_PartDetail_Characterization_BOMRedirect(t *testing.T) {
 }
 
 func TestIntegration_PartTabs_Characterization_EditDuplicateGated(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	_, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 
@@ -80,8 +77,7 @@ func TestIntegration_PartTabs_Characterization_EditDuplicateGated(t *testing.T) 
 }
 
 func TestIntegration_PartTabs_Characterization_CategoryGating(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 
 	rec := partPage(h.PartDetail, 3006, "/part/3006/details")
 	assertStatus(t, "PartDetail 3006", rec, http.StatusOK)
@@ -91,8 +87,7 @@ func TestIntegration_PartTabs_Characterization_CategoryGating(t *testing.T) {
 
 // Red (#378): Summary tab, default landing, Details tab with every column.
 func TestIntegration_PartSummary_Route(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	_, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 
@@ -104,8 +99,7 @@ func TestIntegration_PartSummary_Route(t *testing.T) {
 }
 
 func TestIntegration_PartSummary_NoRedirectForBOMPart(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, _, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 
@@ -115,8 +109,7 @@ func TestIntegration_PartSummary_NoRedirectForBOMPart(t *testing.T) {
 }
 
 func TestIntegration_PartDefaultLanding_IsSummary(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	_, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 
@@ -125,8 +118,7 @@ func TestIntegration_PartDefaultLanding_IsSummary(t *testing.T) {
 }
 
 func TestIntegration_PartDetails_ListsEveryColumn(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, _, primaryAtt, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 
@@ -146,8 +138,7 @@ func TestIntegration_PartDetails_ListsEveryColumn(t *testing.T) {
 }
 
 func TestIntegration_PartDetails_BareShowsPlaceholders(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	_, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 
@@ -182,8 +173,7 @@ func seedSupplierPrice(t *testing.T, h *Handler, id int) (cleanup func()) {
 }
 
 func TestIntegration_PartDetails_ResolvesSupplierAndPrice(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, _, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 	defer seedSupplierPrice(t, h, full)()
@@ -196,8 +186,7 @@ func TestIntegration_PartDetails_ResolvesSupplierAndPrice(t *testing.T) {
 }
 
 func TestIntegration_FetchPartFull_SupplierPrice(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 	defer seedSupplierPrice(t, h, full)()
@@ -221,16 +210,14 @@ func TestIntegration_FetchPartFull_SupplierPrice(t *testing.T) {
 }
 
 func TestIntegration_PartDetails_NotFound(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 
 	rec := partPage(h.PartDetails, 0, "/part/0/details")
 	wantBody(t, "details", rec.Body.String(), "Part not found")
 }
 
 func TestIntegration_PartDetails_CategoryTabsStillGated(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 
 	rec := partPage(h.PartDetails, 3006, "/part/3006/details")
 	assertStatus(t, "PartDetails 3006", rec, http.StatusOK)
@@ -241,8 +228,7 @@ func TestIntegration_PartDetails_CategoryTabsStillGated(t *testing.T) {
 
 // PartsCreate and PartUpdate land on Details so the user sees the saved fields.
 func TestIntegration_PartSave_RedirectsToDetails(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	vals := url.Values{"part_number": {smokeUniq("ITEST-RD")}, "category": {"BUY"}, "release_status": {"A"}, "tracking_mode": {"none"}}

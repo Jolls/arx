@@ -13,8 +13,7 @@ import (
 // part row. The order must be the same for every BOM (ascending component id), or two builds that
 // share components can lock them in opposite orders and deadlock.
 func TestIntegration_BuildLinesOrderedByComponentID(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	parent, _, cleanup := seedThrowawayPart(t, h, ctx, "268")

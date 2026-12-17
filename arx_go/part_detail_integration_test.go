@@ -72,18 +72,27 @@ func seedPartDetail(t *testing.T, h *Handler) (full, bare, primaryAtt int, clean
 			t.Fatalf("seed: %v", err)
 		}
 	}
-	scan(&full, `INSERT INTO part (part_number, revision, description, detail, category, release_status, is_active,
-		requested_by, notes, created_date, modified_date, uom_id, current_cost, last_rollup_cost, last_rollup_at,
-		stock_on_hand, reorder_min, tracking_mode,
-		user_field_1, user_field_2, user_field_3, user_field_4, user_field_5,
-		user_field_6, user_field_7, user_field_8, user_field_9, user_field_10)
-		VALUES ($1,'C','full desc','full detail','BUY','A',TRUE,'JJ','full notes','2026-01-02','2026-03-04',3,1.25,3.5,
-		'2026-02-03T04:05:06Z',2.5,4,'lot','u1','u2','u3','u4','u5','u6','u7','u8','u9','u10') RETURNING id`, base+"-A")
-	scan(&bare, `INSERT INTO part (part_number, revision, description, detail, category, is_active,
-		requested_by, notes, created_date, modified_date, current_cost,
-		user_field_1, user_field_2, user_field_3, user_field_4, user_field_5,
-		user_field_6, user_field_7, user_field_8, user_field_9, user_field_10)
-		VALUES ($1,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) RETURNING id`, base+"-B")
+	part := func(dst *int, p partSeed) {
+		t.Helper()
+		id, err := insertPart(ctx, h, p)
+		if err != nil {
+			cleanup()
+			t.Fatalf("seed: %v", err)
+		}
+		*dst = id
+	}
+	fullCols := map[string]any{"revision": "C", "description": "full desc", "detail": "full detail", "category": "BUY",
+		"release_status": "A", "is_active": true, "requested_by": "JJ", "notes": "full notes", "created_date": "2026-01-02",
+		"modified_date": "2026-03-04", "uom_id": 3, "current_cost": 1.25, "last_rollup_cost": 3.5,
+		"last_rollup_at": "2026-02-03T04:05:06Z", "stock_on_hand": 2.5, "reorder_min": 4, "tracking_mode": "lot"}
+	bareCols := map[string]any{"revision": nil, "description": nil, "detail": nil, "category": nil, "is_active": nil,
+		"requested_by": nil, "notes": nil, "created_date": nil, "modified_date": nil, "current_cost": nil}
+	for i := 1; i <= 10; i++ {
+		fullCols[fmt.Sprintf("user_field_%d", i)] = fmt.Sprintf("u%d", i)
+		bareCols[fmt.Sprintf("user_field_%d", i)] = nil
+	}
+	part(&full, partSeed{base + "-A", fullCols})
+	part(&bare, partSeed{base + "-B", bareCols})
 	exec(`INSERT INTO bom (parent_part_id, component_part_id, line_number, qty) VALUES ($1, 3002, 1, 2)`, full)
 	scan(&primaryAtt, `INSERT INTO part_attachment (part_id, file_name, category, is_active) VALUES ($1,'https://example.com/d.pdf','Drawing',TRUE) RETURNING id`, full)
 	exec(`INSERT INTO part_attachment (part_id, file_name, category, is_active) VALUES ($1,$2,$3,TRUE)`, full, partDetailThumb, thumbnailCategory)
@@ -110,8 +119,7 @@ func partEditFields(p parts.Part) parts.Part {
 // TestIntegration_FetchPartFull_Fields pins the edit-form fields: NULL text
 // reads blank, NULL is_active reads inactive, NULL cost reads 0.
 func TestIntegration_FetchPartFull_Fields(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 	ctx := context.Background()
@@ -141,8 +149,7 @@ func TestIntegration_FetchPartFull_Fields(t *testing.T) {
 
 // TestIntegration_FetchPartBasic_Fields pins the detail-tab header part.
 func TestIntegration_FetchPartBasic_Fields(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, bare, primaryAtt, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 	ctx := context.Background()
@@ -169,8 +176,7 @@ func TestIntegration_FetchPartBasic_Fields(t *testing.T) {
 // TestIntegration_PartDetail_Renders pins the detail-only fields (unit
 // abbreviation, rollup, stock, modified date) as the page renders them.
 func TestIntegration_PartDetail_Renders(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 
@@ -196,8 +202,7 @@ func TestIntegration_PartDetail_Renders(t *testing.T) {
 // TestIntegration_PartCreateUpdate_Columns pins every column PartsCreate and
 // PartUpdate write, including the blank-field NULL/zero/Under Review rules.
 func TestIntegration_PartCreateUpdate_Columns(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	ctx := context.Background()
 	today := userToday(h)
 

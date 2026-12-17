@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -63,8 +65,7 @@ func columnInfo(t *testing.T, h *Handler, table, column string) (dataType, def, 
 // TestIntegration_AuditColumnsAreTimestamptz pins the #192 column types; the
 // user-typed form_record.record_date stays a zoneless wall-clock TIMESTAMP.
 func TestIntegration_AuditColumnsAreTimestamptz(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	for _, c := range auditTimestampColumns {
 		dataType, def, nullable := columnInfo(t, h, c.table, c.column)
@@ -86,8 +87,7 @@ func TestIntegration_AuditColumnsAreTimestamptz(t *testing.T) {
 // TestIntegration_RecordDateStaysWallClock pins that the user-typed record_date
 // round-trips as its wall-clock value (seed record 7001).
 func TestIntegration_RecordDateStaysWallClock(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	var got time.Time
 	if err := h.queryRowContext(context.Background(),
 		`SELECT record_date FROM form_record WHERE id=$1`, 7001).Scan(&got); err != nil {
@@ -102,8 +102,7 @@ func TestIntegration_RecordDateStaysWallClock(t *testing.T) {
 // DB's now() (fixed at transaction start), not the desktop clock (#192). Each
 // case rolls back, so nothing is written.
 func TestIntegration_AuditTimestampsAreDBAssigned(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	req := userCtxTZ(httptest.NewRequest(http.MethodPost, "/", nil), "America/Los_Angeles")
 
@@ -170,8 +169,7 @@ func TestIntegration_AuditTimestampsAreDBAssigned(t *testing.T) {
 // DEFAULT CURRENT_DATE, which would record the DB-zone day instead of the user's local
 // day; every writer supplies the date explicitly (#279, #265).
 func TestIntegration_DateOnlyColumnsHaveNoDefault(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	for _, c := range []struct{ table, column string }{
 		{"build", "build_date"}, {"inventory_transaction", "txn_date"},
 		{"part", "created_date"}, {"part", "modified_date"}, {"price", "effective_date"},
@@ -187,13 +185,12 @@ func TestIntegration_DateOnlyColumnsHaveNoDefault(t *testing.T) {
 // user's zone (#279). Report row ids are record ids; seeded records 7001-7003 (form 6001) have
 // results pinned to 2020-01-01T00:00:00Z.
 func TestIntegration_TestReportRowsResultDateUsesUserZone(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	for _, c := range []struct{ tz, want string }{
 		{"UTC", "2020-01-01 00:00"},
 		{"America/Los_Angeles", "2019-12-31 16:00"},
 	} {
-		req := userCtxTZ(withIDAndTestID(httptest.NewRequest(http.MethodGet, "/x", nil), 6001, 6102), c.tz)
+		req := userCtxTZ(withPath(httptest.NewRequest(http.MethodGet, "/x", nil), "id", "6001", "testID", "6102"), c.tz)
 		rec := httptest.NewRecorder()
 		h.TestReportRows(rec, req)
 		if rec.Code != http.StatusOK {
@@ -219,5 +216,71 @@ func TestIntegration_TestReportRowsResultDateUsesUserZone(t *testing.T) {
 		if seen == 0 {
 			t.Errorf("%s: no seeded results in report rows: %s", c.tz, rec.Body.String())
 		}
+	}
+}
+
+// TestIntegration_UpdatedAtSentinel guards against handler bugs that touch (or cascade an
+// update onto) rows other than the one intended: seed_test_data.sql pins updated_at on every
+// seeded row in these tables to a fixed sentinel instead of CURRENT_TIMESTAMP, so any drift here means
+// something wrote to a row this test suite never asked to change.
+func TestIntegration_UpdatedAtSentinel(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	const sentinel = "2020-01-01T00:00:00"
+
+	checks := []struct {
+		table string
+		idCol string
+		ids   []int
+	}{
+		{"contact", "id", []int{2001, 2002, 2003, 2004, 2005}},
+		{"users", "id", []int{8001, 8002}},
+		{"form_row", "id", []int{6101, 6102, 6103, 6104, 6105, 6106, 6107, 6108}},
+		{"form_record", "id", []int{7001, 7002, 7003, 7004, 7005}},
+		{"result", "id", []int{
+			7101, 7102, 7103, 7104, 7105, 7106, 7107, 7108,
+			7109, 7110, 7111, 7112, 7113, 7114, 7115, 7116,
+		}},
+	}
+
+	for _, c := range checks {
+		for _, id := range c.ids {
+			var got sql.NullTime
+			err := h.queryRowContext(ctx,
+				fmt.Sprintf(`SELECT updated_at FROM %s WHERE %s=$1`, c.table, c.idCol), id,
+			).Scan(&got)
+			if err != nil {
+				t.Fatalf("SELECT updated_at FROM %s WHERE %s=%d: %v", c.table, c.idCol, id, err)
+			}
+			if !got.Valid || got.Time.UTC().Format("2006-01-02T15:04:05") != sentinel {
+				t.Errorf("%s id %d: updated_at = %v, want sentinel %s (row was touched by something, "+
+					"or ArxDev needs SQL/seed_test_data.sql re-run)",
+					c.table, id, got, sentinel)
+			}
+		}
+	}
+
+	// app_config and named_queries key off setting_key/name, not id.
+	var appConfigUpdated sql.NullTime
+	if err := h.queryRowContext(ctx,
+		`SELECT updated_at FROM app_config WHERE setting_key=$1`, "schema_version",
+	).Scan(&appConfigUpdated); err != nil {
+		t.Fatalf("SELECT updated_at FROM app_config: %v", err)
+	}
+	if !appConfigUpdated.Valid || appConfigUpdated.Time.UTC().Format("2006-01-02T15:04:05") != sentinel {
+		t.Errorf("app_config schema_version: updated_at = %v, want sentinel %s (or ArxDev needs reseeding)",
+			appConfigUpdated, sentinel)
+	}
+
+	var namedQueryUpdated sql.NullTime
+	if err := h.queryRowContext(ctx,
+		`SELECT updated_at FROM named_queries WHERE name=$1`, "fil_category_for_pn",
+	).Scan(&namedQueryUpdated); err != nil {
+		t.Fatalf("SELECT updated_at FROM named_queries: %v", err)
+	}
+	if !namedQueryUpdated.Valid || namedQueryUpdated.Time.UTC().Format("2006-01-02T15:04:05") != sentinel {
+		t.Errorf("named_queries fil_category_for_pn: updated_at = %v, want sentinel %s (or ArxDev needs reseeding)",
+			namedQueryUpdated, sentinel)
 	}
 }
