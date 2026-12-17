@@ -274,6 +274,26 @@ func TestIntegration_RFQ_ConvertEdges(t *testing.T) {
 	}
 }
 
+// #522: a quote whose base number is already a PO fails with a clear message, checked under the
+// locks, and the award rolls back so the quote is still an open RFQ.
+func TestIntegration_RFQ_ConvertBaseInUse(t *testing.T) {
+	h, f := lifecycleSetup(t)
+	rfqNoFolder(h, t)
+	base := strings.TrimSuffix(f.Full, "-f") + "-u"
+	seedRFQPO(t, h, f, base, "draft", -1)
+	quote := seedRFQPO(t, h, f, base+"R1", "rfq", 0)
+
+	rec := httptest.NewRecorder()
+	h.RFQConvert(rec, withIDStr(postForm("/rfq/{id}/convert", url.Values{}), base+"R1"))
+	assertStatus(t, "RFQConvert base in use", rec, 200)
+	if want := "Cannot convert: PO number " + base + " is already in use."; !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("expected %q, got: %s", want, rec.Body.String())
+	}
+	if s := readPOState(t, h, quote); s.Status != "rfq" || !s.Active {
+		t.Errorf("quote after failed convert = %+v, want rfq/active", s)
+	}
+}
+
 func TestIntegration_RFQ_BOMConfirmCreatesQuotes(t *testing.T) {
 	h, f := lifecycleSetup(t)
 	ctx := context.Background()

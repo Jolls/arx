@@ -404,11 +404,6 @@ func (s *Service) CreatePOApprovalEvent(ctx context.Context, poID int, action st
 	return s.q.CreatePOApprovalEvent(ctx, dbq.CreatePOApprovalEventParams{PoID: poID, Action: action, Note: n, ChangedBy: changedBy})
 }
 
-// LockPOStatus locks PO id's row for the rest of the transaction and returns its status.
-func (s *Service) LockPOStatus(ctx context.Context, id int) (string, error) {
-	return s.q.LockPOStatus(ctx, id)
-}
-
 // ReceivePOLine adds qty to line id's received_qty and sets date_received to on.
 func (s *Service) ReceivePOLine(ctx context.Context, id int, qty decimal.Decimal, on time.Time) error {
 	return s.q.ReceivePOLine(ctx, dbq.ReceivePOLineParams{Qty: qty, DateReceived: &on, ID: id})

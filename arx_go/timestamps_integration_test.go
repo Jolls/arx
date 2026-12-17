@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"arx/internal/inventory"
+	"arx/internal/purchasing"
 )
 
 // auditTimestampColumns is every audit/event column #192 moves to a
@@ -149,8 +150,9 @@ func TestIntegration_AuditTimestampsAreDBAssigned(t *testing.T) {
 	})
 
 	inTx("purchase_order_history.changed_at / purchase_order.date_modified", func(tx *txLogger) []time.Time {
-		if err := h.recordPOStatusChange(req, tx, 5002, "open", "sent"); err != nil {
-			t.Fatalf("recordPOStatusChange: %v", err)
+		st := purchasing.POState{ID: 5002, Status: "open", ApprovalStatus: "approved"}
+		if err := purchasing.New(tx).ChangeStatus(ctx, st, "sent", "itest", time.Now()); err != nil {
+			t.Fatalf("ChangeStatus: %v", err)
 		}
 		var changed, modified time.Time
 		if err := tx.QueryRowContext(ctx,
