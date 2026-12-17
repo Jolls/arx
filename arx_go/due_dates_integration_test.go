@@ -52,8 +52,7 @@ func containsInt(ids []int, want int) bool {
 }
 
 func TestIntegration_ListDueUnits_Seed(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 
 	rows, err := h.records().ListDueUnits(t.Context(), 50)
 	if err != nil {
@@ -90,8 +89,7 @@ func TestIntegration_ListDueUnits_Seed(t *testing.T) {
 }
 
 func TestIntegration_ListDueUnits_Rules(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 
 	for _, c := range []struct {
 		name   string
@@ -122,8 +120,7 @@ func TestIntegration_ListDueUnits_Rules(t *testing.T) {
 }
 
 func TestIntegration_ListUnitDue(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 
 	due, err := h.records().ListUnitDue(t.Context(), 8506)
 	if err != nil || len(due) != 1 || due[0].RecordID != 7021 || due[0].FormID != 6003 {
@@ -140,8 +137,7 @@ func TestIntegration_ListUnitDue(t *testing.T) {
 }
 
 func TestIntegration_RecordNextDueSuperseded(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 
 	for id, want := range map[int]bool{7021: false, 7024: true, 7025: false} {
 		rec, err := h.records().GetRecord(t.Context(), id)
@@ -155,8 +151,7 @@ func TestIntegration_RecordNextDueSuperseded(t *testing.T) {
 }
 
 func TestIntegration_CreateRecordPrefillsNextDue(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	svc, tx := dueTx(t, h)
 	ctx := context.Background()
 
@@ -191,8 +186,7 @@ func TestIntegration_CreateRecordPrefillsNextDue(t *testing.T) {
 }
 
 func TestIntegration_SaveRecordNextDue(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	svc, _ := dueTx(t, h)
 	ctx := context.Background()
 
@@ -218,8 +212,7 @@ func TestIntegration_SaveRecordNextDue(t *testing.T) {
 }
 
 func TestIntegration_DashboardDueOverdueCard(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.ReportsDashboardDueOverdue(rec, httptest.NewRequest(http.MethodGet, "/api/reports/dashboard/due-overdue", nil))

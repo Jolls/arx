@@ -28,13 +28,7 @@ import (
 func seedLockTestForm(t *testing.T, h *Handler, ctx context.Context) (partID, formID, testID int, cleanup func()) {
 	t.Helper()
 	partNumber := "ITEST-LOCK-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO part (part_number, revision, description, release_status, is_active)
-		 VALUES ($1, 'A', 'Integration Test Part', 'U', TRUE) RETURNING id`,
-		partNumber,
-	).Scan(&partID); err != nil {
-		t.Fatalf("seed part: %v", err)
-	}
+	partID = seedPartRow(t, h, ctx, standardPart(partNumber))
 	if err := h.queryRowContext(ctx,
 		`INSERT INTO form (part_number_id, test_order, is_locked, is_active)
 		 VALUES ($1, '', FALSE, TRUE) RETURNING id`, partID,
@@ -106,8 +100,7 @@ func nonReviewerCtx(req *http.Request) *http.Request {
 // one record, asserting DB state and audit rows after each transition. All four
 // handlers redirect with http.StatusSeeOther (303), not 302.
 func TestIntegration_LockApproveUnlockLifecycle(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	_, formID, testID, formCleanup := seedLockTestForm(t, h, ctx)
@@ -281,8 +274,7 @@ func assertSnapshotRowCount(t *testing.T, h *Handler, ctx context.Context, recor
 // Three WIP records under one form, plus a fourth under a different form, prove
 // BulkLockRecords locks only the target form's records and skips invalid ids.
 func TestIntegration_BulkLockRecords(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	_, formID, testID, formCleanup := seedLockTestForm(t, h, ctx)
@@ -339,8 +331,7 @@ func TestIntegration_BulkLockRecords(t *testing.T) {
 // should flip to expect http.StatusBadRequest and a body containing errRecordNeedsLot's
 // message — this test is written to fail loudly at that point, not silently.
 func TestIntegration_LockLotTrackedRecordWithNoLot(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const lotTrackedPart = 3007 // RAW-1002, tracking_mode='lot' in seed
@@ -400,8 +391,7 @@ func TestIntegration_LockLotTrackedRecordWithNoLot(t *testing.T) {
 
 // A missing record is a 404, not a 500 (#266).
 func TestIntegration_UnlockRecord_Missing(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.UnlockRecord(rec, reviewerCtx(withID(postForm("/records/2147483647/unlock", url.Values{"comment": {"x"}}), 2147483647)))

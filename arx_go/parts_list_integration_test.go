@@ -30,19 +30,21 @@ func seedPartsList(t *testing.T, h *Handler) (full, bare, off string, ids [3]int
 		}
 		smokeExec(ctx, h, `DELETE FROM purchase_order WHERE number=$1`, poNum)
 	}
-	insert := func(i int, q string, args ...any) {
+	insert := func(i int, p partSeed) {
 		t.Helper()
-		if err := h.queryRowContext(ctx, q, args...).Scan(&ids[i]); err != nil {
+		var err error
+		if ids[i], err = insertPart(ctx, h, p); err != nil {
 			cleanup()
 			t.Fatalf("seed part %d: %v", i, err)
 		}
 	}
-	insert(0, `INSERT INTO part (part_number, revision, description, detail, requested_by, created_date, category, modified_date, is_active, stock_on_hand, reorder_min)
-		VALUES ($1,'B','full desc','full detail','JJ','2026-01-02','BUY','2026-03-04',TRUE,1,5) RETURNING id`, full)
-	insert(1, `INSERT INTO part (part_number, revision, description, detail, requested_by, created_date, category, modified_date, is_active)
-		VALUES ($1,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) RETURNING id`, bare)
-	insert(2, `INSERT INTO part (part_number, created_date, category, modified_date, is_active, stock_on_hand, reorder_min)
-		VALUES ($1,'2026-05-06','RAW','2026-05-07',FALSE,9,5) RETURNING id`, off)
+	insert(0, partSeed{full, map[string]any{"revision": "B", "description": "full desc", "detail": "full detail",
+		"requested_by": "JJ", "created_date": "2026-01-02", "category": "BUY", "modified_date": "2026-03-04",
+		"is_active": true, "stock_on_hand": 1, "reorder_min": 5}})
+	insert(1, partSeed{bare, map[string]any{"revision": nil, "description": nil, "detail": nil, "requested_by": nil,
+		"created_date": nil, "category": nil, "modified_date": nil, "is_active": nil}})
+	insert(2, partSeed{off, map[string]any{"created_date": "2026-05-06", "category": "RAW", "modified_date": "2026-05-07",
+		"is_active": false, "stock_on_hand": 9, "reorder_min": 5}})
 
 	attach := func(partID int, fileName, category string, active bool) {
 		t.Helper()
@@ -69,8 +71,7 @@ func seedPartsList(t *testing.T, h *Handler) (full, bare, off string, ids [3]int
 // read blank/zero, NULL is_active reads active, below-min needs a reorder min,
 // and the thumbnail is the lowest active LOCAL thumbnail only.
 func TestIntegration_PartsRows_Fields(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, bare, off, ids, cleanup := seedPartsList(t, h)
 	defer cleanup()
 
@@ -121,8 +122,7 @@ func TestIntegration_PartsRows_Fields(t *testing.T) {
 // TestIntegration_PartsExportCSV_Fields pins the parts CSV export's header and
 // per-part records (NULL columns blank, NULL is_active exported as true).
 func TestIntegration_PartsExportCSV_Fields(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, bare, off, _, cleanup := seedPartsList(t, h)
 	defer cleanup()
 

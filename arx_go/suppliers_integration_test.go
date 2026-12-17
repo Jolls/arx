@@ -18,8 +18,7 @@ import (
 // TestIntegration_SuppliersRows verifies SuppliersRows' JSON output, including
 // the default_contact join, against pinned seed data (#817).
 func TestIntegration_SuppliersRows(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.SuppliersRows(rec, httptest.NewRequest(http.MethodGet, "/suppliers/rows", nil))
@@ -53,8 +52,7 @@ func TestIntegration_SuppliersRows(t *testing.T) {
 // OtherContacts excludes both the default contact and inactive contacts, and
 // TopParts is wired in (#817).
 func TestIntegration_SupplierDetail(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.SupplierDetail(rec, withID(httptest.NewRequest(http.MethodGet, "/supplier/1001", nil), 1001))
@@ -79,8 +77,7 @@ func TestIntegration_SupplierDetail(t *testing.T) {
 // TestIntegration_SupplierDetail_NotFound verifies fetchSupplier's not-found
 // guard (#817).
 func TestIntegration_SupplierDetail_NotFound(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.SupplierDetail(rec, withID(httptest.NewRequest(http.MethodGet, "/supplier/999999999", nil), 999999999))
@@ -92,8 +89,7 @@ func TestIntegration_SupplierDetail_NotFound(t *testing.T) {
 // TestIntegration_SupplierEdit verifies the edit form renders supplier data
 // plus its contactsForSupplier dropdown (#817).
 func TestIntegration_SupplierEdit(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.SupplierEdit(rec, withID(httptest.NewRequest(http.MethodGet, "/supplier/1002/edit", nil), 1002))
@@ -109,8 +105,7 @@ func TestIntegration_SupplierEdit(t *testing.T) {
 // TestIntegration_SupplierEdit_NotFound verifies SupplierEdit's not-found
 // guard (#817).
 func TestIntegration_SupplierEdit_NotFound(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.SupplierEdit(rec, withID(httptest.NewRequest(http.MethodGet, "/supplier/999999999/edit", nil), 999999999))
@@ -123,8 +118,7 @@ func TestIntegration_SupplierEdit_NotFound(t *testing.T) {
 // changed field, using a throwaway company (never pinned 1001-1004, which
 // other integration tests assert on by value) (#817).
 func TestIntegration_SupplierUpdate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	supplierID, cl := seedSupplier(t, h, ctx)
@@ -160,8 +154,7 @@ func TestIntegration_SupplierUpdate(t *testing.T) {
 // TestIntegration_SupplierUpdate_MissingName verifies the required-name guard
 // re-renders without writing (#817).
 func TestIntegration_SupplierUpdate_MissingName(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	supplierID, cl := seedSupplier(t, h, ctx)
@@ -197,8 +190,7 @@ func TestIntegration_SupplierUpdate_MissingName(t *testing.T) {
 // TestIntegration_SupplierUpdate_InvalidFolderStub verifies validateFolderStub
 // short-circuits the UPDATE before it runs (#817).
 func TestIntegration_SupplierUpdate_InvalidFolderStub(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	supplierID, cl := seedSupplier(t, h, ctx)
@@ -235,8 +227,7 @@ func TestIntegration_SupplierUpdate_InvalidFolderStub(t *testing.T) {
 // TestIntegration_SuppliersNew closes the "entirely untested" coverage gap for
 // the empty-model new-supplier form with a non-500 check (#817).
 func TestIntegration_SuppliersNew(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.SuppliersNew(rec, httptest.NewRequest(http.MethodGet, "/suppliers/new", nil))
@@ -246,8 +237,7 @@ func TestIntegration_SuppliersNew(t *testing.T) {
 // TestIntegration_SupplierNotesCodeAndCounts pins the supplier code, notes and
 // the trigger-maintained link/PO counts through update + detail render.
 func TestIntegration_SupplierNotesCodeAndCounts(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	supplierID, cl := seedSupplier(t, h, ctx)
@@ -301,8 +291,7 @@ func TestIntegration_SupplierNotesCodeAndCounts(t *testing.T) {
 // TestIntegration_POCreate_FolderUsesSupplierCode pins that createPOFolder
 // names the PO folder "<number> <supplier code>" (seed 1001 = ACME).
 func TestIntegration_POCreate_FolderUsesSupplierCode(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	root := t.TempDir()

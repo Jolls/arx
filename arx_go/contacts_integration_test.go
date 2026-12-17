@@ -34,8 +34,7 @@ func seedContact(t *testing.T, h *Handler, ctx context.Context, companyID int) (
 // pinned seed contacts, including that inactive contacts (2004) are still
 // listed — unlike siblingContacts, which filters them out (#817).
 func TestIntegration_ContactsRows(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.ContactsRows(rec, httptest.NewRequest(http.MethodGet, "/contacts/rows", nil))
@@ -71,8 +70,7 @@ func TestIntegration_ContactsRows(t *testing.T) {
 // fetchContact's full column scan, siblingContacts' is_active filter, and
 // contactPOs wired into the rendered page (#817).
 func TestIntegration_ContactDetail(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.ContactDetail(rec, withID(httptest.NewRequest(http.MethodGet, "/contact/2001", nil), 2001))
@@ -91,8 +89,7 @@ func TestIntegration_ContactDetail(t *testing.T) {
 // TestIntegration_ContactDetail_NotFound verifies the not-found guard renders
 // (200, error text) rather than an HTTP error status (#817).
 func TestIntegration_ContactDetail_NotFound(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.ContactDetail(rec, withID(httptest.NewRequest(http.MethodGet, "/contact/999999999", nil), 999999999))
@@ -105,8 +102,7 @@ func TestIntegration_ContactDetail_NotFound(t *testing.T) {
 // TestIntegration_ContactEdit verifies the edit form renders the pinned
 // contact's data (#817).
 func TestIntegration_ContactEdit(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.ContactEdit(rec, withID(httptest.NewRequest(http.MethodGet, "/contact/2003/edit", nil), 2003))
@@ -118,8 +114,7 @@ func TestIntegration_ContactEdit(t *testing.T) {
 
 // TestIntegration_ContactEdit_NotFound verifies ContactEdit's not-found guard (#817).
 func TestIntegration_ContactEdit_NotFound(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.ContactEdit(rec, withID(httptest.NewRequest(http.MethodGet, "/contact/999999999/edit", nil), 999999999))
@@ -132,8 +127,7 @@ func TestIntegration_ContactEdit_NotFound(t *testing.T) {
 // field, using a throwaway contact (never a pinned 2001-2005 row, which
 // TestIntegration_UpdatedAtSentinel asserts stay untouched) (#817).
 func TestIntegration_ContactUpdate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	contactID, cl := seedContact(t, h, ctx, 1001)
@@ -166,8 +160,7 @@ func TestIntegration_ContactUpdate(t *testing.T) {
 // TestIntegration_ContactUpdate_MissingName verifies the required-name guard
 // re-renders (no redirect) and makes no partial write (#817).
 func TestIntegration_ContactUpdate_MissingName(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	contactID, cl := seedContact(t, h, ctx, 1001)
@@ -203,10 +196,40 @@ func TestIntegration_ContactUpdate_MissingName(t *testing.T) {
 // TestIntegration_ContactsNew closes the "entirely untested" coverage gap for
 // the empty-model new-contact form with a non-500 check (#817).
 func TestIntegration_ContactsNew(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.ContactsNew(rec, httptest.NewRequest(http.MethodGet, "/contacts/new", nil))
 	assertStatus(t, "ContactsNew", rec, http.StatusOK)
+}
+
+// TestIntegration_ContactPOs verifies the contact→PO lookup (#597) against the
+// pinned seed rows: contact 2001 (John Doe) is the supplier contact on PO 5003;
+// contact 2005 (Pat Dock) is the receiver contact on both 5002 and 5003. Guards
+// the role CASE and the supplier_contact_id OR receiver_contact_id predicate.
+// Read-only — no cleanup.
+func TestIntegration_ContactPOs(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	// Supplier-linked contact: exactly PO 5003, role "Supplier".
+	sup := h.contactPOs(ctx, 2001)
+	if len(sup) != 1 {
+		t.Fatalf("contactPOs(2001): got %d rows, want 1 (ArxDev may need reseeding): %+v", len(sup), sup)
+	}
+	if sup[0].Number != "5003" || sup[0].Role != "Supplier" {
+		t.Errorf("contactPOs(2001)[0]: got {Number:%q Role:%q}, want {5003 Supplier}", sup[0].Number, sup[0].Role)
+	}
+
+	// Receiver-linked contact: POs 5002 then 5003 (date_ordered DESC), both "Receiver".
+	rec := h.contactPOs(ctx, 2005)
+	if len(rec) != 2 {
+		t.Fatalf("contactPOs(2005): got %d rows, want 2 (ArxDev may need reseeding): %+v", len(rec), rec)
+	}
+	wantNums := []string{"5002", "5003"}
+	for i, p := range rec {
+		if p.Number != wantNums[i] || p.Role != "Receiver" {
+			t.Errorf("contactPOs(2005)[%d]: got {Number:%q Role:%q}, want {%s Receiver}", i, p.Number, p.Role, wantNums[i])
+		}
+	}
 }

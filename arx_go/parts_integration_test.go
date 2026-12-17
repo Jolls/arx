@@ -7,14 +7,16 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
 // TestIntegration_PartTrackingModeRoundTrip pins that tracking_mode round-trips
 // through PartsCreate/PartUpdate and that IsLotTracked is derived from it.
 func TestIntegration_PartTrackingModeRoundTrip(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	vals := url.Values{
@@ -59,8 +61,7 @@ func TestIntegration_PartTrackingModeRoundTrip(t *testing.T) {
 // dead-column cleanup (#31): legacy company columns renamed, dropped columns and
 // the logs/release_notes tables gone.
 func TestIntegration_DeadSchemaObjectsGone(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	columns := func(table string) map[string]bool {
@@ -103,5 +104,130 @@ func TestIntegration_DeadSchemaObjectsGone(t *testing.T) {
 	}
 	if n != 0 {
 		t.Errorf("%d of logs/release_notes tables still present", n)
+	}
+}
+
+// TestIntegration_PartLifecycle exercises the full part + attachment round-trip
+// against the ArxDev database:
+//
+//  1. Create a part (identity INSERT with RETURNING id)
+//  2. Update the part description
+//  3. Add an attachment (triggers trg_FIL_part_count → PN.AttachmentCount = 1)
+//  4. Soft-delete the attachment (trigger → PN.AttachmentCount = 0)
+//  5. Hard-delete the test rows (cleanup)
+func TestIntegration_PartLifecycle(t *testing.T) {
+	h := liveHandler(t)
+
+	ctx := context.Background()
+	partNumber := "ITEST-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+
+	// ── 1. Create ─────────────────────────────────────────────────────────────
+	createVals := url.Values{
+		"part_number":    {partNumber},
+		"revision":       {"A"},
+		"description":    {"Integration Test Part"},
+		"release_status": {"U"},
+		"active":         {"1"},
+	}
+	rec := httptest.NewRecorder()
+	h.PartsCreate(rec, postForm("/parts", createVals))
+	assert302(t, "PartsCreate", rec)
+
+	// Parse the new PNID from the redirect Location: /part/{id}/details
+	loc := rec.Header().Get("Location")
+	pnIDStr := strings.TrimSuffix(strings.TrimPrefix(loc, "/part/"), "/details")
+	pnID, err := strconv.Atoi(pnIDStr)
+	if err != nil || pnID == 0 {
+		t.Fatalf("PartsCreate: could not parse PNID from Location %q: %v", loc, err)
+	}
+
+	// Register cleanup — hard-delete FIL rows then the PN row.
+	defer func() {
+		deletePartAttachments(ctx, h, pnID)
+		_, _ = h.execContext(ctx,
+			`DELETE FROM part WHERE id=$1`, pnID)
+	}()
+
+	// ── 2. Update ─────────────────────────────────────────────────────────────
+	newDescription := "Updated Integration Test Part"
+	updateVals := url.Values{
+		"part_number":    {partNumber},
+		"description":    {newDescription},
+		"release_status": {"U"},
+		"active":         {"1"},
+	}
+	rec = httptest.NewRecorder()
+	h.PartUpdate(rec, withID(postForm(fmt.Sprintf("/part/%d", pnID), updateVals), pnID))
+	assert302(t, "PartUpdate", rec)
+
+	var gotDescription string
+	err = h.queryRowContext(ctx,
+		`SELECT description FROM part WHERE id=$1`, pnID,
+	).Scan(&gotDescription)
+	if err != nil {
+		t.Fatalf("SELECT description after PartUpdate: %v", err)
+	}
+	if gotDescription != newDescription {
+		t.Errorf("PartUpdate: description = %q, want %q", gotDescription, newDescription)
+	}
+
+	// ── 3. Attachment create + trigger check ───────────────────────────────────
+	attVals := url.Values{
+		"FILFileName": {"http://example.test/itest"},
+		"FILPNRev":    {"A"},
+		"category":    {"integration-test-category"},
+	}
+	rec = httptest.NewRecorder()
+	h.PartAttachmentCreate(rec, withID(postForm(fmt.Sprintf("/part/%d/attachments", pnID), attVals), pnID))
+	assert302(t, "PartAttachmentCreate", rec)
+
+	var filLinks int
+	err = h.queryRowContext(ctx,
+		`SELECT attachment_count FROM part WHERE id=$1`, pnID,
+	).Scan(&filLinks)
+	if err != nil {
+		t.Fatalf("SELECT AttachmentCount after attach create: %v", err)
+	}
+	if filLinks != 1 {
+		t.Errorf("AttachmentCount after attach create = %d, want 1", filLinks)
+	}
+
+	// Capture the new ID for the delete step.
+	var filID int
+	err = h.queryRowContext(ctx,
+		`SELECT MAX(id) FROM part_attachment WHERE part_id=$1`, pnID,
+	).Scan(&filID)
+	if err != nil || filID == 0 {
+		t.Fatalf("could not retrieve id after attach create: %v", err)
+	}
+
+	// Regression (#527): PartAttachmentCreate must persist the submitted
+	// "category" form value, not an unrelated field.
+	var attCategory string
+	err = h.queryRowContext(ctx,
+		`SELECT category FROM part_attachment WHERE id=$1`, filID,
+	).Scan(&attCategory)
+	if err != nil {
+		t.Fatalf("SELECT category after attach create: %v", err)
+	}
+	if attCategory != "integration-test-category" {
+		t.Errorf("attachment category after create = %q, want %q", attCategory, "integration-test-category")
+	}
+
+	// ── 4. Attachment soft-delete + trigger check ──────────────────────────────
+	rec = httptest.NewRecorder()
+	h.PartAttachmentDelete(rec, withPath(
+		postForm(fmt.Sprintf("/part/%d/attachments/%d/delete", pnID, filID), url.Values{}),
+		"id", strconv.Itoa(pnID), "attID", strconv.Itoa(filID)))
+	assert302(t, "PartAttachmentDelete", rec)
+
+	err = h.queryRowContext(ctx,
+		`SELECT attachment_count FROM part WHERE id=$1`, pnID,
+	).Scan(&filLinks)
+	if err != nil {
+		t.Fatalf("SELECT AttachmentCount after attach delete: %v", err)
+	}
+	if filLinks != 0 {
+		t.Errorf("AttachmentCount after attach delete = %d, want 0", filLinks)
 	}
 }

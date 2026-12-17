@@ -60,8 +60,7 @@ func (p navPage) get(h *Handler, referer string, seedNav bool) *httptest.Respons
 }
 
 func TestIntegration_PartTabs_NavBackLink(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	type getter struct {
 		name string
 		get  func(referer string, seedNav bool) *httptest.ResponseRecorder
@@ -100,8 +99,7 @@ func TestIntegration_PartTabs_NavBackLink(t *testing.T) {
 var activeDetailTab = regexp.MustCompile(`class="detail-tab[^"]* active"`)
 
 func TestIntegration_PartPages_RenderContract(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	for _, p := range navPages {
 		rec := p.get(h, "", false)
 		body := rec.Body.String()

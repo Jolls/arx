@@ -90,8 +90,7 @@ func partGateCounts(t *testing.T, h *Handler, ctx context.Context) map[string]in
 }
 
 func TestIntegration_PartGates_HiddenCategory(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	id, del := seedPart(t, h, ctx, "DOC") // DOC, no BOM, no tracking: every gated tab hidden
 	defer del()
@@ -129,8 +128,7 @@ func TestIntegration_PartGates_HiddenCategory(t *testing.T) {
 }
 
 func TestIntegration_PartGates_MissingPart(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	for _, row := range partGateRows {
 		rec := row.call(h, "999999999")
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Part not found") {
