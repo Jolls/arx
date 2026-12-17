@@ -23,3 +23,5 @@ CREATE TABLE company (
 
 ALTER TABLE company ADD CONSTRAINT FK_company_default_contact    FOREIGN KEY (default_contact)        REFERENCES contact (id);
 ALTER TABLE company ADD CONSTRAINT FK_company_primary_attachment FOREIGN KEY (primary_attachment_id) REFERENCES company_attachment (supplier_attachment_id);
+CREATE INDEX IX_company_default_contact ON company (default_contact);  -- FK_company_default_contact (#520).
+CREATE INDEX IX_company_primary_attachment_id ON company (primary_attachment_id);  -- FK_company_primary_attachment (#520).

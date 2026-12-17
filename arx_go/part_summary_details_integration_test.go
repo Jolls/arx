@@ -140,7 +140,7 @@ func TestIntegration_PartDetails_ListsEveryColumn(t *testing.T) {
 		"Created Date", "Modified Date", "Last Rollup At", "Stock On Hand",
 		"<strong>ID:</strong><span>"+strconv.Itoa(full)+"</span>",
 		"<strong>Primary Attachment ID:</strong><span>"+strconv.Itoa(primaryAtt)+"</span>",
-		"<strong>Attachment Count:</strong><span>7</span>", "<strong>PO Line Count:</strong><span>4</span>",
+		"<strong>Attachment Count:</strong><span>2</span>", "<strong>PO Line Count:</strong><span>4</span>",
 		"<strong>Active:</strong><span>Yes</span>", "<strong>Default Supplier:</strong>", "<strong>Price:</strong>")
 	wantNoBody(t, "details", body, `class="part-status-bar"`)
 }

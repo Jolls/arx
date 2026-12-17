@@ -425,8 +425,8 @@ SELECT p.id, p.part_number, COALESCE(p.revision, '') AS revision, COALESCE(p.des
        COALESCE(p.requested_by, '') AS requested_by, COALESCE(p.notes, '') AS notes,
        p.created_date, p.modified_date, p.primary_attachment_id,
        COALESCE(p.current_cost, 0) AS current_cost, COALESCE(p.last_rollup_cost, 0) AS last_rollup_cost,
-       p.last_rollup_at, COALESCE(p.attachment_count, 0) AS attachment_count,
-       COALESCE(p.po_line_count, 0) AS po_line_count,
+       p.last_rollup_at, (SELECT COUNT(*) FROM part_attachment f WHERE f.part_id = p.id AND f.is_active)::int AS attachment_count,
+       (SELECT COUNT(*) FROM po_line pol WHERE pol.part_id = p.id)::int AS po_line_count,
        p.uom_id, COALESCE(u.abbreviation, '') AS unit_abbr, p.stock_on_hand, p.reorder_min, p.tracking_mode,
        p.default_supplier_id, COALESCE(dc.name, '') AS default_supplier_name,
        p.price_id, COALESCE(pr.price_ea, 0) AS price_ea, COALESCE(pc.name, '') AS price_supplier_name,
@@ -1074,7 +1074,8 @@ SELECT pl.id, pl.line_number, pl.qty, pl.component_part_id,
        COALESCE((SELECT MIN(p.price_ea) FROM price p
         WHERE p.part_id = pn.id AND p.is_active = TRUE AND p.supplier_id = pn.default_supplier_id), 0)::numeric AS preferred_price,
        EXISTS(SELECT 1 FROM bom c WHERE c.parent_part_id = pn.id) AS has_bom,
-       COALESCE(pn.attachment_count, 0) AS attachment_count, COALESCE(pn.po_line_count, 0) AS po_line_count
+       (SELECT COUNT(*) FROM part_attachment f WHERE f.part_id = pn.id AND f.is_active)::int AS attachment_count,
+       (SELECT COUNT(*) FROM po_line pol WHERE pol.part_id = pn.id)::int AS po_line_count
 FROM bom pl
 JOIN part pn ON pl.component_part_id = pn.id
 WHERE pl.parent_part_id = $1
@@ -1670,8 +1671,8 @@ SELECT p.id, p.part_number, COALESCE(p.revision, '') AS revision,
        COALESCE(p.requested_by, '') AS requested_by, p.created_date,
        COALESCE(p.category, '') AS category, p.modified_date,
        COALESCE(p.is_active, TRUE) AS is_active,
-       COALESCE(p.attachment_count, 0) AS attachment_count,
-       COALESCE(p.po_line_count, 0) AS po_line_count,
+       (SELECT COUNT(*) FROM part_attachment f WHERE f.part_id = p.id AND f.is_active)::int AS attachment_count,
+       (SELECT COUNT(*) FROM po_line pol WHERE pol.part_id = p.id)::int AS po_line_count,
        COALESCE(p.reorder_min IS NOT NULL AND p.stock_on_hand < p.reorder_min, FALSE)::bool AS below_min,
        COALESCE((SELECT MIN(a.file_name) FROM part_attachment a
                  WHERE a.part_id = p.id AND a.is_active = TRUE AND a.category = $1::text), '')::text AS thumb_file

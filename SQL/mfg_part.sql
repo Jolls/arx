@@ -14,6 +14,8 @@ CREATE TABLE mfg_part (
 
 ALTER TABLE mfg_part ADD CONSTRAINT FK_mfg_part_pn  FOREIGN KEY (part_id) REFERENCES part (id);
 ALTER TABLE mfg_part ADD CONSTRAINT FK_mfg_part_mfg FOREIGN KEY (mfg_id)  REFERENCES company (id);
+CREATE INDEX IX_mfg_part_mfg_id ON mfg_part (mfg_id);  -- FK_mfg_part_mfg (#520).
+CREATE INDEX IX_mfg_part_part_id ON mfg_part (part_id);  -- FK_mfg_part_pn (#520).
 -- One active row per (part, manufacturer, mfg_part_number). Partial index lets a
 -- soft-deleted MPN be re-added.
 CREATE UNIQUE INDEX UQ_mfg_part_combo ON mfg_part (part_id, mfg_id, mfg_part_number) WHERE is_active;

@@ -26,3 +26,7 @@ ALTER TABLE supplier_part ADD CONSTRAINT FK_supplier_part_company  FOREIGN KEY (
 ALTER TABLE supplier_part ADD CONSTRAINT FK_supplier_part_pn       FOREIGN KEY (part_id)      REFERENCES part (id);
 ALTER TABLE supplier_part ADD CONSTRAINT FK_supplier_part_mfg_part FOREIGN KEY (mfg_part_id)  REFERENCES mfg_part (id);
 ALTER TABLE supplier_part ADD CONSTRAINT FK_supplier_part_uom      FOREIGN KEY (uom_id)       REFERENCES uom (uom_id);
+CREATE INDEX IX_supplier_part_supplier_id ON supplier_part (supplier_id);  -- FK_supplier_part_company (#520).
+CREATE INDEX IX_supplier_part_mfg_part_id ON supplier_part (mfg_part_id);  -- FK_supplier_part_mfg_part (#520).
+CREATE INDEX IX_supplier_part_part_id ON supplier_part (part_id);  -- FK_supplier_part_pn (#520).
+CREATE INDEX IX_supplier_part_uom_id ON supplier_part (uom_id);  -- FK_supplier_part_uom (#520).

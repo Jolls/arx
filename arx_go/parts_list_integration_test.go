@@ -20,12 +20,15 @@ func seedPartsList(t *testing.T, h *Handler) (full, bare, off string, ids [3]int
 	t.Helper()
 	ctx := context.Background()
 	base := smokeUniq("ITEST-PL")
+	poNum := smokeUniq("ITPO")
 	full, bare, off = base+"-A", base+"-B", base+"-C"
 	cleanup = func() {
 		for _, id := range ids {
 			smokeExec(ctx, h, `DELETE FROM part_attachment WHERE part_id=$1`, id)
+			smokeExec(ctx, h, `DELETE FROM po_line WHERE part_id=$1`, id)
 			smokeExec(ctx, h, `DELETE FROM part WHERE id=$1`, id)
 		}
+		smokeExec(ctx, h, `DELETE FROM purchase_order WHERE number=$1`, poNum)
 	}
 	insert := func(i int, q string, args ...any) {
 		t.Helper()
@@ -56,14 +59,9 @@ func seedPartsList(t *testing.T, h *Handler) (full, bare, off string, ids [3]int
 	attach(ids[0], `LOCAL:itest\0.pdf`, "Drawing", true)
 	attach(ids[1], `https://example.com/t.png`, thumbnailCategory, true)
 
-	// Pin the trigger-maintained counts so the test doesn't depend on them.
-	for i, counts := range [][2]any{{7, 4}, {nil, nil}, {0, 0}} {
-		if _, err := h.execContext(ctx,
-			`UPDATE part SET attachment_count=$2, po_line_count=$3 WHERE id=$1`, ids[i], counts[0], counts[1]); err != nil {
-			cleanup()
-			t.Fatalf("pin counts %d: %v", i, err)
-		}
-	}
+	// The counts are read live: full has 3 active attachments (the inactive thumbnail is not
+	// counted) and 4 PO lines; bare has its 1 http thumbnail; off has none.
+	seedPOLines(t, h, poNum, ids[0], 4, cleanup)
 	return full, bare, off, ids, cleanup
 }
 
@@ -104,9 +102,9 @@ func TestIntegration_PartsRows_Fields(t *testing.T) {
 
 	want := []row{
 		{ID: ids[0], PN: full, Rev: "B", Description: "full desc", Detail: "full detail", ReqBy: "JJ",
-			Date: "2026-01-02", Cat: "BUY", Modified: "2026-03-04", Active: true, Attach: 7, POLines: 4,
+			Date: "2026-01-02", Cat: "BUY", Modified: "2026-03-04", Active: true, Attach: 3, POLines: 4,
 			BelowMin: true, Thumb: "/local/itest/b.png"},
-		{ID: ids[1], PN: bare, Active: true},
+		{ID: ids[1], PN: bare, Active: true, Attach: 1},
 		{ID: ids[2], PN: off, Date: "2026-05-06", Cat: "RAW", Modified: "2026-05-07"},
 	}
 	var got []row
