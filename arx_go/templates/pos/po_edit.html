@@ -75,6 +75,7 @@
                     <label class="form-label">Supplier {{template "search_help_btn"}}</label>
                     <div style="position:relative; flex:1;">
                         <input type="text" id="supplier_name" name="supplier_name" class="form-control"
+                               data-typeahead="supplier" data-typeahead-id="supplier_id"
                                value="{{.PO.SupplierName}}" placeholder="Required — type to search…" autocomplete="off">
                         <input type="hidden" id="supplier_id" name="supplier_id"
                                value="{{if .PO.SupplierID}}{{derefInt .PO.SupplierID}}{{end}}">
@@ -136,6 +137,7 @@
                     <label class="form-label">Receiver {{template "search_help_btn"}}</label>
                     <div style="position:relative; flex:1;">
                         <input type="text" id="receiver_name" name="receiver_name" class="form-control"
+                               data-typeahead="supplier" data-typeahead-id="receiver_id"
                                value="{{.PO.ReceiverName}}" placeholder="Required — type to search…" autocomplete="off">
                         <input type="hidden" id="receiver_id" name="receiver_id"
                                value="{{if .PO.ReceiverID}}{{derefInt .PO.ReceiverID}}{{end}}">
@@ -287,9 +289,9 @@
                         {{range $i, $item := .DuplicateItems}}
                         <tr class="new-line">
                             <td><input type="number" name="new_pol[dup{{$i}}][POLItem]" value="{{$item.LineNumber}}" class="form-control form-control-sm" style="width:48px;"></td>
-                            <td><input type="text"   name="new_pol[dup{{$i}}][POLPNPartNumber]" value="{{$item.PartNumberSnapshot}}" class="form-control form-control-sm"></td>
+                            <td><input type="text"   name="new_pol[dup{{$i}}][POLPNPartNumber]" value="{{$item.PartNumberSnapshot}}" class="form-control form-control-sm" data-typeahead="part"></td>
                             <td><input type="text"   name="new_pol[dup{{$i}}][POLRev]" value="{{$item.RevisionSnapshot}}" class="form-control form-control-sm" style="width:56px;"></td>
-                            <td><input type="text"   name="new_pol[dup{{$i}}][POLDesc]" value="{{$item.Description}}" class="form-control form-control-sm"></td>
+                            <td><input type="text"   name="new_pol[dup{{$i}}][POLDesc]" value="{{$item.Description}}" class="form-control form-control-sm" data-typeahead="part" data-typeahead-by="desc"></td>
                             <td><input type="text"   name="new_pol[dup{{$i}}][VendorPN]" value="{{$item.VendorPN}}" class="form-control form-control-sm"></td>
                             <td><input type="number" step="any" name="new_pol[dup{{$i}}][POLQty]" value="{{printf "%g" $item.Qty}}" class="form-control form-control-sm text-end"></td>
                             <td><input type="number" step="any" name="new_pol[dup{{$i}}][POLCost]" value="{{printf "%g" $item.UnitCost}}" class="form-control form-control-sm text-end"></td>
@@ -303,9 +305,9 @@
                         {{range .POItems}}
                         <tr data-polid="{{.ID}}">
                             <td><input type="number" name="pol[{{.ID}}][POLItem]" value="{{.LineNumber}}" class="form-control form-control-sm" style="width:48px;"></td>
-                            <td><input type="text"   name="pol[{{.ID}}][POLPNPartNumber]" value="{{.PartNumberSnapshot}}" class="form-control form-control-sm"></td>
+                            <td><input type="text"   name="pol[{{.ID}}][POLPNPartNumber]" value="{{.PartNumberSnapshot}}" class="form-control form-control-sm" data-typeahead="part"></td>
                             <td><input type="text"   name="pol[{{.ID}}][POLRev]" value="{{.RevisionSnapshot}}" class="form-control form-control-sm" style="width:56px;"></td>
-                            <td><input type="text"   name="pol[{{.ID}}][POLDesc]" value="{{.Description}}" class="form-control form-control-sm"></td>
+                            <td><input type="text"   name="pol[{{.ID}}][POLDesc]" value="{{.Description}}" class="form-control form-control-sm" data-typeahead="part" data-typeahead-by="desc"></td>
                             <td><input type="text"   name="pol[{{.ID}}][VendorPN]" value="{{.VendorPN}}" class="form-control form-control-sm"></td>
                             <td><input type="number" step="any" name="pol[{{.ID}}][POLQty]" value="{{printf "%g" .Qty}}" class="form-control form-control-sm text-end"></td>
                             <td><input type="number" step="any" name="pol[{{.ID}}][POLCost]" value="{{printf "%g" .UnitCost}}" class="form-control form-control-sm text-end"></td>
@@ -337,9 +339,9 @@
 <template id="new-line-tpl">
     <tr class="new-line">
         <td><input type="number" name="new_pol[IDX][POLItem]" class="form-control form-control-sm" style="width:48px;" placeholder="#"></td>
-        <td><input type="text"   name="new_pol[IDX][POLPNPartNumber]" class="form-control form-control-sm" placeholder="Part number"></td>
+        <td><input type="text"   name="new_pol[IDX][POLPNPartNumber]" class="form-control form-control-sm" placeholder="Part number" data-typeahead="part"></td>
         <td><input type="text"   name="new_pol[IDX][POLRev]" class="form-control form-control-sm" style="width:56px;" placeholder="Rev"></td>
-        <td><input type="text"   name="new_pol[IDX][POLDesc]" class="form-control form-control-sm" placeholder="Description"></td>
+        <td><input type="text"   name="new_pol[IDX][POLDesc]" class="form-control form-control-sm" placeholder="Description" data-typeahead="part" data-typeahead-by="desc"></td>
         <td><input type="text"   name="new_pol[IDX][VendorPN]" class="form-control form-control-sm" placeholder="Vendor PN"></td>
         <td><input type="number" step="any" name="new_pol[IDX][POLQty]"  class="form-control form-control-sm text-end" placeholder="0"></td>
         <td><input type="number" step="any" name="new_pol[IDX][POLCost]" class="form-control form-control-sm text-end" placeholder="0.0000"></td>
@@ -374,8 +376,6 @@ function addNewLine() {
     tbody.appendChild(clone);
     formDirty = true;
     const row = tbody.lastElementChild;
-    setupPartAutocomplete(row.querySelector('[name$="[POLPNPartNumber]"]'), row);
-    setupPartAutocomplete(row.querySelector('[name$="[POLDesc]"]'), row, 'desc');
     row.querySelector('[name$="[POLPNPartNumber]"]')?.focus();
     recalcTotal();
 }
@@ -439,178 +439,64 @@ function fillContactFields(select, prefix) {
     });
 }
 
-function makeDropdown(inputEl, minWidth) {
-    const dd = document.createElement('div');
-    dd.className = 'search-dropdown';
-    const rect = inputEl.getBoundingClientRect();
-    dd.style.top   = (rect.bottom + 2) + 'px';
-    dd.style.left  = rect.left + 'px';
-    dd.style.width = Math.max(rect.width, minWidth) + 'px';
-    document.body.appendChild(dd);
-    return dd;
-}
-
-function escHtml(s) {
-    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
-
-function setTypeaheadValidity(inputEl, idHiddenEl) {
-    const hasText = inputEl.value.trim() !== '';
-    const hasId   = idHiddenEl.value !== '';
-    inputEl.classList.toggle('is-invalid', hasText && !hasId);
-}
-
-function setupSupplierTypeahead(inputEl, idHiddenEl, contactSelectEl) {
-    let dd = null, activeIdx = -1, timer = null, results = [];
-
-    inputEl.addEventListener('input', function() {
-        clearTimeout(timer);
-        idHiddenEl.value = '';
-        inputEl.classList.remove('is-invalid');
-        const q = this.value.trim();
-        if (q.length < 2) { close(); return; }
-        timer = setTimeout(() => {
-            fetchJSON('/api/suppliers/search?q=' + encodeURIComponent(q))
-                .then(show).catch(err => { console.error('Supplier search failed:', err.message); show([]); });
-        }, 280);
-    });
-    inputEl.addEventListener('keydown', e => {
-        if (!dd) return;
-        if (e.key === 'ArrowDown') { e.preventDefault(); activeIdx = Math.min(activeIdx+1, results.length-1); renderActive(); }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); activeIdx = Math.max(activeIdx-1, 0); renderActive(); }
-        else if (e.key === 'Enter' && activeIdx >= 0) { e.preventDefault(); select(results[activeIdx]); }
-        else if (e.key === 'Escape') close();
-    });
-    inputEl.addEventListener('blur', () => setTimeout(() => {
-        close();
-        setTypeaheadValidity(inputEl, idHiddenEl);
-    }, 200));
-
-    function show(suppliers) {
-        close();
-        if (!suppliers.length) return;
-        results = suppliers; activeIdx = -1;
-        dd = makeDropdown(inputEl, 280);
-        suppliers.forEach((s, i) => {
-            const item = document.createElement('div');
-            item.className = 'search-dropdown-item';
-            item.innerHTML = '<strong>' + escHtml(s.name) + '</strong>' + (s.city ? ' &mdash; ' + escHtml(s.city) : '');
-            item.addEventListener('mousedown', e => { e.preventDefault(); select(s); });
-            dd.appendChild(item);
+// After a supplier/receiver is picked (typeahead:select), reload its contact dropdown.
+function refreshContacts(supplierId, sel) {
+    const idEl = document.getElementById(sel.id + '_id');
+    if (idEl) idEl.value = '';
+    fetchJSON('/api/suppliers/' + supplierId + '/contacts').then(contacts => {
+        sel.innerHTML = '<option value="">-- Select --</option>';
+        contacts.forEach(c => {
+            const opt = document.createElement('option');
+            opt.value = c.name; opt.textContent = c.name;
+            Object.assign(opt.dataset, {cnid:c.id, address:c.address, city:c.city, state:c.state,
+                zipcode:c.zipcode, country:c.country, phone:c.phone, fax:c.fax, email:c.email});
+            sel.appendChild(opt);
         });
-    }
-    function renderActive() {
-        if (!dd) return;
-        Array.from(dd.children).forEach((el, i) => el.classList.toggle('active', i === activeIdx));
-    }
-    function select(s) {
-        inputEl.value = s.name; idHiddenEl.value = s.id;
-        inputEl.classList.remove('is-invalid');
-        close();
-        if (contactSelectEl) refreshContacts(s.id, contactSelectEl);
-    }
-    function refreshContacts(supplierId, sel) {
-        const idEl = document.getElementById(sel.id + '_id');
-        if (idEl) idEl.value = '';
-        fetchJSON('/api/suppliers/' + supplierId + '/contacts').then(contacts => {
-            sel.innerHTML = '<option value="">-- Select --</option>';
-            contacts.forEach(c => {
-                const opt = document.createElement('option');
-                opt.value = c.name; opt.textContent = c.name;
-                Object.assign(opt.dataset, {cnid:c.id, address:c.address, city:c.city, state:c.state,
-                    zipcode:c.zipcode, country:c.country, phone:c.phone, fax:c.fax, email:c.email});
-                sel.appendChild(opt);
-            });
-            if (contacts.length === 1) {
-                sel.value = contacts[0].name;
-                fillContactFields(sel, sel.id.replace('_contact', ''));
-            }
-        }).catch(err => {
-            sel.innerHTML = '<option value="">-- Select --</option>';
-            console.error('Supplier contacts failed:', err.message);
-        });
-    }
-    function close() { dd?.remove(); dd = null; results = []; activeIdx = -1; }
-}
-
-function setupPartAutocomplete(input, row, searchBy) {
-    searchBy = searchBy || 'pn';
-    let dd = null, activeIdx = -1, timer = null, results = [];
-    input.addEventListener('input', function() {
-        clearTimeout(timer);
-        const q = this.value.trim();
-        if (q.length < 2) { close(); return; }
-        timer = setTimeout(() => {
-            fetchJSON('/api/parts/search?q=' + encodeURIComponent(q) + '&by=' + searchBy)
-                .then(show).catch(err => { console.error('Part search failed:', err.message); show([]); });
-        }, 280);
-    });
-    input.addEventListener('keydown', e => {
-        if (!dd) return;
-        if (e.key === 'ArrowDown') { e.preventDefault(); activeIdx = Math.min(activeIdx+1, results.length-1); renderActive(); }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); activeIdx = Math.max(activeIdx-1, 0); renderActive(); }
-        else if (e.key === 'Enter' && activeIdx >= 0) { e.preventDefault(); select(results[activeIdx]); }
-        else if (e.key === 'Escape') close();
-    });
-    input.addEventListener('blur', () => setTimeout(close, 180));
-
-    function show(parts) {
-        close();
-        if (!parts.length) return;
-        results = parts; activeIdx = -1;
-        dd = makeDropdown(input, 320);
-        parts.forEach(p => {
-            const item = document.createElement('div');
-            item.className = 'search-dropdown-item';
-            item.innerHTML = '<strong>' + escHtml(p.part_number) + '</strong>' + (p.description ? ' <span class="search-dropdown-desc">' + escHtml(p.description) + '</span>' : '');
-            item.addEventListener('mousedown', e => { e.preventDefault(); select(p); });
-            dd.appendChild(item);
-        });
-    }
-    function renderActive() {
-        if (!dd) return;
-        Array.from(dd.children).forEach((el, i) => el.classList.toggle('active', i === activeIdx));
-    }
-    function select(p) {
-        const pnInput     = row.querySelector('[name$="[POLPNPartNumber]"]');
-        const revInput    = row.querySelector('[name$="[POLRev]"]');
-        const descInput   = row.querySelector('[name$="[POLDesc]"]');
-        const idInput     = row.querySelector('[name$="[POLPNID]"]');
-        const vendorInput = row.querySelector('[name$="[VendorPN]"]');
-        const qtyInput    = row.querySelector('[name$="[POLQty]"]');
-        const costInput   = row.querySelector('[name$="[POLCost]"]');
-        if (pnInput)   pnInput.value   = p.part_number;
-        if (descInput) descInput.value = p.description || '';
-        if (revInput  && !revInput.value)  revInput.value  = p.revision || '';
-        if (idInput) idInput.value = p.pnid;
-        const suppID = document.getElementById('supplier_id')?.value;
-        if (vendorInput && suppID) {
-            fetch('/api/supplier-part?part_id=' + encodeURIComponent(p.pnid) + '&supplier_id=' + encodeURIComponent(suppID))
-                .then(r => r.json())
-                .then(d => {
-                    vendorInput.value = d.supplier_pn || '';
-                    if (qtyInput  && !qtyInput.value  && d.min_increment) qtyInput.value  = d.min_increment;
-                    if (costInput && !costInput.value && d.price_ea)      costInput.value = d.price_ea;
-                    recalcTotal();
-                });
+        if (contacts.length === 1) {
+            sel.value = contacts[0].name;
+            fillContactFields(sel, sel.id.replace('_contact', ''));
         }
-        close();
-        row.querySelector('[name$="[POLQty]"]')?.focus();
+    }).catch(err => {
+        sel.innerHTML = '<option value="">-- Select --</option>';
+        console.error('Supplier contacts failed:', err.message);
+    });
+}
+
+// After a line's part is picked (typeahead:select), fill the line and its supplier-part defaults.
+// Typing in the part fields does not clear POLPNID (#543).
+function onPartSelected(row, p) {
+    const pnInput     = row.querySelector('[name$="[POLPNPartNumber]"]');
+    const revInput    = row.querySelector('[name$="[POLRev]"]');
+    const descInput   = row.querySelector('[name$="[POLDesc]"]');
+    const idInput     = row.querySelector('[name$="[POLPNID]"]');
+    const vendorInput = row.querySelector('[name$="[VendorPN]"]');
+    const qtyInput    = row.querySelector('[name$="[POLQty]"]');
+    const costInput   = row.querySelector('[name$="[POLCost]"]');
+    if (pnInput)   pnInput.value   = p.part_number;
+    if (descInput) descInput.value = p.description || '';
+    if (revInput  && !revInput.value)  revInput.value  = p.revision || '';
+    if (idInput) idInput.value = p.pnid;
+    const suppID = document.getElementById('supplier_id')?.value;
+    if (vendorInput && suppID) {
+        fetch('/api/supplier-part?part_id=' + encodeURIComponent(p.pnid) + '&supplier_id=' + encodeURIComponent(suppID))
+            .then(r => r.json())
+            .then(d => {
+                vendorInput.value = d.supplier_pn || '';
+                if (qtyInput  && !qtyInput.value  && d.min_increment) qtyInput.value  = d.min_increment;
+                if (costInput && !costInput.value && d.price_ea)      costInput.value = d.price_ea;
+                recalcTotal();
+            });
     }
-    function close() { dd?.remove(); dd = null; results = []; activeIdx = -1; }
+    row.querySelector('[name$="[POLQty]"]')?.focus();
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    setupSupplierTypeahead(
-        document.getElementById('supplier_name'),
-        document.getElementById('supplier_id'),
-        document.getElementById('supplier_contact')
-    );
-    setupSupplierTypeahead(
-        document.getElementById('receiver_name'),
-        document.getElementById('receiver_id'),
-        document.getElementById('receiver_contact')
-    );
+    ['supplier', 'receiver'].forEach(prefix => {
+        document.getElementById(prefix + '_name').addEventListener('typeahead:select', e =>
+            refreshContacts(e.detail.item.id, document.getElementById(prefix + '_contact')));
+    });
+    document.getElementById('line-items-tbody').addEventListener('typeahead:select', e =>
+        onPartSelected(e.target.closest('tr'), e.detail.item));
 
     document.getElementById('po-form').addEventListener('submit', function(e) {
         const checks = [
@@ -631,12 +517,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         banner.textContent = invalid.map(c => c.label).join(' and ') + ': please select from the dropdown — free text is not accepted.';
         banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
-    document.querySelectorAll('#line-items-tbody tr').forEach(row => {
-        const partInput = row.querySelector('[name$="[POLPNPartNumber]"]');
-        if (partInput) setupPartAutocomplete(partInput, row);
-        const descInput = row.querySelector('[name$="[POLDesc]"]');
-        if (descInput) setupPartAutocomplete(descInput, row, 'desc');
     });
 });
 </script>

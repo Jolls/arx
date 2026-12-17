@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.139] - 2026-12-17
+### Changed
+- Frontend JS convention documented in docs/conventions.md: one file per feature, `data-<feature>` auto-binding, `data-*` scalars plus a `page-data` JSON block, and no new inline `on*=` handlers. The five typeahead copies are now one `static/shared/typeahead.js`, which binds rows added to the BOM and PO tables automatically. The copies were the supplier pickers on contacts, prices, sourcing and settings; the PO supplier/receiver and line-item part pickers; the BOM part picker; and the new-record serial picker. Part pickers now close 200 ms after blur like the rest, and show the description as secondary text instead of after a dash ([#516](https://github.com/Jolls/arx/issues/516))
+- `escHtml` is defined once, in `shared/app.js`, and the price history chart uses it ([#516](https://github.com/Jolls/arx/issues/516))
+### Removed
+- `static/shared/supplier-typeahead.js`, and the inline typeahead and `escHtml` copies in the PO, BOM and new-record templates ([#516](https://github.com/Jolls/arx/issues/516))
+
 ## [0.8.138] - 2026-12-17
 ### Changed
 - Integration tests reorganised: harness in integration_testutil_test.go, tests split by domain, liveHandler returns only the handler and closes its own connection, shared part/user seed helpers and a `withPath` request builder, duplicate tests table-driven ([#515](https://github.com/Jolls/arx/issues/515))
