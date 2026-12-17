@@ -200,7 +200,7 @@ func TestIntegration_ReportsDateRangeBounds(t *testing.T) {
 			return nil
 		}
 		in := find(reportDateRange{From: repDay(2026, 4, 20), To: repDay(2026, 4, 30)})
-		if in == nil || in.POCount != 1 {
+		if in == nil || in.PoCount != 1 {
 			t.Fatalf("draft in range = %+v, want 1 PO", in)
 		}
 		assertFloatEqual(t, "AvgDays", in.AvgDays, 3)

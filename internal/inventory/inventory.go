@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"arx/internal/db"
 	"arx/internal/dbq"
 
 	"github.com/shopspring/decimal"
@@ -58,38 +59,17 @@ func (s *Service) RecordTxn(ctx context.Context, t Txn) error {
 }
 
 // LedgerRow is one ledger row with its lot (LotID 0 / LotNumber "" when none).
-type LedgerRow struct {
-	Type      string
-	Qty       decimal.Decimal
-	Date      time.Time
-	Username  string
-	Reference string
-	Note      string
-	LotID     int
-	LotNumber string
-}
+type LedgerRow = dbq.ListPartLedgerRow
 
 // ListLedger returns a part's ledger oldest first.
 func (s *Service) ListLedger(ctx context.Context, partID int) ([]LedgerRow, error) {
-	rows, err := s.q.ListPartLedger(ctx, partID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]LedgerRow, len(rows))
-	for i, r := range rows {
-		out[i] = LedgerRow{r.TxnType, r.Qty, r.TxnDate, r.Username, r.Reference, r.Note, r.LotID, r.LotNumber}
-	}
-	return out, nil
+	return s.q.ListPartLedger(ctx, partID)
 }
 
 // ── Lots ───────────────────────────────────────────────────────────────────────
 
 // LotStock is one lot's ledger balance (stock popout, #386).
-type LotStock struct {
-	ID        int
-	LotNumber string
-	Qty       decimal.Decimal
-}
+type LotStock = dbq.ListPartLotStockRow
 
 // PartLotStock returns a part's lots with a non-zero balance (newest first) and the
 // balance not assigned to any lot.
@@ -102,11 +82,7 @@ func (s *Service) PartLotStock(ctx context.Context, partID int) ([]LotStock, dec
 	if err != nil {
 		return nil, decimal.Zero, err
 	}
-	out := make([]LotStock, len(rows))
-	for i, r := range rows {
-		out[i] = LotStock{ID: r.ID, LotNumber: r.LotNumber, Qty: r.Qty}
-	}
-	return out, unlotted, nil
+	return rows, unlotted, nil
 }
 
 // LotOption is one active lot of a part, for a lot picker. Label is the lot number plus a
@@ -180,35 +156,17 @@ func (s *Service) RecordGenealogy(ctx context.Context, parentLotID, childLotID i
 }
 
 // LotRow is one lot joined to its part, for the lot lists and a trace header. LotDescription
-// is the provenance stored at creation ("PO <n>", "Build #<id>", "Manual entry").
-type LotRow struct {
-	ID              int
-	LotNumber       string
-	VendorLot       string
-	PartID          int
-	PartNumber      string
-	PartDescription string
-	LotDescription  string
-	Notes           string
-	CreatedAt       time.Time
-	IsActive        bool
-	PoNumber        string // "" for lots not received against a PO line
-}
+// is the provenance stored at creation ("PO <n>", "Build #<id>", "Manual entry"). TotalCount is
+// the matching-lot count before the limit applies, the same on every row (see queryLots).
+type LotRow = dbq.ListLotsRow
 
 // queryLots runs ListLots; a nil filter is off. total is the matching count before n applies (0 when no rows).
 func (s *Service) queryLots(ctx context.Context, id, partID, n *int) (lots []LotRow, total int, err error) {
-	rows, err := s.q.ListLots(ctx, dbq.ListLotsParams{ID: id, PartID: partID, N: n})
-	if err != nil {
+	lots, err = s.q.ListLots(ctx, dbq.ListLotsParams{ID: id, PartID: partID, N: n})
+	if err != nil || len(lots) == 0 {
 		return nil, 0, err
 	}
-	lots = make([]LotRow, len(rows))
-	for i, r := range rows {
-		total = r.TotalCount
-		lots[i] = LotRow{ID: r.ID, LotNumber: r.LotNumber, VendorLot: r.VendorLot, PartID: r.PartID, PartNumber: r.PartNumber,
-			PartDescription: r.PartDescription, LotDescription: r.LotDescription, Notes: r.Notes, CreatedAt: r.CreatedAt,
-			IsActive: r.IsActive, PoNumber: r.PoNumber}
-	}
-	return lots, total, nil
+	return lots, lots[0].TotalCount, nil
 }
 
 func (s *Service) listLots(ctx context.Context, partID, n *int) ([]LotRow, error) {
@@ -308,7 +266,11 @@ func (s *Service) neighbors(ctx context.Context, id int, nodeType string, ancest
 	}
 	var out []TraceNode
 	for _, r := range rows {
-		out = append(out, TraceNode{r.NodeType, r.ID, r.Number, r.VendorLot, r.Notes, r.PartID, r.PartNumber, r.PartDescription, r.IsVendorLot, r.Qty, 0})
+		out = append(out, TraceNode{
+			NodeType: r.NodeType, ID: r.ID, Number: r.Number, VendorLot: r.VendorLot, Notes: r.Notes,
+			PartID: r.PartID, PartNumber: r.PartNumber, PartDescription: r.PartDescription,
+			IsVendorLot: r.IsVendorLot, Qty: r.Qty,
+		})
 	}
 	return out, nil
 }
@@ -417,20 +379,10 @@ func (s *Service) Trace(ctx context.Context, roots []TraceRoot, ancestors bool) 
 // ── Units ──────────────────────────────────────────────────────────────────────
 
 // UnitRow is one serialized unit joined to its part and (nullable) lot; LotNumber is "" when
-// LotID is nil. Source is "test" or "manual".
-type UnitRow struct {
-	ID              int
-	SerialNumber    string
-	PartID          int
-	PartNumber      string
-	PartDescription string
-	LotID           *int
-	LotNumber       string
-	BuildID         *int
-	IsActive        bool
-	CreatedAt       time.Time
-	Source          string
-}
+// LotID is nil. Source is "test" or "manual". TotalCount is the matching-unit count before the
+// limit applies, the same on every row (see queryUnits). A defined type over the row so it can
+// carry methods; converting to and from the row is free.
+type UnitRow dbq.ListUnitsRow
 
 // IsManual reports whether this unit was manually back-filled.
 func (u UnitRow) IsManual() bool { return u.Source == "manual" }
@@ -453,17 +405,10 @@ func (u UnitRow) BuildIDVal() int {
 // queryUnits runs ListUnits; a nil filter is off. total is the matching count before n applies (0 when no rows).
 func (s *Service) queryUnits(ctx context.Context, id, partID, lotID, n *int) (units []UnitRow, total int, err error) {
 	rows, err := s.q.ListUnits(ctx, dbq.ListUnitsParams{ID: id, PartID: partID, LotID: lotID, N: n})
-	if err != nil {
+	if err != nil || len(rows) == 0 {
 		return nil, 0, err
 	}
-	units = make([]UnitRow, len(rows))
-	for i, r := range rows {
-		total = r.TotalCount
-		units[i] = UnitRow{ID: r.ID, SerialNumber: r.SerialNumber, PartID: r.PartID, PartNumber: r.PartNumber,
-			PartDescription: r.PartDescription, LotID: r.LotID, LotNumber: r.LotNumber, BuildID: r.BuildID,
-			IsActive: r.IsActive, CreatedAt: r.CreatedAt, Source: r.Source}
-	}
-	return units, total, nil
+	return db.MapRows(rows, func(r dbq.ListUnitsRow) UnitRow { return UnitRow(r) }), rows[0].TotalCount, nil
 }
 
 // ListPartUnits returns every unit of a part, newest first.
@@ -607,41 +552,17 @@ func (s *Service) GetBuildOption(ctx context.Context, id int) (*BuildOption, err
 
 // BuildHistoryRow is one past build. TestedCount is the serialized units minted for it so
 // far, excluding manual back-fills.
-type BuildHistoryRow struct {
-	ID          int
-	Qty         decimal.Decimal
-	Date        time.Time
-	Username    string
-	Note        string
-	TestedCount int
-}
+type BuildHistoryRow = dbq.ListBuildHistoryRow
 
 // ListBuildHistory returns a part's builds, newest first.
 func (s *Service) ListBuildHistory(ctx context.Context, partID int) ([]BuildHistoryRow, error) {
-	rows, err := s.q.ListBuildHistory(ctx, partID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]BuildHistoryRow, len(rows))
-	for i, r := range rows {
-		out[i] = BuildHistoryRow{r.ID, r.Qty, r.BuildDate, r.Username, r.Note, r.TestedCount}
-	}
-	return out, nil
+	return s.q.ListBuildHistory(ctx, partID)
 }
 
 // BuildListRow is one build joined to its output part and (nullable) output lot, for the
-// cross-part builds list; LotNumber is "" when OutputLotID is nil.
-type BuildListRow struct {
-	ID              int
-	PartID          int
-	PartNumber      string
-	PartDescription string
-	Qty             decimal.Decimal
-	Date            time.Time
-	OutputLotID     *int
-	LotNumber       string
-	Note            string
-}
+// cross-part builds list; LotNumber is "" when OutputLotID is nil. A defined type over the row so
+// it can carry a method.
+type BuildListRow dbq.ListBuildsRow
 
 // OutputLotIDVal returns the dereferenced lot id (0 when nil) for template links, which gate
 // on {{if .OutputLotID}} first.
@@ -654,14 +575,7 @@ func (b BuildListRow) OutputLotIDVal() int {
 
 func (s *Service) listBuilds(ctx context.Context, n *int) ([]BuildListRow, error) {
 	rows, err := s.q.ListBuilds(ctx, n)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]BuildListRow, len(rows))
-	for i, r := range rows {
-		out[i] = BuildListRow{r.ID, r.PartID, r.PartNumber, r.PartDescription, r.Qty, r.BuildDate, r.OutputLotID, r.LotNumber, r.Note}
-	}
-	return out, nil
+	return db.MapRows(rows, func(r dbq.ListBuildsRow) BuildListRow { return BuildListRow(r) }), err
 }
 
 // ListAllBuilds returns every build of every part, newest first.
@@ -675,39 +589,23 @@ func (s *Service) ListRecentBuilds(ctx context.Context, n int) ([]BuildListRow, 
 }
 
 // BuildDetail is one build with its part and (nullable) output lot, for the build popout.
-type BuildDetail struct {
-	ID              int
-	PartID          int
-	PartNumber      string
-	PartDescription string
-	Qty             decimal.Decimal
-	Date            time.Time
-	Username        string
-	OutputLotID     *int
-	LotNumber       string
-}
+type BuildDetail = dbq.GetBuildDetailRow
 
 // GetBuildDetail loads one build; found is false (nil error) when it does not exist.
 func (s *Service) GetBuildDetail(ctx context.Context, id int) (b BuildDetail, found bool, err error) {
-	r, err := s.q.GetBuildDetail(ctx, id)
+	b, err = s.q.GetBuildDetail(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BuildDetail{}, false, nil
 	}
 	if err != nil {
 		return BuildDetail{}, false, err
 	}
-	return BuildDetail{r.ID, r.PartID, r.PartNumber, r.PartDescription, r.Qty, r.BuildDate, r.Username, r.OutputLotID, r.LotNumber}, true, nil
+	return b, true, nil
 }
 
 // BuildConsumed is one lot or unit a build consumed, with the quantity summed over its edges.
-type BuildConsumed struct {
-	NodeType   string
-	ID         int
-	Number     string
-	PartID     int
-	PartNumber string
-	Qty        decimal.Decimal
-}
+// A defined type over the row so it can carry a method.
+type BuildConsumed dbq.ListBuildConsumedRow
 
 // IsUnit reports whether this consumed node is a serialized unit (vs a lot).
 func (c BuildConsumed) IsUnit() bool { return c.NodeType == "unit" }
@@ -715,81 +613,31 @@ func (c BuildConsumed) IsUnit() bool { return c.NodeType == "unit" }
 // ListBuildConsumed returns up to n lots/units consumed by a build, lots then units.
 func (s *Service) ListBuildConsumed(ctx context.Context, buildID, n int) ([]BuildConsumed, error) {
 	rows, err := s.q.ListBuildConsumed(ctx, dbq.ListBuildConsumedParams{BuildID: buildID, N: n})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]BuildConsumed, len(rows))
-	for i, r := range rows {
-		out[i] = BuildConsumed(r)
-	}
-	return out, nil
+	return db.MapRows(rows, func(r dbq.ListBuildConsumedRow) BuildConsumed { return BuildConsumed(r) }), err
 }
 
 // BuildUnit is one serialized unit a build produced.
-type BuildUnit struct {
-	ID           int
-	SerialNumber string
-	PartID       int
-	IsActive     bool
-}
+type BuildUnit = dbq.ListBuildUnitsRow
 
 // ListBuildUnits returns up to n units produced by a build.
 func (s *Service) ListBuildUnits(ctx context.Context, buildID, n int) ([]BuildUnit, error) {
-	rows, err := s.q.ListBuildUnits(ctx, dbq.ListBuildUnitsParams{BuildID: buildID, N: n})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]BuildUnit, len(rows))
-	for i, r := range rows {
-		out[i] = BuildUnit(r)
-	}
-	return out, nil
+	return s.q.ListBuildUnits(ctx, dbq.ListBuildUnitsParams{BuildID: buildID, N: n})
 }
 
 // BuildComponent is one BOM line of an output part with the component's on-hand.
-type BuildComponent struct {
-	PartID       int
-	PartNumber   string
-	Description  string
-	Category     string
-	QtyPer       decimal.Decimal
-	StockOnHand  decimal.Decimal
-	TrackingMode string
-}
+type BuildComponent = dbq.ListBuildComponentsRow
 
 // ListBuildComponents returns the output part's BOM lines in line order.
 func (s *Service) ListBuildComponents(ctx context.Context, outputPartID int) ([]BuildComponent, error) {
-	rows, err := s.q.ListBuildComponents(ctx, outputPartID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]BuildComponent, len(rows))
-	for i, r := range rows {
-		out[i] = BuildComponent{r.ComponentPartID, r.PartNumber, r.Description, r.Category, r.Qty, r.StockOnHand, r.TrackingMode}
-	}
-	return out, nil
+	return s.q.ListBuildComponents(ctx, outputPartID)
 }
 
 // BuildLine is one BOM component line loaded for a build.
-type BuildLine struct {
-	ComponentPartID int
-	PartNumber      string
-	Qty             decimal.Decimal
-	Category        string
-	TrackingMode    string
-}
+type BuildLine = dbq.ListBuildLinesRow
 
 // ListBuildLines returns the output part's BOM component lines. Empty when it has no BOM.
 func (s *Service) ListBuildLines(ctx context.Context, partID int) ([]BuildLine, error) {
-	rows, err := s.q.ListBuildLines(ctx, partID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]BuildLine, len(rows))
-	for i, r := range rows {
-		out[i] = BuildLine{r.ComponentPartID, r.PartNumber, r.Qty, r.Category, r.TrackingMode}
-	}
-	return out, nil
+	return s.q.ListBuildLines(ctx, partID)
 }
 
 // CreateBuild records a build event (output lot unset) and returns its id.
@@ -826,18 +674,11 @@ func (s *Service) LinkRecordToBuild(ctx context.Context, recordID, partID int, l
 // Sourcing tab, not a page of its own). PartID is 0 for a PO, company, contact or po_line (none
 // is scoped to one part); PartDescription instead carries the PO's supplier name, the contact's
 // company name or the PO line's description. A "company" match isn't restricted to is_supplier
-// rows, since /supplier/{id} shows any company. A po or po_line match lands on the PO (PONumber).
-type FindResult struct {
-	Kind            string // "lot" | "unit" | "build" | "part" | "po" | "company" | "contact" | "mfg_part" | "supplier_part" | "po_line"
-	ID, PartID      int
-	PartNumber      string
-	PartDescription string
-	Name            string // lot/serial/part number, po.number, company.name, contact.display_name, mfg_part_number, supplier_pn or vendor_part_number; "" for a build
-	PONumber        string // the PO's number for a po or po_line; "" otherwise
-	OutputLotID     int
-	MatchedID       bool
-	MatchedName     bool
-}
+// rows, since /supplier/{id} shows any company. A po or po_line match lands on the PO (PoNumber).
+// Kind is "lot" | "unit" | "build" | "part" | "po" | "company" | "contact" | "mfg_part" |
+// "supplier_part" | "po_line". Name is the lot/serial/part number, po.number, company.name,
+// contact.display_name, mfg_part_number, supplier_pn or vendor_part_number; "" for a build.
+type FindResult = dbq.FindTraceRecordsRow
 
 // FindRecords returns every lot, unit, build, part, PO, company, contact, manufacturer part
 // number, supplier part number and unlinked PO line vendor part number whose id, lot number,
@@ -849,17 +690,5 @@ func (s *Service) FindRecords(ctx context.Context, q string) ([]FindResult, erro
 	if n, err := strconv.Atoi(q); err == nil && q[0] != '+' && n > 0 && n <= math.MaxInt32 {
 		id = &n
 	}
-	rows, err := s.q.FindTraceRecords(ctx, dbq.FindTraceRecordsParams{ID: id, Q: q})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]FindResult, len(rows))
-	for i, r := range rows {
-		out[i] = FindResult{Kind: r.Kind, ID: r.ID, PartID: r.PartID, PartNumber: r.PartNumber,
-			PartDescription: r.PartDescription, Name: r.Name, PONumber: r.PoNumber, MatchedID: r.MatchedID, MatchedName: r.MatchedName}
-		if r.OutputLotID != nil {
-			out[i].OutputLotID = *r.OutputLotID
-		}
-	}
-	return out, nil
+	return s.q.FindTraceRecords(ctx, dbq.FindTraceRecordsParams{ID: id, Q: q})
 }

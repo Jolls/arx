@@ -29,7 +29,7 @@ func findURL(r inventory.FindResult) string {
 	case r.Kind == "po" || r.Kind == "po_line":
 		// po.id isn't user-facing (the /po/{id} route keys on po.number, which is free text, not
 		// guaranteed to be URL-safe).
-		return "/po/" + url.PathEscape(r.PONumber)
+		return "/po/" + url.PathEscape(r.PoNumber)
 	case r.Kind == "company":
 		return fmt.Sprintf("/supplier/%d", r.ID)
 	case r.Kind == "contact":
@@ -116,7 +116,7 @@ func (h *Handler) Find(w http.ResponseWriter, r *http.Request) {
 					if x.Kind == "po_line" {
 						kind = "PO vendor PN"
 					}
-					label = "PO " + x.PONumber
+					label = "PO " + x.PoNumber
 				case "mfg_part":
 					// Matches land on the owning part's Sourcing tab, not a page of their own.
 					kind = "MPN"

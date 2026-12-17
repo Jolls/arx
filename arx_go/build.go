@@ -54,8 +54,8 @@ func (h *Handler) loadBuildComponents(ctx context.Context, outputPartID int) ([]
 			continue // non-stocked line (labor/doc/…) — not consumed from stock.
 		}
 		comps = append(comps, buildComponent{
-			PartID: row.PartID, PartNumber: row.PartNumber, Description: row.Description,
-			Category: row.Category, QtyPer: row.QtyPer, StockOnHand: row.StockOnHand,
+			PartID: row.ComponentPartID, PartNumber: row.PartNumber, Description: row.Description,
+			Category: row.Category, QtyPer: row.Qty, StockOnHand: row.StockOnHand,
 			IsLotTracked: models.TracksLots(row.TrackingMode),
 		})
 	}
@@ -102,7 +102,7 @@ func (h *Handler) PartBuild(w http.ResponseWriter, r *http.Request) {
 	var builds []BuildView
 	for _, b := range history {
 		builds = append(builds, BuildView{
-			ID: b.ID, Qty: b.Qty, Date: b.Date.Format("2006-01-02"), Username: b.Username,
+			ID: b.ID, Qty: b.Qty, Date: b.BuildDate.Format("2006-01-02"), Username: b.Username,
 			Note: b.Note, TestedCount: b.TestedCount,
 		})
 	}
@@ -388,7 +388,7 @@ func (h *Handler) PopoutBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	units, unitsMore := capPopoutRows(units)
 	h.renderPopout(w, "popout_build", map[string]any{
-		"ID": b.ID, "PartID": b.PartID, "PartNumber": b.PartNumber, "Qty": b.Qty, "Date": b.Date, "Username": b.Username,
+		"ID": b.ID, "PartID": b.PartID, "PartNumber": b.PartNumber, "Qty": b.Qty, "Date": b.BuildDate, "Username": b.Username,
 		"OutputLotID": b.OutputLotID, "OutputLot": b.LotNumber,
 		"Consumed": cons, "ConsMore": consMore, "Units": units, "UnitsMore": unitsMore,
 	})

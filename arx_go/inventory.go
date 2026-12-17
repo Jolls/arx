@@ -86,7 +86,7 @@ func (h *Handler) PartTransactions(w http.ResponseWriter, r *http.Request) {
 	asc := make([]InventoryTxnView, len(rows))
 	for i, row := range rows {
 		asc[i] = InventoryTxnView{
-			Type: row.Type, Qty: row.Qty, Date: row.Date.Format("2006-01-02"), Username: row.Username,
+			Type: row.TxnType, Qty: row.Qty, Date: row.TxnDate.Format("2006-01-02"), Username: row.Username,
 			Reference: row.Reference, Note: row.Note, LotID: row.LotID, LotNumber: row.LotNumber,
 		}
 	}

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.137] - 2026-12-17
+### Changed
+- Reports and inventory use one type per entity: most domain types are now aliases of the sqlc rows, the rest convert through one generic `db.MapRows`, and the hand-written copy loops are gone. The nine dashboard cards share one handler, and the spend, on-time and cycle-time pages share one date-range helper. New render tests execute every touched report and inventory template ([#518](https://github.com/Jolls/arx/issues/518))
+
 ## [0.8.136] - 2026-12-17
 ### Changed
 - The main Settings save runs in phases (parse, pin restricted fields, apply, connect and swap, write files, respond) instead of one 266-line handler; the four My Preferences saves share one `savePref` skeleton, and the `company_logo`/`digikey_client_id` `app_config` keys are constants. No behavior change; new unit tests pin the signed-out restricted save ([#525](https://github.com/Jolls/arx/issues/525))

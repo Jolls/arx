@@ -69,7 +69,7 @@ func TestResolveSpendDateRange(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := resolveSpendDateRange(tt.query, now)
+			got := resolveReportRange(tt.query, now)
 			if got.Preset != tt.wantPreset {
 				t.Errorf("Preset = %q, want %q", got.Preset, tt.wantPreset)
 			}
@@ -85,7 +85,7 @@ func TestResolveSpendDateRange(t *testing.T) {
 
 func TestResolveSpendDateRange_ThisQuarterBoundary(t *testing.T) {
 	now := time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)
-	got := resolveSpendDateRange(url.Values{"range": {"this_quarter"}}, now)
+	got := resolveReportRange(url.Values{"range": {"this_quarter"}}, now)
 	if got.FromStr != "2026-01-01" || got.ToStr != "2026-03-31" {
 		t.Errorf("got From=%q To=%q, want From=2026-01-01 To=2026-03-31", got.FromStr, got.ToStr)
 	}
@@ -101,7 +101,7 @@ func TestResolveSpendDateRange_CustomUsesNowLocation(t *testing.T) {
 	}
 	now := time.Date(2026, 7, 10, 15, 0, 0, 0, la)
 	q, _ := url.ParseQuery("range=custom&from=2026-02-01&to=2026-02-28")
-	got := resolveSpendDateRange(q, now)
+	got := resolveReportRange(q, now)
 	if want := time.Date(2026, 2, 1, 0, 0, 0, 0, la); !got.From.Equal(want) {
 		t.Errorf("From = %v, want %v", got.From, want)
 	}

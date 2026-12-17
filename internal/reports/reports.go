@@ -9,9 +9,8 @@ import (
 	"sort"
 	"time"
 
+	"arx/internal/db"
 	"arx/internal/dbq"
-
-	"github.com/shopspring/decimal"
 )
 
 // Service wraps the generated queries over one DBTX.
@@ -46,32 +45,10 @@ func (s *Service) POsReceivedThisMonth(ctx context.Context, today time.Time) (in
 
 // FailureMode is one failing test step on one form. Parameter and the spec fields are the step's raw
 // live definition, the eval fields its latest saved evaluated values; the caller resolves the label.
-type FailureMode struct {
-	FormID       int
-	PartNumberID int
-	PartNumber   string
-	FormRowID    int
-	Parameter    string
-	SpecNom      string
-	SpecMin      string
-	SpecMax      string
-	SpecUnits    string
-	EvalMin      string
-	EvalNom      string
-	EvalMax      string
-	FailureCount int
-}
+type FailureMode = dbq.ListTopFailureModesRow
 
 func (s *Service) TopFailureModes(ctx context.Context, limit int) ([]FailureMode, error) {
-	rows, err := s.q.ListTopFailureModes(ctx, limit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]FailureMode, len(rows))
-	for i, r := range rows {
-		out[i] = FailureMode(r)
-	}
-	return out, nil
+	return s.q.ListTopFailureModes(ctx, limit)
 }
 
 // FormYield is one form's all-time first-pass yield.
@@ -124,184 +101,72 @@ func (s *Service) LowestYieldForms(ctx context.Context, limit int) ([]FormYield,
 }
 
 // StaleWIP is an unlocked record older than the stale threshold.
-type StaleWIP struct {
-	RecordID   int
-	FormID     int
-	PartNumber string
-	CreatedAt  time.Time
-}
+type StaleWIP = dbq.ListStaleWIPRecordsRow
 
 // StaleWIPRecords lists unlocked records created at least staleDays ago, oldest first.
 func (s *Service) StaleWIPRecords(ctx context.Context, limit, staleDays int) ([]StaleWIP, error) {
-	rows, err := s.q.ListStaleWIPRecords(ctx, dbq.ListStaleWIPRecordsParams{StaleDays: staleDays, RowLimit: limit})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]StaleWIP, len(rows))
-	for i, r := range rows {
-		out[i] = StaleWIP{RecordID: r.ID, FormID: r.FormID, PartNumber: r.PartNumber}
-		if r.CreatedAt != nil { // the query's created_at filter excludes NULL
-			out[i].CreatedAt = *r.CreatedAt
-		}
-	}
-	return out, nil
+	return s.q.ListStaleWIPRecords(ctx, dbq.ListStaleWIPRecordsParams{StaleDays: staleDays, RowLimit: limit})
 }
 
-// PendingApproval is a PO awaiting approval; SubmittedAt is nil when it has no 'submitted' event.
-type PendingApproval struct {
-	Number      string
-	SubmittedAt *time.Time
-}
+// PendingApproval is a PO awaiting approval; SubmittedAt is only meaningful when HasSubmitted
+// (the PO has a 'submitted' approval event).
+type PendingApproval = dbq.ListPendingApprovalPOsRow
 
 func (s *Service) PendingApprovalPOs(ctx context.Context, limit int) ([]PendingApproval, error) {
-	rows, err := s.q.ListPendingApprovalPOs(ctx, limit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]PendingApproval, len(rows))
-	for i, r := range rows {
-		out[i] = PendingApproval{Number: r.Number}
-		if r.HasSubmitted {
-			at := r.SubmittedAt
-			out[i].SubmittedAt = &at
-		}
-	}
-	return out, nil
+	return s.q.ListPendingApprovalPOs(ctx, limit)
 }
 
 // BelowReorder is a part whose on-hand stock is under its reorder minimum.
-type BelowReorder struct {
-	PartID      int
-	PartNumber  string
-	StockOnHand decimal.Decimal
-	ReorderMin  decimal.Decimal
-}
+type BelowReorder = dbq.ListBelowReorderPartsRow
 
 func (s *Service) BelowReorderParts(ctx context.Context, limit int) ([]BelowReorder, error) {
-	rows, err := s.q.ListBelowReorderParts(ctx, limit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]BelowReorder, len(rows))
-	for i, r := range rows {
-		out[i] = BelowReorder(r)
-	}
-	return out, nil
+	return s.q.ListBelowReorderParts(ctx, limit)
 }
 
-// RecentPart is a recently modified part (modified_date is a DATE).
-type RecentPart struct {
-	ID          int
-	PartNumber  string
-	Description string
-	Modified    time.Time
-}
+// RecentPart is a recently modified part (ModifiedDate is a DATE).
+type RecentPart = dbq.ListRecentModifiedPartsRow
 
 func (s *Service) RecentModifiedParts(ctx context.Context, limit int) ([]RecentPart, error) {
-	rows, err := s.q.ListRecentModifiedParts(ctx, limit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]RecentPart, len(rows))
-	for i, r := range rows {
-		out[i] = RecentPart{ID: r.ID, PartNumber: r.PartNumber, Description: r.Description}
-		if r.ModifiedDate != nil { // the query filters modified_date IS NOT NULL
-			out[i].Modified = *r.ModifiedDate
-		}
-	}
-	return out, nil
+	return s.q.ListRecentModifiedParts(ctx, limit)
 }
 
 // POEvent is one PO history row with its PO number.
-type POEvent struct {
-	POID      int
-	Number    string
-	EventType string
-	ToStatus  string
-	Action    string
-	ChangedAt time.Time
-}
+type POEvent = dbq.ListRecentPOEventsRow
 
 func (s *Service) RecentPOEvents(ctx context.Context, limit int) ([]POEvent, error) {
-	rows, err := s.q.ListRecentPOEvents(ctx, limit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]POEvent, len(rows))
-	for i, r := range rows {
-		out[i] = POEvent{POID: r.PoID, Number: r.Number, EventType: r.EventType, ToStatus: r.ToStatus, Action: r.Action, ChangedAt: r.ChangedAt}
-	}
-	return out, nil
+	return s.q.ListRecentPOEvents(ctx, limit)
 }
 
 // ── Spend / on-time / cycle time ───────────────────────────────────────────────
 
 // SupplierSpend is PO line spend (qty * unit_cost) for one supplier name.
-type SupplierSpend struct {
-	SupplierName string
-	TotalSpend   decimal.Decimal
-}
+type SupplierSpend = dbq.SpendBySupplierRow
 
 // SpendBySupplier totals spend by supplier over the range (on PO date_ordered), biggest first.
 func (s *Service) SpendBySupplier(ctx context.Context, r DateRange) ([]SupplierSpend, error) {
 	from, to := r.bounds()
-	rows, err := s.q.SpendBySupplier(ctx, dbq.SpendBySupplierParams{DateFrom: from, DateTo: to})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SupplierSpend, len(rows))
-	for i, row := range rows {
-		out[i] = SupplierSpend(row)
-	}
-	return out, nil
+	return s.q.SpendBySupplier(ctx, dbq.SpendBySupplierParams{DateFrom: from, DateTo: to})
 }
 
 // PartSpend is PO line spend for one part (or one freeform part-number snapshot).
-type PartSpend struct {
-	PartNumber  string
-	Description string
-	TotalSpend  decimal.Decimal
-}
+type PartSpend = dbq.SpendByPartRow
 
 func (s *Service) SpendByPart(ctx context.Context, r DateRange) ([]PartSpend, error) {
 	from, to := r.bounds()
-	rows, err := s.q.SpendByPart(ctx, dbq.SpendByPartParams{DateFrom: from, DateTo: to})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]PartSpend, len(rows))
-	for i, row := range rows {
-		out[i] = PartSpend(row)
-	}
-	return out, nil
+	return s.q.SpendByPart(ctx, dbq.SpendByPartParams{DateFrom: from, DateTo: to})
 }
 
 // OnTimeSupplier is one supplier's on-time delivery aggregate. Only lines with both a quoted
 // lead time and a receipt date count; OnTimePct is OnTimeLines/TotalLines*100 and AvgDaysLate is
 // signed (positive = late).
-type OnTimeSupplier struct {
-	SupplierName string
-	TotalLines   int
-	OnTimeLines  int
-	OnTimePct    float64
-	AvgDaysLate  float64
-}
+type OnTimeSupplier = dbq.OnTimeDeliveryBySupplierRow
 
 // OnTimeDelivery ranks suppliers worst on-time % first (ties by name): a watchlist report.
 func (s *Service) OnTimeDelivery(ctx context.Context, r DateRange) ([]OnTimeSupplier, error) {
 	from, to := r.bounds()
-	rows, err := s.q.OnTimeDeliveryBySupplier(ctx, dbq.OnTimeDeliveryBySupplierParams{DateFrom: from, DateTo: to})
+	out, err := s.q.OnTimeDeliveryBySupplier(ctx, dbq.OnTimeDeliveryBySupplierParams{DateFrom: from, DateTo: to})
 	if err != nil {
 		return nil, err
-	}
-	out := make([]OnTimeSupplier, len(rows))
-	for i, row := range rows {
-		// TotalLines is a COUNT(*) under GROUP BY, so it's always >= 1 here.
-		out[i] = OnTimeSupplier{
-			SupplierName: row.SupplierName, TotalLines: row.TotalLines, OnTimeLines: row.OnTimeLines,
-			OnTimePct:   float64(row.OnTimeLines) / float64(row.TotalLines) * 100,
-			AvgDaysLate: row.AvgDaysLate,
-		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].OnTimePct != out[j].OnTimePct {
@@ -313,158 +178,74 @@ func (s *Service) OnTimeDelivery(ctx context.Context, r DateRange) ([]OnTimeSupp
 }
 
 // CycleStage is one lifecycle stage's average dwell time (only transitions with a recorded exit).
-type CycleStage struct {
-	Stage   string
-	POCount int
-	AvgDays float64
-}
+type CycleStage = dbq.POCycleTimeByStageRow
 
 // POCycleTime averages the time POs spend in each stage, filtered on stage-entry time.
 func (s *Service) POCycleTime(ctx context.Context, r DateRange) ([]CycleStage, error) {
 	from, to := r.bounds()
-	rows, err := s.q.POCycleTimeByStage(ctx, dbq.POCycleTimeByStageParams{EnteredFrom: from, EnteredTo: to})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]CycleStage, len(rows))
-	for i, row := range rows {
-		out[i] = CycleStage{Stage: row.Stage, POCount: row.PoCount, AvgDays: row.AvgDays}
-	}
-	return out, nil
+	return s.q.POCycleTimeByStage(ctx, dbq.POCycleTimeByStageParams{EnteredFrom: from, EnteredTo: to})
 }
 
 // ── Data-quality gaps ──────────────────────────────────────────────────────────
 
-// DataQualityPart is one part flagged by a data-quality gap check.
-type DataQualityPart struct {
-	PartNumber  string
-	Description string
-	Category    string
-}
+// DataQualityPart is one part flagged by a data-quality gap check. The three checks return
+// identical rows but sqlc gives each query its own row type, so one is the alias target and the
+// others convert to it.
+type DataQualityPart = dbq.ListPartsMissingDefaultSupplierRow
 
 // PartsNoAttachments lists active BUY/ASM/DWG parts with no attachments.
 func (s *Service) PartsNoAttachments(ctx context.Context) ([]DataQualityPart, error) {
 	rows, err := s.q.ListPartsNoAttachments(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]DataQualityPart, len(rows))
-	for i, r := range rows {
-		out[i] = DataQualityPart(r)
-	}
-	return out, nil
+	return db.MapRows(rows, func(r dbq.ListPartsNoAttachmentsRow) DataQualityPart { return DataQualityPart(r) }), err
 }
 
 // PartsMissingDefaultSupplier lists active BUY parts with no default supplier.
 func (s *Service) PartsMissingDefaultSupplier(ctx context.Context) ([]DataQualityPart, error) {
-	rows, err := s.q.ListPartsMissingDefaultSupplier(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]DataQualityPart, len(rows))
-	for i, r := range rows {
-		out[i] = DataQualityPart(r)
-	}
-	return out, nil
+	return s.q.ListPartsMissingDefaultSupplier(ctx)
 }
 
 // PartsStaleRollup lists active parts whose cost rollup was never computed.
 func (s *Service) PartsStaleRollup(ctx context.Context) ([]DataQualityPart, error) {
 	rows, err := s.q.ListPartsStaleRollup(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]DataQualityPart, len(rows))
-	for i, r := range rows {
-		out[i] = DataQualityPart(r)
-	}
-	return out, nil
+	return db.MapRows(rows, func(r dbq.ListPartsStaleRollupRow) DataQualityPart { return DataQualityPart(r) }), err
 }
 
 // FormOption is one active form on a per-form report picker.
-type FormOption struct {
-	ID          int
-	PartNumber  string
-	Description string
-}
+type FormOption = dbq.ListActiveFormOptionsRow
 
 func (s *Service) ActiveFormOptions(ctx context.Context) ([]FormOption, error) {
-	rows, err := s.q.ListActiveFormOptions(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]FormOption, len(rows))
-	for i, r := range rows {
-		out[i] = FormOption(r)
-	}
-	return out, nil
+	return s.q.ListActiveFormOptions(ctx)
 }
 
 // ── Utilities ──────────────────────────────────────────────────────────────────
 
-// AttachmentLink is an active attachment's link (file name / path) with its owner.
-type AttachmentLink struct {
-	Link  string
-	ID    int
-	Label string
-}
+// AttachmentLink is an active attachment's link (file name / path) with its owner. The part and
+// company queries return identical rows; the company one converts to the part one's type.
+type AttachmentLink = dbq.ListPartAttachmentLinksRow
 
 // PartAttachmentLinks lists active part attachments with their part.
 func (s *Service) PartAttachmentLinks(ctx context.Context) ([]AttachmentLink, error) {
-	rows, err := s.q.ListPartAttachmentLinks(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]AttachmentLink, len(rows))
-	for i, r := range rows {
-		out[i] = AttachmentLink(r)
-	}
-	return out, nil
+	return s.q.ListPartAttachmentLinks(ctx)
 }
 
 // CompanyAttachmentLinks lists active company attachments with their company.
 func (s *Service) CompanyAttachmentLinks(ctx context.Context) ([]AttachmentLink, error) {
 	rows, err := s.q.ListCompanyAttachmentLinks(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]AttachmentLink, len(rows))
-	for i, r := range rows {
-		out[i] = AttachmentLink(r)
-	}
-	return out, nil
+	return db.MapRows(rows, func(r dbq.ListCompanyAttachmentLinksRow) AttachmentLink { return AttachmentLink(r) }), err
 }
 
 // Labeled is an owner row (part or company) with its display label.
-type Labeled struct {
-	ID    int
-	Label string
-}
+type Labeled = dbq.ListPartsWithDeletedPrimaryRow
 
 // PartsWithDeletedPrimary lists parts whose primary attachment is soft-deleted.
 func (s *Service) PartsWithDeletedPrimary(ctx context.Context) ([]Labeled, error) {
-	rows, err := s.q.ListPartsWithDeletedPrimary(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Labeled, len(rows))
-	for i, r := range rows {
-		out[i] = Labeled(r)
-	}
-	return out, nil
+	return s.q.ListPartsWithDeletedPrimary(ctx)
 }
 
 // CompaniesWithDeletedPrimary lists companies whose primary attachment is soft-deleted.
 func (s *Service) CompaniesWithDeletedPrimary(ctx context.Context) ([]Labeled, error) {
 	rows, err := s.q.ListCompaniesWithDeletedPrimary(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Labeled, len(rows))
-	for i, r := range rows {
-		out[i] = Labeled(r)
-	}
-	return out, nil
+	return db.MapRows(rows, func(r dbq.ListCompaniesWithDeletedPrimaryRow) Labeled { return Labeled(r) }), err
 }
 
 // POActiveState is a PO's stored status and is_active flag (NULL reads as "" / false).

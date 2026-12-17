@@ -286,7 +286,7 @@ func buildListRows(builds []inventory.BuildListRow) []buildListRow {
 	out := make([]buildListRow, len(builds))
 	for i, b := range builds {
 		out[i] = buildListRow{ID: b.ID, PartID: b.PartID, PN: b.PartNumber, PartDesc: b.PartDescription, Qty: b.Qty.String(),
-			Date: b.Date.Format("2006-01-02"), OutLotID: b.OutputLotIDVal(), Lot: b.LotNumber, Note: b.Note}
+			Date: b.BuildDate.Format("2006-01-02"), OutLotID: b.OutputLotIDVal(), Lot: b.LotNumber, Note: b.Note}
 	}
 	return out
 }

@@ -460,7 +460,7 @@ func (q *Queries) ListPendingApprovalPOs(ctx context.Context, rowLimit int) ([]L
 }
 
 const listRecentModifiedParts = `-- name: ListRecentModifiedParts :many
-SELECT id, part_number, COALESCE(description, '') AS description, modified_date
+SELECT id, part_number, COALESCE(description, '') AS description, modified_date::date AS modified_date
 FROM part WHERE modified_date IS NOT NULL ORDER BY modified_date DESC LIMIT $1::int
 `
 
@@ -468,9 +468,10 @@ type ListRecentModifiedPartsRow struct {
 	ID           int
 	PartNumber   string
 	Description  string
-	ModifiedDate *time.Time
+	ModifiedDate time.Time
 }
 
+// The IS NOT NULL filter makes the ::date cast yield a plain time.Time.
 func (q *Queries) ListRecentModifiedParts(ctx context.Context, rowLimit int) ([]ListRecentModifiedPartsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRecentModifiedParts, rowLimit)
 	if err != nil {
@@ -587,7 +588,7 @@ func (q *Queries) ListRecordFailFlags(ctx context.Context) ([]ListRecordFailFlag
 }
 
 const listStaleWIPRecords = `-- name: ListStaleWIPRecords :many
-SELECT trec.id, trec.form_id, pn.part_number, trec.created_at
+SELECT trec.id, trec.form_id, pn.part_number, trec.created_at::timestamptz AS created_at
 FROM form_record trec
 JOIN form f ON trec.form_id = f.id
 JOIN part pn ON f.part_number_id = pn.id
@@ -605,10 +606,11 @@ type ListStaleWIPRecordsRow struct {
 	ID         int
 	FormID     int
 	PartNumber string
-	CreatedAt  *time.Time
+	CreatedAt  time.Time
 }
 
-// Unlocked records at least stale_days old, oldest first.
+// Unlocked records at least stale_days old, oldest first. The created_at filter excludes NULL, so the
+// cast makes the generated field a plain time.Time.
 func (q *Queries) ListStaleWIPRecords(ctx context.Context, arg ListStaleWIPRecordsParams) ([]ListStaleWIPRecordsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listStaleWIPRecords, arg.StaleDays, arg.RowLimit)
 	if err != nil {
@@ -721,6 +723,7 @@ const onTimeDeliveryBySupplier = `-- name: OnTimeDeliveryBySupplier :many
 SELECT COALESCE(po.supplier_name, '') AS supplier_name,
        COUNT(*)::int AS total_lines,
        SUM(CASE WHEN pol.date_received <= po.date_ordered + pol.lead_time_days THEN 1 ELSE 0 END)::int AS on_time_lines,
+       (SUM(CASE WHEN pol.date_received <= po.date_ordered + pol.lead_time_days THEN 1 ELSE 0 END)::float8 / COUNT(*) * 100)::float8 AS on_time_pct,
        COALESCE(AVG(CAST(pol.date_received - (po.date_ordered + pol.lead_time_days) AS DOUBLE PRECISION)), 0)::float8 AS avg_days_late
 FROM po_line pol
 JOIN purchase_order po ON pol.po_id = po.id
@@ -741,10 +744,12 @@ type OnTimeDeliveryBySupplierRow struct {
 	SupplierName string
 	TotalLines   int
 	OnTimeLines  int
+	OnTimePct    float64
 	AvgDaysLate  float64
 }
 
-// Only lines with a quoted lead time and a receipt date on a dated PO are evaluated.
+// Only lines with a quoted lead time and a receipt date on a dated PO are evaluated. on_time_pct is
+// on_time_lines / total_lines * 100 (total_lines is a COUNT(*) under GROUP BY, so always >= 1).
 func (q *Queries) OnTimeDeliveryBySupplier(ctx context.Context, arg OnTimeDeliveryBySupplierParams) ([]OnTimeDeliveryBySupplierRow, error) {
 	rows, err := q.db.QueryContext(ctx, onTimeDeliveryBySupplier, arg.DateFrom, arg.DateTo)
 	if err != nil {
@@ -758,6 +763,7 @@ func (q *Queries) OnTimeDeliveryBySupplier(ctx context.Context, arg OnTimeDelive
 			&i.SupplierName,
 			&i.TotalLines,
 			&i.OnTimeLines,
+			&i.OnTimePct,
 			&i.AvgDaysLate,
 		); err != nil {
 			return nil, err
