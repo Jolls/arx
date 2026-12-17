@@ -22,8 +22,7 @@ func onePage(t *testing.T, label, body string) {
 }
 
 func TestIntegration_PartUpdate_EmptyPartNumber_ExistingPart(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	id, del := seedPart(t, h, context.Background(), "BUY")
 	defer del()
 
@@ -38,8 +37,7 @@ func TestIntegration_PartUpdate_EmptyPartNumber_ExistingPart(t *testing.T) {
 // A zero-row UPDATE is not an error, so a missing id with a part number redirects to
 // details (which then shows not-found). Pinned, not changed by #506.
 func TestIntegration_PartUpdate_MissingPart_NonEmptyNumber_Redirects(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.PartUpdate(rec, withID(postForm("/part/x", url.Values{"part_number": {"X"}}), 999999999))
@@ -50,8 +48,7 @@ func TestIntegration_PartUpdate_MissingPart_NonEmptyNumber_Redirects(t *testing.
 }
 
 func TestIntegration_PartUpdate_MissingPart_RendersOnePage(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.PartUpdate(rec, withID(postForm("/part/x", url.Values{"part_number": {""}}), 999999999))
@@ -62,8 +59,7 @@ func TestIntegration_PartUpdate_MissingPart_RendersOnePage(t *testing.T) {
 }
 
 func TestIntegration_PartUpdate_InvalidID_RendersOnePage(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	req := postForm("/part/abc", url.Values{"part_number": {"X"}})
 	req.SetPathValue("id", "abc")

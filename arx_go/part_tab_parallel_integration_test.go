@@ -75,8 +75,7 @@ func gateFailingPart(t *testing.T, h *Handler, tab string) (id int, category str
 // ── Characterization: pass before and after the change ───────────────────────
 
 func TestIntegration_PartTabs_NotFound(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	for _, tab := range partTabs {
 		rec := tab.get(context.Background(), h, "999999999")
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Part not found") {
@@ -86,8 +85,7 @@ func TestIntegration_PartTabs_NotFound(t *testing.T) {
 }
 
 func TestIntegration_PartTabs_InvalidID(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	for _, tab := range partTabs {
 		rec := tab.get(context.Background(), h, "abc")
 		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "Page not found.") {
@@ -97,8 +95,7 @@ func TestIntegration_PartTabs_InvalidID(t *testing.T) {
 }
 
 func TestIntegration_PartTabs_NotApplicable(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	for _, tab := range partTabs {
 		if !tab.gated {
 			continue
@@ -117,8 +114,7 @@ func TestIntegration_PartTabs_NotApplicable(t *testing.T) {
 }
 
 func TestIntegration_PartTabs_TabErrorSurfaces(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	for _, tab := range partTabs {
 		restore := withFault(t, h, tab.fault)
 		rec := tab.get(context.Background(), h, strconv.Itoa(tab.id))
@@ -131,8 +127,7 @@ func TestIntegration_PartTabs_TabErrorSurfaces(t *testing.T) {
 }
 
 func TestIntegration_PartTabs_TabErrorIgnoredWhenGateFails(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	for _, tab := range partTabs {
 		restore := withFault(t, h, tab.fault)
 		notFound := tab.get(context.Background(), h, "999999999").Body.String()
@@ -152,8 +147,7 @@ func TestIntegration_PartTabs_TabErrorIgnoredWhenGateFails(t *testing.T) {
 
 // A failed part lookup wins over a passing tab fetch, for every tab.
 func TestIntegration_PartTabs_PartLoadErrorWins(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	restore := withFault(t, h, "GetPartBasic")
 	defer restore()
 	for _, tab := range partTabs {
@@ -165,8 +159,7 @@ func TestIntegration_PartTabs_PartLoadErrorWins(t *testing.T) {
 }
 
 func TestIntegration_PartDetail_BOMRedirect(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	for _, c := range []struct {
 		path string
 		code int
@@ -187,8 +180,7 @@ func TestIntegration_PartDetail_BOMRedirect(t *testing.T) {
 // ── Red: fail before the change, pass after ──────────────────────────────────
 
 func TestIntegration_PartTabs_RoundTrips(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	for _, tab := range partTabs {
 		ctx, st := withStats(context.Background())
 		rec := tab.get(ctx, h, strconv.Itoa(tab.id))
@@ -204,8 +196,7 @@ func TestIntegration_PartTabs_RoundTrips(t *testing.T) {
 // The tab's query is issued even when the part is missing or the tab is hidden: the accepted
 // cost of overlapping it with the part lookup.
 func TestIntegration_PartTabs_GateFailStillRunsTabQuery(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	orders := partTabs[1]
 	ctx, st := withStats(context.Background())
 	orders.get(ctx, h, "999999999")
@@ -215,8 +206,7 @@ func TestIntegration_PartTabs_GateFailStillRunsTabQuery(t *testing.T) {
 }
 
 func TestIntegration_PartTabs_FetchRunsConcurrently(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	restore := withSlowQueries(t, h, 100*time.Millisecond)
 	defer restore()
 	start := time.Now()
