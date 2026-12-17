@@ -11,3 +11,4 @@ CREATE TABLE form_events (
   event_date  TIMESTAMPTZ  NOT NULL DEFAULT now(),
   comments    TEXT                                          -- User-supplied comment (required on unlock).
 );
+CREATE INDEX IX_form_events_form_id ON form_events (form_id);  -- form_events_form_id_fkey (#520).

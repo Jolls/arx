@@ -491,7 +491,8 @@ erDiagram
   `schema_migrations` (the migration ledger) is omitted from all diagrams.
 - Denormalized/trigger-maintained columns (`company.supplier_part_count`/`po_count`,
   `part.attachment_count`/`po_line_count`) are recalculated by triggers in
-  `SQL/triggers.sql` — never updated directly in application code.
+  `SQL/triggers.sql` — never updated directly in application code. The app no longer
+  reads them (it counts live); they go in #526.
 - Per-table column semantics, trigger side-effects, and full DDL live in `SQL/SCHEMA.md`
   and `SQL/*.sql`.
 

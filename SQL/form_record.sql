@@ -35,4 +35,5 @@ CREATE TABLE form_record (
 -- Real FKs from #742 (§4.4):
 ALTER TABLE form_record ADD CONSTRAINT FK_form_record_part FOREIGN KEY (part_id) REFERENCES part (id);
 ALTER TABLE form_record ADD CONSTRAINT FK_form_record_unit FOREIGN KEY (unit_id) REFERENCES unit (id);
+CREATE INDEX IX_form_record_part_id ON form_record (part_id);  -- FK_form_record_part (#520).
 CREATE INDEX IX_form_record_unit ON form_record (unit_id);

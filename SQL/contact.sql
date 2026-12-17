@@ -23,3 +23,4 @@ CREATE TABLE contact (
 );
 
 ALTER TABLE contact ADD CONSTRAINT FK_contact_company FOREIGN KEY (company_id) REFERENCES company (id);
+CREATE INDEX IX_contact_company_id ON contact (company_id);  -- FK_contact_company (#520).

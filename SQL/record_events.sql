@@ -11,3 +11,4 @@ CREATE TABLE record_events (
   event_date     TIMESTAMPTZ  NOT NULL DEFAULT now(),
   comments       TEXT                                                -- User-supplied comment.
 );
+CREATE INDEX IX_record_events_form_record_id ON record_events (form_record_id);  -- record_events_form_record_id_fkey (#520).

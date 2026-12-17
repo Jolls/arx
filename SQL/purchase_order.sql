@@ -71,6 +71,10 @@ ALTER TABLE purchase_order ADD CONSTRAINT FK_purchase_order_company  FOREIGN KEY
 ALTER TABLE purchase_order ADD CONSTRAINT FK_purchase_order_receiver FOREIGN KEY (receiver_id) REFERENCES company (id);
 ALTER TABLE purchase_order ADD CONSTRAINT FK_purchase_order_supplier_contact FOREIGN KEY (supplier_contact_id) REFERENCES contact (id);
 ALTER TABLE purchase_order ADD CONSTRAINT FK_purchase_order_receiver_contact FOREIGN KEY (receiver_contact_id) REFERENCES contact (id);
+CREATE INDEX IX_purchase_order_supplier_id ON purchase_order (supplier_id);  -- FK_purchase_order_company (#520).
+CREATE INDEX IX_purchase_order_receiver_id ON purchase_order (receiver_id);  -- FK_purchase_order_receiver (#520).
+CREATE INDEX IX_purchase_order_receiver_contact_id ON purchase_order (receiver_contact_id);  -- FK_purchase_order_receiver_contact (#520).
+CREATE INDEX IX_purchase_order_supplier_contact_id ON purchase_order (supplier_contact_id);  -- FK_purchase_order_supplier_contact (#520).
 
 -- purchase_order_history: append-only activity log for a PO (#271 + #267).
 -- event_type='status'   -> a lifecycle transition (from_status -> to_status).
