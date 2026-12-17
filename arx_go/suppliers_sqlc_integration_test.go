@@ -159,8 +159,7 @@ func assertInOrder(t *testing.T, label, body string, want ...string) {
 
 // SuppliersRows: the fixture row carries its code, default contact/country and trigger counts.
 func TestIntegration_SupplierSQLC_Rows(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedSupFixture(t, h)
 	defer cleanup()
 
@@ -196,8 +195,7 @@ func TestIntegration_SupplierSQLC_Rows(t *testing.T) {
 // SupplierDetail: primary attachment label, recent POs (5, date_ordered DESC so the undated PO
 // leads), top parts (5, by part number), other contacts minus the default and inactive ones.
 func TestIntegration_SupplierSQLC_Detail(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedSupFixture(t, h)
 	defer cleanup()
 
@@ -229,8 +227,7 @@ func TestIntegration_SupplierSQLC_Detail(t *testing.T) {
 
 // SupplierPOs lists every PO (RFQ quotes included), date_ordered DESC.
 func TestIntegration_SupplierSQLC_POs(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedSupFixture(t, h)
 	defer cleanup()
 
@@ -248,8 +245,7 @@ func TestIntegration_SupplierSQLC_POs(t *testing.T) {
 // SupplierParts: links by part number with thumb, explicit/inherited/no unit, min increment, and
 // the part's non-RFQ PO numbers DESC; unknown supplier → not found.
 func TestIntegration_SupplierSQLC_Parts(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedSupFixture(t, h)
 	defer cleanup()
 
@@ -290,8 +286,7 @@ func TestIntegration_SupplierSQLC_Parts(t *testing.T) {
 // SuppliersCreate persists every field with the bulk-order defaults; a duplicate name re-renders
 // the error.
 func TestIntegration_SupplierSQLC_Create(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	ctx := context.Background()
 	f, cleanup := seedSupFixture(t, h)
 	defer cleanup()
@@ -332,8 +327,7 @@ func TestIntegration_SupplierSQLC_Create(t *testing.T) {
 
 // SupplierUpdate stores the bulk-order options, falling back to the defaults for unknown values.
 func TestIntegration_SupplierSQLC_UpdateBulkOrder(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	ctx := context.Background()
 	id, cl := seedSupplier(t, h, ctx)
 	defer cl()
@@ -360,8 +354,7 @@ func TestIntegration_SupplierSQLC_UpdateBulkOrder(t *testing.T) {
 
 // PODetail's "Copy for Ordering" uses the supplier's live bulk-order settings.
 func TestIntegration_SupplierSQLC_POBulkOrderOptions(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedSupFixture(t, h)
 	defer cleanup()
 
@@ -429,8 +422,7 @@ func seedCompanies(t *testing.T, h *Handler, rows [][3]any) (ids []int, cleanup 
 // APISupplierSearch: case-insensitive name substring over active companies by name, with the default
 // contact's city; supplier_only drops non-suppliers.
 func TestIntegration_SupplierSQLC_Search(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	ctx := context.Background()
 	base := smokeUniq("SRC")
 	ids, cleanup := seedCompanies(t, h, [][3]any{
@@ -468,8 +460,7 @@ func TestIntegration_SupplierSQLC_Search(t *testing.T) {
 
 // APISupplierSearch returns at most 20 rows, the first by name.
 func TestIntegration_SupplierSQLC_SearchLimit(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	base := smokeUniq("SRL")
 	var rows [][3]any
 	for i := 21; i >= 1; i-- {
@@ -499,8 +490,7 @@ type supplierContact struct {
 
 // APISupplierContacts: the company's active contacts by name, NULL fields as ""; none → [].
 func TestIntegration_SupplierSQLC_Contacts(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedSupFixture(t, h)
 	defer cleanup()
 
@@ -537,8 +527,7 @@ func TestIntegration_SupplierSQLC_Contacts(t *testing.T) {
 
 // % and _ in the query match themselves; * is the wildcard (#266).
 func TestIntegration_SupplierSQLC_Search_LiteralAndGlob(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	base := smokeUniq("SLE")
 	ids, cleanup := seedCompanies(t, h, [][3]any{
 		{base + " 50%", true, true}, {base + " 505", true, true}, {base + " A_1", true, true}, {base + " AX1", true, true},

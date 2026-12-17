@@ -48,8 +48,7 @@ func assertNoSQLContaining(t *testing.T, label string, stmts []string, marker st
 
 // PartBOMEdit on a part with no BOM lines renders an empty editor.
 func TestIntegration_PartBOMEdit_EmptyBOM(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedBOM(t, h)
 	defer cleanup()
 
@@ -63,8 +62,7 @@ func TestIntegration_PartBOMEdit_EmptyBOM(t *testing.T) {
 
 // fetchSupplierBulkOrderOptions falls back to the column defaults for a nil or unknown supplier.
 func TestIntegration_BulkOrderOptions_NilAndUnknownSupplier(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	req := getReq("/po/x")
 	unknown := 2147483000
 	for label, id := range map[string]*int{"nil": nil, "unknown": &unknown} {
@@ -79,8 +77,7 @@ func TestIntegration_BulkOrderOptions_NilAndUnknownSupplier(t *testing.T) {
 // no price/EXISTS subquery for the BOM editor, no contact join for a supplier code, no
 // thumbnail/below-min columns for the parts CSV.
 func TestIntegration_SlimQueries_ResolvePolRev(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 	stmts := captureSQL(t, h, func() { h.resolvePolRev(getReq("/po/x"), h.parts(), "", strconv.Itoa(f.P1)) })
@@ -91,8 +88,7 @@ func TestIntegration_SlimQueries_ResolvePolRev(t *testing.T) {
 }
 
 func TestIntegration_SlimQueries_PartBOMEdit(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedBOM(t, h)
 	defer cleanup()
 	stmts := captureSQL(t, h, func() {
@@ -102,8 +98,7 @@ func TestIntegration_SlimQueries_PartBOMEdit(t *testing.T) {
 }
 
 func TestIntegration_SlimQueries_POSupplierCode(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 	stmts := captureSQL(t, h, func() { h.POPrint(httptest.NewRecorder(), withIDStr(getReq("/po/x/print"), f.Full)) })
@@ -111,8 +106,7 @@ func TestIntegration_SlimQueries_POSupplierCode(t *testing.T) {
 }
 
 func TestIntegration_SlimQueries_BulkOrderOptions(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	sid := 1001
 	stmts := captureSQL(t, h, func() { h.fetchSupplierBulkOrderOptions(getReq("/po/x"), &sid) })
 	if len(stmts) != 1 {
@@ -122,8 +116,7 @@ func TestIntegration_SlimQueries_BulkOrderOptions(t *testing.T) {
 }
 
 func TestIntegration_SlimQueries_PartsExportCSV(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	stmts := captureSQL(t, h, func() {
 		h.PartsExportCSV(httptest.NewRecorder(), httptest.NewRequest("GET", "/parts/export.csv", nil))
 	})

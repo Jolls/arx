@@ -57,8 +57,7 @@ func seedSupplierPart(t *testing.T, h *Handler, ctx context.Context, partID, sup
 // TestIntegration_PartSourcing verifies PartSourcing's assembled page against
 // pinned seed supplier_part 4002 (#817).
 func TestIntegration_PartSourcing(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.PartSourcing(rec, withID(httptest.NewRequest(http.MethodGet, "/part/3002/suppliers", nil), 3002))
@@ -75,8 +74,7 @@ func TestIntegration_PartSourcing(t *testing.T) {
 // filter and pack_size ordering directly against pinned seed price rows for
 // part 3002 / supplier 1002 (#817).
 func TestIntegration_FetchActivePricesBySupplier(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/part/3002/suppliers", nil)
 	prices := h.fetchActivePricesBySupplier(req, 3002)
@@ -102,8 +100,7 @@ func TestIntegration_FetchActivePricesBySupplier(t *testing.T) {
 // TestIntegration_SupplierPartEdit verifies the edit form renders the seeded
 // supplier_part row (#817).
 func TestIntegration_SupplierPartEdit(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.SupplierPartEdit(rec, withIDAndSpID(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), 3002, 4002))
@@ -115,8 +112,7 @@ func TestIntegration_SupplierPartEdit(t *testing.T) {
 
 // TestIntegration_SupplierPartEdit_NotFound verifies the not-found guard (#817).
 func TestIntegration_SupplierPartEdit_NotFound(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.SupplierPartEdit(rec, withIDAndSpID(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), 3002, 999999999))
@@ -128,8 +124,7 @@ func TestIntegration_SupplierPartEdit_NotFound(t *testing.T) {
 // TestIntegration_SupplierPartEdit_WrongPartScope verifies the AND part_id=$2
 // scoping guard rejects a valid spID under the wrong part (#817).
 func TestIntegration_SupplierPartEdit_WrongPartScope(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.SupplierPartEdit(rec, withIDAndSpID(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), 3001, 4002))
@@ -141,8 +136,7 @@ func TestIntegration_SupplierPartEdit_WrongPartScope(t *testing.T) {
 // TestIntegration_SupplierPartUpdate verifies SupplierPartUpdate persists
 // every changed field (#817).
 func TestIntegration_SupplierPartUpdate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -179,8 +173,7 @@ func TestIntegration_SupplierPartUpdate(t *testing.T) {
 // TestIntegration_SupplierPartUpdate_MissingSupplier verifies the
 // required-supplier guard re-renders without writing (#817).
 func TestIntegration_SupplierPartUpdate_MissingSupplier(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -221,8 +214,7 @@ func TestIntegration_SupplierPartUpdate_MissingSupplier(t *testing.T) {
 // TestIntegration_SupplierPartDelete verifies the hard DELETE only removes the
 // targeted row, leaving a sibling supplier_part on the same part intact (#817).
 func TestIntegration_SupplierPartDelete(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -319,8 +311,7 @@ const dkTwoBreaks = `[{"break_quantity":1,"unit_price":0.5,"total_price":0.5},{"
 // link's fields: trimmed text, blank optionals as NULL, and the effective
 // purchase unit (explicit, else the part's own).
 func TestIntegration_SupplierPartCreate_Fields(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -389,8 +380,7 @@ func TestIntegration_SupplierPartCreate_Fields(t *testing.T) {
 // TestIntegration_SupplierPartCreate_DigiKeyPrices pins the imported price
 // rows (active, dated today) and the default-supplier side effect.
 func TestIntegration_SupplierPartCreate_DigiKeyPrices(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const supplierID = 1001 // "Acme Fasteners", seeded
@@ -426,8 +416,7 @@ func TestIntegration_SupplierPartCreate_DigiKeyPrices(t *testing.T) {
 // manufacturer": a manufacturer-only company plus an active mfg_part with no
 // description.
 func TestIntegration_SupplierPartCreate_DigiKeyNewManufacturer(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -466,8 +455,7 @@ func TestIntegration_SupplierPartCreate_DigiKeyNewManufacturer(t *testing.T) {
 // TestIntegration_SupplierPartCreate_DigiKeyExistingManufacturer pins linking
 // the MPN to a manufacturer picked from the list.
 func TestIntegration_SupplierPartCreate_DigiKeyExistingManufacturer(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -495,8 +483,7 @@ func TestIntegration_SupplierPartCreate_DigiKeyExistingManufacturer(t *testing.T
 // TestIntegration_SupplierPartDelete_WrongPartScope verifies a link can't be
 // deleted through another part's URL.
 func TestIntegration_SupplierPartDelete_WrongPartScope(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partA, pca := seedPart(t, h, ctx, "BUY")
@@ -517,8 +504,7 @@ func TestIntegration_SupplierPartDelete_WrongPartScope(t *testing.T) {
 // TestIntegration_SupplierPartCreate_DigiKeyPriceExists: an imported break at a
 // pack size that already has an active price is skipped; the rest import.
 func TestIntegration_SupplierPartCreate_DigiKeyPriceExists(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const supplierID = 1001
@@ -549,8 +535,7 @@ func TestIntegration_SupplierPartCreate_DigiKeyPriceExists(t *testing.T) {
 // TestIntegration_SupplierPartCreate_DigiKeyMfgPartExists: importing an MPN the
 // part already has leaves the existing row and still saves the link.
 func TestIntegration_SupplierPartCreate_DigiKeyMfgPartExists(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -582,8 +567,7 @@ func TestIntegration_SupplierPartCreate_DigiKeyMfgPartExists(t *testing.T) {
 // manufacturer whose name a company already has shows the friendly message
 // and saves nothing.
 func TestIntegration_SupplierPartCreate_DigiKeyManufacturerNameTaken(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -617,8 +601,7 @@ func TestIntegration_SupplierPartCreate_DigiKeyManufacturerNameTaken(t *testing.
 // stored as a bare remote URL, and the "Generate thumbnail from photo"
 // checkbox produces a Thumbnail row from the imported photo.
 func TestIntegration_SupplierPartCreate_DigiKeyImport(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const seedSupplierID = 1001 // "Acme Fasteners", seeded in seed_test_data.sql

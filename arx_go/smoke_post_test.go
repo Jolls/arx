@@ -36,8 +36,7 @@ type smokePost struct {
 }
 
 func TestIntegration_PostRoutesSmoke(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	cases := []smokePost{

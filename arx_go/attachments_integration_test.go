@@ -67,8 +67,7 @@ func partPrimary(t *testing.T, h *Handler, ctx context.Context, partID int) int 
 // stored ids, the page's vendor name, fetchAttachmentsByVendor's keying, the
 // rejections, a metadata-only update, and PartSetPrimaryAttachment (#220).
 func TestIntegration_PartAttachmentVendorScope(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, _, cleanupPart := seedThrowawayPart(t, h, ctx, "220att")
@@ -176,8 +175,7 @@ func TestIntegration_PartAttachmentVendorScope(t *testing.T) {
 // TestIntegration_AttachmentWhereUsed pins the where-used page: a link shared by a
 // part and a supplier lists both, and an inactive row is left out (#220).
 func TestIntegration_AttachmentWhereUsed(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	link := "http://example.test/220-where-" + smokeUniq("x")
@@ -222,8 +220,7 @@ func TestIntegration_AttachmentWhereUsed(t *testing.T) {
 // TestIntegration_APIPartLocalAttachments pins the PO import picker's list: active
 // LOCAL: files only, with their base names (#156, #220).
 func TestIntegration_APIPartLocalAttachments(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, _, cleanupPart := seedThrowawayPart(t, h, ctx, "220local")
@@ -297,8 +294,7 @@ func updateCompanyAttachment(t *testing.T, h *Handler, supplierID, attID int, fo
 // round trip: stored fields, the listing, a metadata-only update, a file change
 // (new hash), SupplierSetPrimaryAttachment, and the soft delete (#220).
 func TestIntegration_SupplierAttachments_ListUpdateDelete(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	supplierID, cleanupSupplier := seedSupplier(t, h, ctx)
@@ -378,8 +374,7 @@ func TestIntegration_SupplierAttachments_ListUpdateDelete(t *testing.T) {
 // a supplier attachment's LOCAL: file removes the old file from the supplier files
 // root it lives in, never a same-named file under Doc Control (#220).
 func TestIntegration_SupplierAttachmentUpdate_RemovesOldFileFromSupplierRoot(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	docRoot := tempDocControlRoot(t, h)
@@ -454,8 +449,7 @@ func sharedRootFixture(t *testing.T, h *Handler, ctx context.Context) (path stri
 }
 
 func TestIntegration_SharedRoot_PartReplaceKeepsSupplierLinkedFile(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	path, partID, partAtt, _, _, done := sharedRootFixture(t, h, ctx)
 	defer done()
@@ -472,8 +466,7 @@ func TestIntegration_SharedRoot_PartReplaceKeepsSupplierLinkedFile(t *testing.T)
 }
 
 func TestIntegration_SharedRoot_SupplierReplaceKeepsPartLinkedFile(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	path, _, _, supplierID, supplierAtt, done := sharedRootFixture(t, h, ctx)
 	defer done()
@@ -516,8 +509,7 @@ func deleteCompanyAttachmentRow(ctx context.Context, h *Handler, attID int) {
 // part-not-found branches (#809).
 
 func TestIntegration_ResolveAttachmentFileInput(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, partNumber, partCleanup := seedThrowawayPart(t, h, ctx, "809")
@@ -658,8 +650,7 @@ func TestIntegration_ResolveAttachmentFileInput(t *testing.T) {
 // excluded from comparison, a metadata-only edit leaving hash untouched, and
 // part_attachment/company_attachment checked independently of each other.
 func TestIntegration_AttachmentDuplicateHash(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	link := "http://example.test/dup-71-" + strconv.FormatInt(time.Now().UnixNano(), 10)
@@ -859,8 +850,7 @@ func TestIntegration_AttachmentDuplicateHash(t *testing.T) {
 // that case), and PartAttachmentCreate must treat that as a no-op rather than
 // inserting a blank attachment row.
 func TestIntegration_AttachmentCreateEmptyFileNameNoop(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, _, cleanupPart := seedThrowawayPart(t, h, ctx, "442")
@@ -893,8 +883,7 @@ func TestIntegration_AttachmentCreateEmptyFileNameNoop(t *testing.T) {
 // tables (#809) — in particular the orphan-risk case: a file still referenced by
 // another active row must survive deletion of this row's reference to it.
 func TestIntegration_DeleteAttachmentFileIfUnshared(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	seedPart := func(t *testing.T) (partID int, cleanup func()) {
@@ -1014,8 +1003,7 @@ func TestIntegration_DeleteAttachmentFileIfUnshared(t *testing.T) {
 // TestIntegration_SetPrimaryAttachment exercises SetPartPrimary / SetCompanyPrimary set/clear
 // logic for both the part and supplier (company) primary-attachment pointer (#809).
 func TestIntegration_SetPrimaryAttachment(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	t.Run("set_and_clear_on_part", func(t *testing.T) {
@@ -1089,8 +1077,7 @@ func TestIntegration_SetPrimaryAttachment(t *testing.T) {
 // or supplier becomes its primary, later ones don't displace it, and deleting the
 // primary promotes the next active attachment (or clears it when none remain).
 func TestIntegration_AutoPrimaryAttachment(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	primaryOf := func(t *testing.T, table string, id int) sql.NullInt64 {
@@ -1208,8 +1195,7 @@ func TestIntegration_AutoPrimaryAttachment(t *testing.T) {
 // TestIntegration_UpsertGeneratedAttachment exercises upsertGeneratedAttachment's
 // find-or-create semantics directly, isolated from the PDF render pipeline (#821).
 func TestIntegration_UpsertGeneratedAttachment(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	seedPart := func(t *testing.T) (partID int, cleanup func()) {

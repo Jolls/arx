@@ -29,8 +29,7 @@ func expectContains(t *testing.T, name, body string, want ...string) {
 }
 
 func TestIntegration_PopoutPartWhereUsed_Characterization(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	code, body := popoutBody(t, h.PopoutPartWhereUsed, "3002")
 	if code != 200 {
 		t.Fatalf("status %d", code)
@@ -39,16 +38,14 @@ func TestIntegration_PopoutPartWhereUsed_Characterization(t *testing.T) {
 }
 
 func TestIntegration_PartOrders_Characterization(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	rec := httptest.NewRecorder()
 	h.PartOrders(rec, withID(httptest.NewRequest(http.MethodGet, "/part/3002/orders", nil), 3002))
 	expectContains(t, "part orders", rec.Body.String(), `>5002</a>`, "Precision Machining")
 }
 
 func TestIntegration_PopoutPartStock(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	code, body := popoutBody(t, h.PopoutPartStock, "3007")
 	if code != 200 {
 		t.Fatalf("status %d", code)
@@ -60,8 +57,7 @@ func TestIntegration_PopoutPartStock(t *testing.T) {
 }
 
 func TestIntegration_PopoutPartBelowMin(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	_, body := popoutBody(t, h.PopoutPartBelowMin, "3007")
 	expectContains(t, "below-min 3007", body, `href="/po/5003"`, "30 remaining")
 	_, body = popoutBody(t, h.PopoutPartBelowMin, "3001")
@@ -72,8 +68,7 @@ func TestIntegration_PopoutPartBelowMin(t *testing.T) {
 }
 
 func TestIntegration_PopoutPartBOMComponent(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	code, body := popoutBody(t, h.PopoutPartBOMComponent, "3002")
 	if code != 200 {
 		t.Fatalf("status %d", code)
@@ -82,8 +77,7 @@ func TestIntegration_PopoutPartBOMComponent(t *testing.T) {
 }
 
 func TestIntegration_PopoutSupplier(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	code, body := popoutBody(t, h.PopoutSupplier, "1002")
 	if code != 200 {
 		t.Fatalf("status %d", code)
@@ -101,8 +95,7 @@ func TestIntegration_PopoutSupplier(t *testing.T) {
 }
 
 func TestIntegration_PopoutPO(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	_, body := popoutBody(t, h.PopoutPO, "5002")
 	expectContains(t, "po 5002", body, "72.80", "0 of 2 lines received", "RAW-1001")
 	_, body = popoutBody(t, h.PopoutPO, "5003")
@@ -113,8 +106,7 @@ func TestIntegration_PopoutPO(t *testing.T) {
 }
 
 func TestIntegration_PopoutContact(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	code, body := popoutBody(t, h.PopoutContact, "2003")
 	if code != 200 {
 		t.Fatalf("status %d", code)
@@ -126,16 +118,14 @@ func TestIntegration_PopoutContact(t *testing.T) {
 }
 
 func TestIntegration_PartOrders_SupplierTrigger(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	rec := httptest.NewRecorder()
 	h.PartOrders(rec, withID(httptest.NewRequest(http.MethodGet, "/part/3002/orders", nil), 3002))
 	expectContains(t, "part orders", rec.Body.String(), `data-popout-url="/popout/supplier/1002"`, `data-popout-url="/popout/po/5002"`)
 }
 
 func TestIntegration_PopoutTriggers(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	render := func(fn http.HandlerFunc, id int) string {
 		rec := httptest.NewRecorder()
 		fn(rec, withID(httptest.NewRequest(http.MethodGet, "/x", nil), id))
@@ -154,8 +144,7 @@ func TestIntegration_PopoutTriggers(t *testing.T) {
 }
 
 func TestIntegration_PopoutUnit(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	code, body := popoutBody(t, h.PopoutUnit, "8501")
 	if code != 200 {
 		t.Fatalf("8501: status %d", code)
@@ -174,8 +163,7 @@ func TestIntegration_PopoutUnit(t *testing.T) {
 }
 
 func TestIntegration_PopoutBuild(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	code, body := popoutBody(t, h.PopoutBuild, "8203")
 	if code != 200 {
 		t.Fatalf("8203: status %d", code)
@@ -194,8 +182,7 @@ func TestIntegration_PopoutBuild(t *testing.T) {
 }
 
 func TestIntegration_PopoutPartThumb(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	for _, id := range []string{"999999", "abc"} {
 		if code, _ := popoutBody(t, h.PopoutPartThumb, id); code != 404 {
 			t.Errorf("thumb %s: status %d, want 404", id, code)
@@ -208,8 +195,7 @@ func TestIntegration_PopoutPartThumb(t *testing.T) {
 }
 
 func TestIntegration_PopoutUnitBuildTriggers(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	get := func(fn http.HandlerFunc, target string, r func(*http.Request) *http.Request) string {
 		rec := httptest.NewRecorder()
 		fn(rec, r(httptest.NewRequest(http.MethodGet, target, nil)))

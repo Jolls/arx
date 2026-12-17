@@ -16,8 +16,7 @@ import (
 // TestIntegration_PartTrackingModeRoundTrip pins that tracking_mode round-trips
 // through PartsCreate/PartUpdate and that IsLotTracked is derived from it.
 func TestIntegration_PartTrackingModeRoundTrip(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	vals := url.Values{
@@ -62,8 +61,7 @@ func TestIntegration_PartTrackingModeRoundTrip(t *testing.T) {
 // dead-column cleanup (#31): legacy company columns renamed, dropped columns and
 // the logs/release_notes tables gone.
 func TestIntegration_DeadSchemaObjectsGone(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	columns := func(table string) map[string]bool {
@@ -118,8 +116,7 @@ func TestIntegration_DeadSchemaObjectsGone(t *testing.T) {
 //  4. Soft-delete the attachment (trigger → PN.AttachmentCount = 0)
 //  5. Hard-delete the test rows (cleanup)
 func TestIntegration_PartLifecycle(t *testing.T) {
-	h, baseCleanup := liveHandler(t)
-	defer baseCleanup()
+	h := liveHandler(t)
 
 	ctx := context.Background()
 	partNumber := "ITEST-" + strconv.FormatInt(time.Now().UnixNano(), 10)

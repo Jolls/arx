@@ -463,8 +463,7 @@ func TestIntegration_RFQ_CompareSave_RejectsWhenNoOpenQuote(t *testing.T) {
 }
 
 func TestIntegration_RFQNew_RendersRFQForm(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/rfqs/new", nil)
 	rec := httptest.NewRecorder()
@@ -477,8 +476,7 @@ func TestIntegration_RFQNew_RendersRFQForm(t *testing.T) {
 }
 
 func TestIntegration_RFQAddSupplier_ClonesLinesBlanksSupplier(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	quoteID, quoteNumber := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.50)
@@ -500,8 +498,7 @@ func TestIntegration_RFQAddSupplier_ClonesLinesBlanksSupplier(t *testing.T) {
 }
 
 func TestIntegration_RFQCompare_BuildsGridWithBestMarkers(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	acmeID, _ := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.75)         // Acme, total 27.50
@@ -524,8 +521,7 @@ func TestIntegration_RFQCompare_BuildsGridWithBestMarkers(t *testing.T) {
 }
 
 func TestIntegration_RFQCompareSave_PersistsCostAndRecomputesTotal(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	quoteID, _ := seedRFQQuote(t, h, ctx, 1001, 0, 10, 0) // unquoted line, cost 0
@@ -570,8 +566,7 @@ func TestIntegration_RFQCompareSave_PersistsCostAndRecomputesTotal(t *testing.T)
 }
 
 func TestIntegration_RFQConvert_AwardsWinnerAndCancelsSiblings(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	savedRoot := h.cfg().POFolderRoot
@@ -650,8 +645,7 @@ func TestIntegration_RFQConvert_AwardsWinnerAndCancelsSiblings(t *testing.T) {
 }
 
 func TestIntegration_RFQConvert_RejectsNonRFQStatus(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	_, poNumber, poCleanup := seedThrowawayPO(t, h, ctx) // status=draft, not an RFQ
@@ -666,8 +660,7 @@ func TestIntegration_RFQConvert_RejectsNonRFQStatus(t *testing.T) {
 }
 
 func TestIntegration_RFQConvert_RejectsWhenBaseNumberTaken(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	quoteID, quoteNumber := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.50)

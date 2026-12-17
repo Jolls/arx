@@ -122,8 +122,7 @@ func withStats(ctx context.Context) (context.Context, *sqlStats) {
 // ── Characterization: pass before and after the change ───────────────────────
 
 func TestIntegration_RollupCost_RepeatedSubAssembly(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f := seedRepeatedSub(t, h)
 
 	memo := map[int]rollupResult{}
@@ -143,8 +142,7 @@ func TestIntegration_RollupCost_RepeatedSubAssembly(t *testing.T) {
 }
 
 func TestIntegration_BuildCost_RepeatedSubAssembly(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f := seedRepeatedSub(t, h)
 
 	for _, c := range []struct{ qty, wantQty, wantTotal float64 }{{1, 48, 96}, {10, 480, 960}} {
@@ -162,8 +160,7 @@ func TestIntegration_BuildCost_RepeatedSubAssembly(t *testing.T) {
 }
 
 func TestIntegration_PartRollupCost_RepeatedSubAssembly(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f := seedRepeatedSub(t, h)
 
 	assertStatus(t, "PartRollupCost", postRollup(h, context.Background(), f.T), http.StatusSeeOther)
@@ -182,8 +179,7 @@ func TestIntegration_PartRollupCost_RepeatedSubAssembly(t *testing.T) {
 }
 
 func TestIntegration_RollupCost_EmptyBOMRoot(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	root := newBOMGraph(t, h).asm("E")
 
 	memo := map[int]rollupResult{}
@@ -201,8 +197,7 @@ func TestIntegration_RollupCost_EmptyBOMRoot(t *testing.T) {
 }
 
 func TestIntegration_Cycles_NonRootAndLongerShapes(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	for name, build := range map[string]func(g *bomGraph) (root int, all []int){
 		"cycle below root": func(g *bomGraph) (int, []int) {
 			r, a, b := g.asm("R"), g.asm("A"), g.asm("B")
@@ -250,8 +245,7 @@ func TestIntegration_Cycles_NonRootAndLongerShapes(t *testing.T) {
 // ── Round trips (#278): fail before the change ───────────────────────────────
 
 func TestIntegration_RollupCost_OneRead(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f := seedRepeatedSub(t, h)
 	ctx, st := withStats(context.Background())
 	if _, err := h.rollupCost(ctx, f.T, map[int]bool{}, map[int]rollupResult{}); err != nil {
@@ -263,8 +257,7 @@ func TestIntegration_RollupCost_OneRead(t *testing.T) {
 }
 
 func TestIntegration_BuildCost_ReadsIndependentOfRepeats(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f := seedRepeatedSub(t, h)
 	ctx, st := withStats(context.Background())
 	if _, err := h.buildCost(ctx, f.T, d(1)); err != nil {
@@ -276,8 +269,7 @@ func TestIntegration_BuildCost_ReadsIndependentOfRepeats(t *testing.T) {
 }
 
 func TestIntegration_BuildCost_SeedTreeReads(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	ctx, st := withStats(context.Background())
 	if _, err := h.buildCost(ctx, 3005, d(300)); err != nil {
 		t.Fatal(err)
@@ -288,8 +280,7 @@ func TestIntegration_BuildCost_SeedTreeReads(t *testing.T) {
 }
 
 func TestIntegration_PartRollupCost_RoundTripsIndependentOfAssemblyCount(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	counts := map[int]int{}
 	for _, k := range []int{1, 4} {
 		root, all := seedWideBOM(t, h, k)

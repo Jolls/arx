@@ -19,8 +19,7 @@ import (
 // POs seedLifecyclePO registers are removed first.
 func lifecycleSetup(t *testing.T) (*Handler, poFixture) {
 	t.Helper()
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	t.Cleanup(cleanup)
 	return h, f
@@ -278,8 +277,7 @@ func TestIntegration_POLifecycle_Receive(t *testing.T) {
 }
 
 func TestIntegration_POStatusTransition_AllowedAndRejected(t *testing.T) {
-	h, hcleanup := liveHandler(t)
-	defer hcleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx)
@@ -367,8 +365,7 @@ func TestIntegration_POStatusTransition_AllowedAndRejected(t *testing.T) {
 }
 
 func TestIntegration_POStatusTransition_ApprovalGateForSent(t *testing.T) {
-	h, hcleanup := liveHandler(t)
-	defer hcleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx)
@@ -396,8 +393,7 @@ func TestIntegration_POStatusTransition_ApprovalGateForSent(t *testing.T) {
 }
 
 func TestIntegration_POStatusTransition_CancelClearsApproval(t *testing.T) {
-	h, hcleanup := liveHandler(t)
-	defer hcleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx)
@@ -430,8 +426,7 @@ func TestIntegration_POStatusTransition_CancelClearsApproval(t *testing.T) {
 }
 
 func TestIntegration_POReceive_PartialThenFull(t *testing.T) {
-	h, hcleanup := liveHandler(t)
-	defer hcleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx)
@@ -507,8 +502,7 @@ func TestIntegration_POReceive_PartialThenFull(t *testing.T) {
 }
 
 func TestIntegration_POReceive_CreatesLotForLotTrackedPart(t *testing.T) {
-	h, hcleanup := liveHandler(t)
-	defer hcleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx)
@@ -555,8 +549,7 @@ func TestIntegration_POReceive_CreatesLotForLotTrackedPart(t *testing.T) {
 }
 
 func TestIntegration_POReceive_RejectsWrongStatus(t *testing.T) {
-	h, hcleanup := liveHandler(t)
-	defer hcleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	_, poNumber, poCleanup := seedThrowawayPO(t, h, ctx) // status=draft
@@ -572,8 +565,7 @@ func TestIntegration_POReceive_RejectsWrongStatus(t *testing.T) {
 }
 
 func TestIntegration_POApprovalAction_FullWorkflow(t *testing.T) {
-	h, hcleanup := liveHandler(t)
-	defer hcleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx) // approval_status=not_submitted

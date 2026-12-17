@@ -117,8 +117,7 @@ var (
 // TestIntegration_PartPricing_Renders pins the supplier groups (by supplier
 // name), their row order, the Inactive/Preferred badges and NULL price cells.
 func TestIntegration_PartPricing_Renders(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPricing(t, h)
 	defer cleanup()
 
@@ -164,8 +163,7 @@ func TestIntegration_PartPricing_Renders(t *testing.T) {
 // TestIntegration_PriceEdit_Renders pins the edit form's values and the
 // not-found guard for another part's price.
 func TestIntegration_PriceEdit_Renders(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPricing(t, h)
 	defer cleanup()
 
@@ -194,8 +192,7 @@ func TestIntegration_PriceEdit_Renders(t *testing.T) {
 // TestIntegration_PriceCreate_Columns pins the inserted columns, the pack/each
 // fill-in, the today default, the first-price default supplier, and errors.
 func TestIntegration_PriceCreate_Columns(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPricing(t, h)
 	defer cleanup()
 	ctx := context.Background()
@@ -253,8 +250,7 @@ func TestIntegration_PriceCreate_Columns(t *testing.T) {
 // TestIntegration_PriceUpdate pins update as deactivate-old + insert-new, and
 // the rollback when the new row collides with another active price.
 func TestIntegration_PriceUpdate(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPricing(t, h)
 	defer cleanup()
 	ctx := context.Background()
@@ -300,8 +296,7 @@ func TestIntegration_PriceUpdate(t *testing.T) {
 // TestIntegration_PriceActivateDeactivateDelete pins the per-row actions, the
 // part guard, delete's inactive-only rule, and activate's collision error.
 func TestIntegration_PriceActivateDeactivateDelete(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPricing(t, h)
 	defer cleanup()
 
@@ -349,8 +344,7 @@ func TestIntegration_PriceActivateDeactivateDelete(t *testing.T) {
 
 // TestIntegration_PricePreferred pins setting the preferred supplier.
 func TestIntegration_PricePreferred(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPricing(t, h)
 	defer cleanup()
 

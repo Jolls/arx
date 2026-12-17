@@ -50,8 +50,7 @@ func seedMfgPart(t *testing.T, h *Handler, ctx context.Context, partID, mfgID in
 // (fetchMfgParts) and manufacturer-dropdown filter (fetchManufacturers)
 // against pinned seed data (#817).
 func TestIntegration_PartMfgParts(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.PartMfgParts(rec, withID(httptest.NewRequest(http.MethodGet, "/part/3002/mfg-parts", nil), 3002))
@@ -72,8 +71,7 @@ func TestIntegration_PartMfgParts(t *testing.T) {
 
 // TestIntegration_MfgPartEdit verifies the edit form renders the seeded row (#817).
 func TestIntegration_MfgPartEdit(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -100,8 +98,7 @@ func TestIntegration_MfgPartEdit(t *testing.T) {
 
 // TestIntegration_MfgPartEdit_NotFound verifies the not-found guard (#817).
 func TestIntegration_MfgPartEdit_NotFound(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -117,8 +114,7 @@ func TestIntegration_MfgPartEdit_NotFound(t *testing.T) {
 // TestIntegration_MfgPartEdit_WrongPartScope verifies the AND part_id=$2
 // scoping guard rejects a valid mid under the wrong part (#817).
 func TestIntegration_MfgPartEdit_WrongPartScope(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -140,8 +136,7 @@ func TestIntegration_MfgPartEdit_WrongPartScope(t *testing.T) {
 // TestIntegration_MfgPartUpdate verifies MfgPartUpdate persists every changed
 // field (#817).
 func TestIntegration_MfgPartUpdate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -178,8 +173,7 @@ func TestIntegration_MfgPartUpdate(t *testing.T) {
 // TestIntegration_MfgPartUpdate_MissingRequired verifies the required-fields
 // guard re-renders without writing (#817).
 func TestIntegration_MfgPartUpdate_MissingRequired(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -221,8 +215,7 @@ func TestIntegration_MfgPartUpdate_MissingRequired(t *testing.T) {
 // UPDATE's part_id mismatch is a silent no-op (no rows-affected check), not a
 // cross-part write (#817).
 func TestIntegration_MfgPartUpdate_WrongPartScope(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -275,8 +268,7 @@ func deleteMfgParts(ctx context.Context, h *Handler, partID int) {
 // TestIntegration_MfgPartCreate pins MfgPartCreate's stored row: trimmed MPN
 // and description, the part and manufacturer ids, and is_active (#220).
 func TestIntegration_MfgPartCreate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -310,8 +302,7 @@ func TestIntegration_MfgPartCreate(t *testing.T) {
 // TestIntegration_MfgPartCreate_EmptyDescription pins that a blank description
 // is stored as an empty string rather than NULL (#220).
 func TestIntegration_MfgPartCreate_EmptyDescription(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -341,8 +332,7 @@ func TestIntegration_MfgPartCreate_EmptyDescription(t *testing.T) {
 // TestIntegration_MfgPartCreate_MissingRequired verifies the required-fields
 // guard re-renders without inserting (#220).
 func TestIntegration_MfgPartCreate_MissingRequired(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -374,8 +364,7 @@ func TestIntegration_MfgPartCreate_MissingRequired(t *testing.T) {
 // TestIntegration_MfgPartCreate_Duplicate verifies UQ_mfg_part_combo surfaces
 // as a re-rendered error and leaves one active row (#220).
 func TestIntegration_MfgPartCreate_Duplicate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -409,8 +398,7 @@ func TestIntegration_MfgPartCreate_Duplicate(t *testing.T) {
 // TestIntegration_MfgPartDelete_WrongPartScope documents current behavior: a
 // delete under the wrong part id is a silent no-op (#220).
 func TestIntegration_MfgPartDelete_WrongPartScope(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -440,8 +428,7 @@ func TestIntegration_MfgPartDelete_WrongPartScope(t *testing.T) {
 // TestIntegration_MfgPartDelete verifies the soft-delete only affects the
 // targeted row, not a sibling mfg_part on the same part (#817).
 func TestIntegration_MfgPartDelete(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")

@@ -26,8 +26,7 @@ import (
 // result value, matching how the paste-image endpoint hands off to Save
 // (it only writes a filename into the result_<testID> form field).
 func TestIntegration_AttachStepPassFail(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	// form.part_number_id FKs part.id (#744), so the throwaway form needs a real part.
@@ -132,8 +131,7 @@ func TestIntegration_AttachStepPassFail(t *testing.T) {
 // before the handler ever touches the filesystem (no MkdirAll/write call is
 // reached), so this test never writes an image file to disk.
 func TestIntegration_PasteResultImageGuards(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	h.cfg().ImageRoot = t.TempDir() // non-empty so the ImageRoot-configured check passes; never written to
 
@@ -208,8 +206,7 @@ func TestIntegration_PasteResultImageGuards(t *testing.T) {
 // explicitly does not reach — that test only exercises the not-found/locked
 // guards that return before any filesystem write (#821).
 func TestIntegration_PasteResultImageWrite(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	h.cfg().ImageRoot = t.TempDir()
 
@@ -288,8 +285,7 @@ func TestIntegration_PasteResultImageWrite(t *testing.T) {
 // alongside "Grab from clipboard." Fails today — no such input exists in
 // record_edit.html.
 func TestIntegration_RecordEdit_AttachCellHasFileInput(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, _, partCleanup := seedThrowawayPart(t, h, ctx, "446")
@@ -340,8 +336,7 @@ func TestIntegration_RecordEdit_AttachCellHasFileInput(t *testing.T) {
 // file to disk under the same naming scheme as the clipboard-paste path.
 // Fails today — APIRecordUploadResultFile is a stub returning 404.
 func TestIntegration_UploadResultFile_PDF(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	h.cfg().ImageRoot = t.TempDir()
 
@@ -401,8 +396,7 @@ func TestIntegration_UploadResultFile_PDF(t *testing.T) {
 // endpoint, not just the clipboard-paste endpoint. Fails today —
 // APIRecordUploadResultFile is a stub returning 404.
 func TestIntegration_UploadResultFile_PNGViaBrowse(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	h.cfg().ImageRoot = t.TempDir()
 
@@ -453,8 +447,7 @@ func TestIntegration_UploadResultFile_PNGViaBrowse(t *testing.T) {
 // rejected with 400. Fails today — APIRecordUploadResultFile is a stub
 // returning 404, not the intended 400.
 func TestIntegration_UploadResultFile_RejectsUnsupportedType(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	h.cfg().ImageRoot = t.TempDir()
 

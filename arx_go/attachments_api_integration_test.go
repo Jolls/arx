@@ -20,8 +20,7 @@ import (
 // TestIntegration_APIPartAttachmentName exercises the attachment-name preview
 // endpoint's happy path and part-not-found guard (#821).
 func TestIntegration_APIPartAttachmentName(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, partNumber, partCleanup := seedThrowawayPart(t, h, ctx, "821")
@@ -62,8 +61,7 @@ func TestIntegration_APIPartAttachmentName(t *testing.T) {
 // decode-error guard, part-not-found guard, and the non-numeric order_id
 // leaving sort_order NULL (#821).
 func TestIntegration_APIPartPasteAttachment(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const tinyPNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -184,8 +182,7 @@ func TestIntegration_APIPartPasteAttachment(t *testing.T) {
 // replace endpoint: happy path (old file deleted, new file written, row
 // updated), the shared-old-file soft-warning path, and its guard clauses (#821).
 func TestIntegration_APIPartPasteAttachmentReplace(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const tinyPNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -335,8 +332,7 @@ func TestIntegration_APIPartPasteAttachmentReplace(t *testing.T) {
 // needed) against a minimal hand-built one-page PDF: happy path, the #839
 // re-run-in-place behavior, and every guard clause (#821).
 func TestIntegration_APIPartGenerateThumbnail(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	// Minimal valid one-page PDF (200x300pt MediaBox, no content stream). PDFium's

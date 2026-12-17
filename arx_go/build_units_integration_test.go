@@ -25,8 +25,7 @@ import (
 // part.stock_on_hand reflecting both sides. Cleans up every row it writes and
 // recomputes the affected parts' cached balances from the ledger.
 func TestIntegration_BuildConsumesOnlyStockedComponents(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const outputPart = 3005
@@ -145,8 +144,7 @@ func TestIntegration_BuildConsumesOnlyStockedComponents(t *testing.T) {
 // qty_consumed = bom qty × build qty. Cleans up every row it writes (genealogy edge,
 // output lot, build, ledger rows) and recomputes the affected parts' cached balances.
 func TestIntegration_BuildLotGenealogy(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const outputPart = 3012  // ASM-1002 sub-assembly, lot-tracked in seed
@@ -283,8 +281,7 @@ func TestIntegration_BuildLotGenealogy(t *testing.T) {
 // build and its output lot, redirects back to the record's editor with ?built=1, and
 // stamps the build's ledger rows with build_id.
 func TestIntegration_BuildReturnsToRecord(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const outputPart = 3012  // ASM-1002, lot-tracked + has a BOM in seed
@@ -381,8 +378,7 @@ func TestIntegration_BuildReturnsToRecord(t *testing.T) {
 // record editor Save (#677): a valid lot/build for the record's part persists, and a
 // selection belonging to a different part is rejected without altering the record.
 func TestIntegration_RecordLinkageSave(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const testedPart = 3012 // ASM-1002; seed lot 8302 + build 8202 belong to it
@@ -442,8 +438,7 @@ func TestIntegration_RecordLinkageSave(t *testing.T) {
 // NULL per the Q8 FK-consistency invariant), and a retest — a second record with
 // the same serial — re-links the SAME unit rather than creating a duplicate.
 func TestIntegration_SerialUnitCreationAndRetest(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const testedPart = 3013 // ASM-1003, tracking_mode lot_serial in seed
@@ -561,8 +556,7 @@ func saveSerialRecord(t *testing.T, h *Handler, serial string, form url.Values) 
 
 // A hand-added unit with no provenance is enriched by the record's pick and becomes a test unit (#422).
 func TestIntegration_SaveResults_FillsManualUnitProvenance(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	serial := smokeUniq("SN-422A")
 	defer cleanupSerialRecords(h, serial)
@@ -591,8 +585,7 @@ func TestIntegration_SaveResults_FillsManualUnitProvenance(t *testing.T) {
 
 // A later save never overwrites a unit's existing build (#422).
 func TestIntegration_SaveResults_KeepsExistingUnitProvenance(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	serial := smokeUniq("SN-422B")
 	defer cleanupSerialRecords(h, serial)
@@ -617,8 +610,7 @@ func TestIntegration_SaveResults_KeepsExistingUnitProvenance(t *testing.T) {
 
 // A record whose serial matches an existing unit links to it even with no lot/build picked (#422).
 func TestIntegration_SaveResults_LinksExistingUnitWithoutPick(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	serial := smokeUniq("SN-422C")
 	defer cleanupSerialRecords(h, serial)
@@ -646,8 +638,7 @@ func TestIntegration_SaveResults_LinksExistingUnitWithoutPick(t *testing.T) {
 
 // No existing unit and nothing picked still mints no unit (Q5 rule, #422).
 func TestIntegration_SaveResults_NoUnitWithoutProvenance(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	serial := smokeUniq("SN-422D")
 	defer cleanupSerialRecords(h, serial)
@@ -673,8 +664,7 @@ func TestIntegration_SaveResults_NoUnitWithoutProvenance(t *testing.T) {
 // record's serial; before the fix, the next save of the record would silently
 // mint a duplicate unit and repoint the record at it, orphaning the original.
 func TestIntegration_SaveDoesNotDuplicateUnitOnSerialMismatch(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const testedPart = 3013 // ASM-1003, tracking_mode lot_serial in seed
@@ -741,8 +731,7 @@ func TestIntegration_SaveDoesNotDuplicateUnitOnSerialMismatch(t *testing.T) {
 // Seed unit 8501 (top assembly 3013) has a unit parent (8503) and a lot parent (8301)
 // via genealogy edges 8404/8405 — the walk must surface both, tagged by node type.
 func TestIntegration_UnitGenealogyTrace(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const rootUnit = 8501 // serial of 3013, seeded with unit+lot parents
@@ -780,8 +769,7 @@ func TestIntegration_UnitGenealogyTrace(t *testing.T) {
 // unit). Part 3013 (lot_serial) consumes lot-tracked components 3012 (lot 8302) and
 // 3007 (lot 8301) per its seed BOM.
 func TestIntegration_BuildAtTestTime(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const testedPart = 3013
@@ -877,8 +865,7 @@ func TestIntegration_BuildAtTestTime(t *testing.T) {
 // (no test record) with both lot_id and build_id blank — the case the now-dropped
 // CK_unit_provenance CHECK used to reject — and reads back with source = 'manual'.
 func TestIntegration_ManualUnitCreate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const partID = 3005 // tracking_mode 'serial'
@@ -921,8 +908,7 @@ func TestIntegration_ManualUnitCreate(t *testing.T) {
 // serial that already exists for the part surfaces the friendly duplicate message
 // (the UQ_unit_serial string-match pattern), not a raw driver error.
 func TestIntegration_ManualUnitDuplicateSerial(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	const partID = 3005
 	const existingSerial = "SN-3005-001" // seed unit 8503's serial
@@ -947,8 +933,7 @@ func TestIntegration_ManualUnitDuplicateSerial(t *testing.T) {
 // unit 8501 (source 'test') as its sole tested unit, so TestedCount is 1 before
 // and after.
 func TestIntegration_ManualUnitTestedCountUnaffected(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const partID = 3013
@@ -991,8 +976,7 @@ func TestIntegration_ManualUnitTestedCountUnaffected(t *testing.T) {
 // case without disturbing the existing (unlocked) seed records 7013/7014 that
 // also reference 8501.
 func TestIntegration_UnitSerialLocked(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const lockedUnit = 8501

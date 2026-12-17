@@ -13,8 +13,7 @@ import (
 // Seed: lots 8306 (2026-05-30), 8302 (05-25) are the two newest; builds 8203 (05-30) then 8202,
 // 8201 on a shared date, so id DESC breaks the tie.
 func TestIntegration_DashboardRecentLots(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 
 	items, err := h.dashboardRecentLots(t.Context(), 2)
 	if err != nil {
@@ -34,8 +33,7 @@ func TestIntegration_DashboardRecentLots(t *testing.T) {
 }
 
 func TestIntegration_DashboardRecentBuilds(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 
 	items, err := h.inventory().ListRecentBuilds(t.Context(), 2)
 	if err != nil {
@@ -55,8 +53,7 @@ func TestIntegration_DashboardRecentBuilds(t *testing.T) {
 // staleWIPThresholdDays, so it must be returned; the other seeded records are
 // all locked and must not appear. Read-only — no cleanup.
 func TestIntegration_DashboardStaleWIPRecords(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	items, err := h.dashboardStaleWIPRecords(ctx, 10)
@@ -90,8 +87,7 @@ func TestIntegration_DashboardStaleWIPRecords(t *testing.T) {
 // dated 2026-06-20, so it must be returned with a non-zero age. Read-only —
 // no cleanup.
 func TestIntegration_DashboardPendingApprovalPOs(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	items, err := h.dashboardPendingApprovalPOs(ctx, 10)
@@ -118,8 +114,7 @@ func TestIntegration_DashboardPendingApprovalPOs(t *testing.T) {
 // has stock_on_hand 16 and reorder_min 25, so it must be returned. Read-only —
 // no cleanup.
 func TestIntegration_DashboardBelowReorderParts(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	items, err := h.reports().BelowReorderParts(ctx, 50)

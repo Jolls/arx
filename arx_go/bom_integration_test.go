@@ -127,8 +127,7 @@ func bomLines(t *testing.T, h *Handler, parent int) []string {
 // TestIntegration_FetchBOMItems_Fields pins the BOM view / children-API rows:
 // line order, NULL columns reading blank/0, and each cost source.
 func TestIntegration_FetchBOMItems_Fields(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedBOM(t, h)
 	defer cleanup()
 
@@ -158,8 +157,7 @@ func TestIntegration_FetchBOMItems_Fields(t *testing.T) {
 
 // TestIntegration_BOMExportCSV pins the export's filename and rows.
 func TestIntegration_BOMExportCSV(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedBOM(t, h)
 	defer cleanup()
 
@@ -180,8 +178,7 @@ func TestIntegration_BOMExportCSV(t *testing.T) {
 
 // TestIntegration_PartWhereUsed_Renders pins the parents list, by parent part number.
 func TestIntegration_PartWhereUsed_Renders(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedBOM(t, h)
 	defer cleanup()
 
@@ -209,8 +206,7 @@ func TestIntegration_PartWhereUsed_Renders(t *testing.T) {
 // TestIntegration_PartBOMEdit_Renders pins the edit rows (bom id, line, part)
 // in line order, and the stored rollup cost.
 func TestIntegration_PartBOMEdit_Renders(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedBOM(t, h)
 	defer cleanup()
 
@@ -248,8 +244,7 @@ func TestIntegration_PartBOMEdit_Renders(t *testing.T) {
 // TestIntegration_PartBOMSave pins deletes, updates (by id or part number) and
 // inserts, the parent guard on another part's line, and skipped unresolvable rows.
 func TestIntegration_PartBOMSave(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedBOM(t, h)
 	defer cleanup()
 
@@ -293,8 +288,7 @@ var pastePreviewRow = regexp.MustCompile(`data-status="(\w+)"\s*(?:data-plid="(\
 // TestIntegration_PartBOMPastePreview pins the paste diff against the current
 // BOM: noop/update/new by component, and error rows for unknown parts or bad qty.
 func TestIntegration_PartBOMPastePreview(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedBOM(t, h)
 	defer cleanup()
 
@@ -323,8 +317,7 @@ func TestIntegration_PartBOMPastePreview(t *testing.T) {
 // TestIntegration_PartDuplicate_CopiesBOM pins the duplicate form's BOM-copy
 // promise and PartsCreate copying the source's lines.
 func TestIntegration_PartDuplicate_CopiesBOM(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedBOM(t, h)
 	defer cleanup()
 	ctx := context.Background()

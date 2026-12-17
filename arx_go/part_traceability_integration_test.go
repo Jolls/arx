@@ -39,8 +39,7 @@ func cardCount(card, prefix string) string {
 // Seed: 3013 ASM-1003 (lot_serial, BOM): 1 lot, 1 unit, 1 build. 3007 RAW-1002 (lot): 2 lots,
 // no BOM. 3005 ASM-1001 (serial, BOM): 2 units, 1 build.
 func TestIntegration_PartTraceabilityCard(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 
 	for _, c := range []struct {
 		id                  int
@@ -67,16 +66,14 @@ func TestIntegration_PartTraceabilityCard(t *testing.T) {
 
 // A part with no lot/serial tracking and no BOM gets no card.
 func TestIntegration_PartTraceabilityCard_Hidden(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	if card := traceCard(t, h, 3002); card != "" {
 		t.Errorf("part 3002: unexpected Traceability card")
 	}
 }
 
 func TestIntegration_CountPartBuilds(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	for id, want := range map[int]int{3005: 1, 3012: 1, 3013: 1, 3002: 0} {
 		got, err := h.inventory().CountPartBuilds(t.Context(), id)
 		if err != nil || got != want {
@@ -87,8 +84,7 @@ func TestIntegration_CountPartBuilds(t *testing.T) {
 
 // Read-only — no cleanup. Covers PartUnits + unitsForPart + scanUnitRow + unitRowSelect.
 func TestIntegration_PartUnitsHandler(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	// Success: 3013 (lot_serial) lists its seeded unit with part/lot join fields.
 	req := withID(httptest.NewRequest(http.MethodGet, "/part/3013/units", nil), 3013)
@@ -115,8 +111,7 @@ func TestIntegration_PartUnitsHandler(t *testing.T) {
 
 // Read-only — no cleanup. Covers PartUnitTrace + fetchUnitRow + genealogy wiring.
 func TestIntegration_PartUnitTraceHandler(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	// Success: unit 8501 belongs to part 3013, has both lot 8306 and build 8203.
 	req := withIDAndUnitID(httptest.NewRequest(http.MethodGet, "/part/3013/units/8501", nil), 3013, 8501)

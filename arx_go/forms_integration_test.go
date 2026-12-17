@@ -27,8 +27,7 @@ import (
 // wrapper (the same beginTx → setAuditUser → UPDATE order SaveFormDef/ArchiveStep
 // use).
 func TestIntegration_TestDefinitionHistoryAudit(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	// Seed a throwaway form + one step to mutate.
@@ -109,8 +108,7 @@ func TestIntegration_TestDefinitionHistoryAudit(t *testing.T) {
 
 // Read-only, uses seeded form 6001 (steps 6101-6108, step 6104 archived). No cleanup needed.
 func TestIntegration_FormDef_RendersStepsAndArchivedToggle(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.FormDef(rec, withID(httptest.NewRequest(http.MethodGet, "/forms/6001/def", nil), 6001))
@@ -171,8 +169,7 @@ func defHistoryStep(t *testing.T, h *Handler, formID, stepID int, query, tz stri
 // FormDefHistory returns the end-of-day state (#478) — today shows the last save's value once (no
 // duplicate rows), yesterday shows the value from before today's saves.
 func TestIntegration_FormDefHistory_EndOfDayState(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	ctx := context.Background()
 	f := recForm(t, h)
 
@@ -221,8 +218,7 @@ func TestIntegration_FormDefHistory_EndOfDayState(t *testing.T) {
 // at the release instant (#481) returns the state as released, changed since `since`. History rows hold the
 // pre-save values; the release instant carries microseconds like a real CURRENT_TIMESTAMP.
 func TestIntegration_FormDefHistory_ReleaseState(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	repExec(t, h, `INSERT INTO form_row_history (form_row_id, changed_at, changed_by, spec_max)
 		VALUES ($1,'2026-07-01 12:00+00','t','1'), ($1,'2026-07-03 12:00+00','t','150')`, f.s3)
@@ -242,8 +238,7 @@ func TestIntegration_FormDefHistory_ReleaseState(t *testing.T) {
 // FormDefHistory never drops a step from the list: one created after the selected day, and one archived
 // now with no history, are both returned with their current values (#484 adds flags, not filters).
 func TestIntegration_FormDefHistory_ReturnsLaterAndArchivedSteps(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h) // steps created now
 	arch := repInsert(t, h, `INSERT INTO form_row (form_id, type, parameter, spec_max, archived) VALUES ($1,0,'Old','7',TRUE) RETURNING id`,
 		[]any{f.formID}, `DELETE FROM form_row_history WHERE form_row_id=$1`, `DELETE FROM form_row WHERE id=$1`)
@@ -258,8 +253,7 @@ func TestIntegration_FormDefHistory_ReturnsLaterAndArchivedSteps(t *testing.T) {
 // Each archive/unarchive writes one history row whose snapshot equals the unchanged definition — the
 // property the #484 backfill uses to spot toggles.
 func TestIntegration_ArchiveStep_WritesHistoryRowPerToggle(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	partID, formID, testID := seedThrowawayForm(t, h, ctx, "ITEST-AH")
 	defer cleanupThrowawayForm(ctx, h, partID, formID, testID)
@@ -283,8 +277,7 @@ func TestIntegration_ArchiveStep_WritesHistoryRowPerToggle(t *testing.T) {
 
 // Read-only on seeded form 6001: the DOM hooks the history JS relies on.
 func TestIntegration_FormDef_ArchivedRowAndHistoryHooks(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	rec := httptest.NewRecorder()
 	h.FormDef(rec, withID(httptest.NewRequest(http.MethodGet, "/forms/6001/def", nil), 6001))
 	body := rec.Body.String()
@@ -299,8 +292,7 @@ func TestIntegration_FormDef_ArchivedRowAndHistoryHooks(t *testing.T) {
 // #484: the trigger records the pre-update archived flag — archive (was FALSE), unarchive (was TRUE),
 // then a plain edit (was FALSE).
 func TestIntegration_FormRowHistory_TriggerRecordsArchived(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	partID, formID, testID := seedThrowawayForm(t, h, ctx, "ITEST-HA")
 	defer cleanupThrowawayForm(ctx, h, partID, formID, testID)
@@ -358,8 +350,7 @@ func historyArchived(t *testing.T, q interface {
 // #484: FormDefHistory returns each step's archived state at the selected time (NULL history falls back to
 // the live value) and whether it existed yet.
 func TestIntegration_FormDefHistory_ArchivedAndExistedAtTime(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	step := func(archived bool, created any) int {
 		return repInsert(t, h, `INSERT INTO form_row (form_id, type, parameter, spec_max, archived, created_at)
@@ -434,8 +425,7 @@ func migrationBody(t *testing.T, tag string) string {
 // Runs only the backfill statement (no DDL), in a transaction rolled back at the end, so the rest of the
 // database's history is never written outside the migrate runner.
 func TestIntegration_Migration484_BackfillArchived(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	ctx := context.Background()
 	f := recForm(t, h)
 	step := func(archived bool) int {
@@ -495,8 +485,7 @@ func TestIntegration_Migration484_BackfillArchived(t *testing.T) {
 
 // Read-only, uses seeded form 6001 (revision 1, one 'locked' form_events row by admin). No cleanup needed.
 func TestIntegration_FormDef_ReleaseMarker(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := recGet(h.FormDef, "/forms/6001/def", 6001)
 	if rec.Code != http.StatusOK {
@@ -512,8 +501,7 @@ func TestIntegration_FormDef_ReleaseMarker(t *testing.T) {
 
 // Read-only, uses seeded form 6001's 'locked' form_events row (6201). No cleanup needed. (#487)
 func TestIntegration_FormDef_AuditLog(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := recGet(h.FormDef, "/forms/6001/def", 6001)
 	if rec.Code != http.StatusOK {
@@ -540,8 +528,7 @@ func auditLogSection(body string) string {
 // A throwaway form: no audit log until it has events; an unlock's comment shows there without adding a
 // timeline point, and event types other than locked/unlocked stay out of the log. (#487)
 func TestIntegration_FormDef_AuditLogUnlockComment(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	path := fmt.Sprintf("/forms/%d/def", f.formID)
 
@@ -570,8 +557,7 @@ func TestIntegration_FormDef_AuditLogUnlockComment(t *testing.T) {
 
 // Read-only, uses seeded form 6001. No cleanup needed.
 func TestIntegration_EditFormDef_ShowsRawUnsubstitutedValues(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.EditFormDef(rec, withID(httptest.NewRequest(http.MethodGet, "/forms/6001/def/edit", nil), 6001))
@@ -591,8 +577,7 @@ func TestIntegration_EditFormDef_ShowsRawUnsubstitutedValues(t *testing.T) {
 // submitted values equal its original_* values, so it must be left untouched), plus a
 // new row and a reordered step_order.
 func TestIntegration_SaveFormDef_UpdatesStepSkipsUnchangedAndReordersWithNewRow(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	var partID int
@@ -710,8 +695,7 @@ func TestIntegration_SaveFormDef_UpdatesStepSkipsUnchangedAndReordersWithNewRow(
 
 // Seeds a throwaway part/form/form_row (archived=0), toggles archived on then off.
 func TestIntegration_ArchiveStep_TogglesArchivedFlag(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, formID, testID := seedThrowawayForm(t, h, ctx, "ITEST-AS")
@@ -755,8 +739,7 @@ func TestIntegration_ArchiveStep_TogglesArchivedFlag(t *testing.T) {
 // The key regression test #813 calls out: archiving a step must never alter a locked
 // record's frozen test_order/form_revision snapshot.
 func TestIntegration_ArchiveStep_DoesNotAlterLockedRecordSnapshot(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, formID, testID := seedThrowawayForm(t, h, ctx, "ITEST-ASL")
@@ -807,8 +790,7 @@ func TestIntegration_ArchiveStep_DoesNotAlterLockedRecordSnapshot(t *testing.T) 
 
 // Same regression property as above, exercised via SaveFormDef instead of ArchiveStep.
 func TestIntegration_SaveFormDef_DoesNotAlterLockedRecordSnapshot(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, formID, testID := seedThrowawayForm(t, h, ctx, "ITEST-SFDL")

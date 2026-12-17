@@ -110,8 +110,7 @@ func partEditFields(p models.Part) models.Part {
 // TestIntegration_FetchPartFull_Fields pins the edit-form fields: NULL text
 // reads blank, NULL is_active reads inactive, NULL cost reads 0.
 func TestIntegration_FetchPartFull_Fields(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 	ctx := context.Background()
@@ -141,8 +140,7 @@ func TestIntegration_FetchPartFull_Fields(t *testing.T) {
 
 // TestIntegration_FetchPartBasic_Fields pins the detail-tab header part.
 func TestIntegration_FetchPartBasic_Fields(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, bare, primaryAtt, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 	ctx := context.Background()
@@ -169,8 +167,7 @@ func TestIntegration_FetchPartBasic_Fields(t *testing.T) {
 // TestIntegration_PartDetail_Renders pins the detail-only fields (unit
 // abbreviation, rollup, stock, modified date) as the page renders them.
 func TestIntegration_PartDetail_Renders(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 
@@ -196,8 +193,7 @@ func TestIntegration_PartDetail_Renders(t *testing.T) {
 // TestIntegration_PartCreateUpdate_Columns pins every column PartsCreate and
 // PartUpdate write, including the blank-field NULL/zero/Under Review rules.
 func TestIntegration_PartCreateUpdate_Columns(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	ctx := context.Background()
 	today := userToday(h)
 

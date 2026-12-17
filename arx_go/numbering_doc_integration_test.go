@@ -13,14 +13,15 @@ import (
 )
 
 // numberingHandler is liveHandler plus removal of the part numbering settings.
-func numberingHandler(t *testing.T) (*Handler, func()) {
+func numberingHandler(t *testing.T) *Handler {
 	t.Helper()
-	h, done := liveHandler(t)
+	h := liveHandler(t)
 	clear := func() {
 		smokeExec(context.Background(), h, `DELETE FROM app_config WHERE setting_key IN ('part_numbering', 'part_numbering_doc')`)
 	}
 	clear()
-	return h, func() { clear(); done() }
+	t.Cleanup(clear)
+	return h
 }
 
 func newPartBody(t *testing.T, h *Handler) string {
@@ -40,8 +41,7 @@ func savePartNumbering(h *Handler, vals url.Values) *httptest.ResponseRecorder {
 }
 
 func TestIntegration_SettingsPartNumberingSave_PersistsConfig(t *testing.T) {
-	h, done := numberingHandler(t)
-	defer done()
+	h := numberingHandler(t)
 	rec := savePartNumbering(h, url.Values{"separator": {"."}, "segment_index": {"0"}, "width": {"4"},
 		"mode": {"next_open_after"}, "floor": {"10"}})
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/settings" {
@@ -54,8 +54,7 @@ func TestIntegration_SettingsPartNumberingSave_PersistsConfig(t *testing.T) {
 }
 
 func TestIntegration_PartsNew_NoNumberingDoc(t *testing.T) {
-	h, done := numberingHandler(t)
-	defer done()
+	h := numberingHandler(t)
 	body := newPartBody(t, h)
 	expectContains(t, "parts new", body, "next-base-number-hint")
 	for _, bad := range []string{"Part numbering document:", `data-popout-url="/popout/part/`} {
@@ -82,8 +81,7 @@ func numberingForm(pn, sep string) url.Values {
 }
 
 func TestIntegration_NumberingDoc_SaveAndClear(t *testing.T) {
-	h, done := numberingHandler(t)
-	defer done()
+	h := numberingHandler(t)
 	for _, c := range []struct{ in, want string }{{" BUY-1001 ", "3002"}, {"BUY-1002", "3003"}, {"", ""}} {
 		savePartNumbering(h, numberingForm(c.in, "-"))
 		if got := numberingDocValue(h); got != c.want {
@@ -93,8 +91,7 @@ func TestIntegration_NumberingDoc_SaveAndClear(t *testing.T) {
 }
 
 func TestIntegration_NumberingDoc_UnknownRejected(t *testing.T) {
-	h, done := numberingHandler(t)
-	defer done()
+	h := numberingHandler(t)
 	setNumberingDoc(t, h, "3002")
 	rec := savePartNumbering(h, numberingForm("NOPE-999", "."))
 	if rec.Code != http.StatusOK {
@@ -121,16 +118,14 @@ func getAsAdmin(t *testing.T, h *Handler, path string) *httptest.ResponseRecorde
 }
 
 func TestIntegration_NumberingDoc_SettingsShowsCurrent(t *testing.T) {
-	h, done := numberingHandler(t)
-	defer done()
+	h := numberingHandler(t)
 	setNumberingDoc(t, h, "3002")
 	expectContains(t, "settings", getAsAdmin(t, h, "/settings").Body.String(),
 		`name="numbering_doc_part_number"`, `value="BUY-1001"`)
 }
 
 func TestIntegration_NumberingDoc_NewForms(t *testing.T) {
-	h, done := numberingHandler(t)
-	defer done()
+	h := numberingHandler(t)
 	setNumberingDoc(t, h, "3002")
 	dup := httptest.NewRecorder()
 	h.PartDuplicate(dup, withID(httptest.NewRequest(http.MethodGet, "/part/3005/duplicate", nil), 3005))
@@ -146,8 +141,7 @@ func TestIntegration_NumberingDoc_NewForms(t *testing.T) {
 }
 
 func TestIntegration_NumberingDoc_PopoutRoute(t *testing.T) {
-	h, done := numberingHandler(t)
-	defer done()
+	h := numberingHandler(t)
 	rec := getAsAdmin(t, h, "/popout/part/3002/attachments")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d", rec.Code)
@@ -165,8 +159,7 @@ func TestIntegration_NumberingDoc_PopoutRoute(t *testing.T) {
 }
 
 func TestIntegration_NumberingDoc_MissingPartNoLink(t *testing.T) {
-	h, done := numberingHandler(t)
-	defer done()
+	h := numberingHandler(t)
 	setNumberingDoc(t, h, "999999999")
 	if body := newPartBody(t, h); strings.Contains(body, "Part numbering document:") {
 		t.Error("link rendered for a part that does not exist")
@@ -174,8 +167,7 @@ func TestIntegration_NumberingDoc_MissingPartNoLink(t *testing.T) {
 }
 
 func TestIntegration_NumberingDoc_PopoutTracksAttachments(t *testing.T) {
-	h, done := numberingHandler(t)
-	defer done()
+	h := numberingHandler(t)
 	ctx := context.Background()
 	var id int
 	if err := h.queryRowContext(ctx, `INSERT INTO part (part_number) VALUES ($1) RETURNING id`, smokeUniq("ITEST-440")).Scan(&id); err != nil {
@@ -199,8 +191,7 @@ func TestIntegration_NumberingDoc_PopoutTracksAttachments(t *testing.T) {
 
 // A disabled field (the setting failed to load) is not submitted, and must not clear it.
 func TestIntegration_NumberingDoc_AbsentFieldKeepsValue(t *testing.T) {
-	h, done := numberingHandler(t)
-	defer done()
+	h := numberingHandler(t)
 	setNumberingDoc(t, h, "3002")
 	form := numberingForm("", "-")
 	form.Del("numbering_doc_part_number")

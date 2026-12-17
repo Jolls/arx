@@ -37,8 +37,7 @@ func assertFast(t *testing.T, name string, elapsed time.Duration) {
 }
 
 func TestIntegration_PoolDuringTx_PartBOMSave(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedBOM(t, h)
 	defer cleanup()
 	h.database().SetMaxOpenConns(1)
@@ -154,8 +153,7 @@ func TestIntegration_PoolDuringTx_POUpdate(t *testing.T) {
 }
 
 func TestIntegration_PoolDuringTx_SaveResults_BuildPanel(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const testedPart = 3013
@@ -269,8 +267,7 @@ func TestIntegration_PoolDuringTx_PartCreateRFQsConfirm(t *testing.T) {
 }
 
 func TestIntegration_PoolDuringTx_SupplierPartCreate_Failure(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -297,8 +294,7 @@ func TestIntegration_PoolDuringTx_SupplierPartCreate_Failure(t *testing.T) {
 }
 
 func TestIntegration_PoolDuringTx_SupplierPartUpdate_Failure(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")

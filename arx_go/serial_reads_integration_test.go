@@ -22,8 +22,7 @@ var (
 // The BOM header shows the part's primary attachment, even soft-deleted, and only when it
 // belongs to the part (GetPartAttachment matches id AND part_id, no is_active filter).
 func TestIntegration_PartBOM_PrimaryAttachment(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	const drawing, datasheet = "example.com/drawings/widget-housing.pdf", "example.com/datasheets/m3x8-shcs.pdf"
 	bom := func() string { return bomTab.get(context.Background(), h, "3004").Body.String() }
 
@@ -32,7 +31,7 @@ func TestIntegration_PartBOM_PrimaryAttachment(t *testing.T) {
 	}
 
 	// Restores are registered before each change so a failure mid-test can't leave the seed altered
-	// (cleanups run LIFO, so before done closes the handler).
+	// (cleanups run LIFO, so before the handler closes).
 	t.Cleanup(func() { repExec(t, h, `UPDATE part_attachment SET is_active = TRUE WHERE id = 8102`) })
 	repExec(t, h, `UPDATE part_attachment SET is_active = FALSE WHERE id = 8102`)
 	soft := bom()
@@ -52,8 +51,7 @@ func TestIntegration_PartBOM_PrimaryAttachment(t *testing.T) {
 // Transactions offers the lot picker only for a lot-tracked part, and a lots-read failure
 // surfaces only there.
 func TestIntegration_PartTransactions_Lots(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	get := func(id string) string { return txnTab.get(context.Background(), h, id).Body.String() }
 
 	tracked, untracked := get("3007"), get("3005")
@@ -79,8 +77,7 @@ func TestIntegration_PartTransactions_Lots(t *testing.T) {
 
 // A failed users or named-queries read degrades its own Settings card, not the page.
 func TestIntegration_Settings_ReadFailuresDegrade(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	admin := &User{ID: 8001, Username: "admin", IsAdmin: true}
 	for fault, want := range map[string]string{"ListUsers": "could not load users", "ListNamedQueries": "could not load named queries"} {
 		restore := withFault(t, h, fault)
@@ -96,8 +93,7 @@ func TestIntegration_Settings_ReadFailuresDegrade(t *testing.T) {
 
 // The extra reads (primary attachment, active lots) ride the part lookup's round trip.
 func TestIntegration_PartTabs_ExtraReadsRoundTrips(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	for _, c := range []struct {
 		tab              partTab
 		id, trips, total int

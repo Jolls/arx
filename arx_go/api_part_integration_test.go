@@ -62,8 +62,7 @@ func partSearch(t *testing.T, h *Handler, query string) (raw string, hits []part
 // APIPartSearch matches part_number (case-insensitive substring) by default, description/detail
 // when by=desc, ordered by part_number; NULL description/detail come back as "".
 func TestIntegration_APIPartSearch(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	base, tok := smokeUniq("APS"), smokeUniq("dsc")
 	ids, cleanup := seedAPIParts(t, h, [][3]any{
 		{base + "-B", nil, nil},
@@ -109,8 +108,7 @@ func TestIntegration_APIPartSearch(t *testing.T) {
 
 // APIPartSearch returns at most 25 rows, the first by part_number.
 func TestIntegration_APIPartSearch_Limit(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	base := smokeUniq("APL")
 	var parts [][3]any
 	for i := 26; i >= 1; i-- {
@@ -129,8 +127,7 @@ func TestIntegration_APIPartSearch_Limit(t *testing.T) {
 // smallest-pack active price; min_increment NULL/0 and price_ea NULL are omitted, and a missing
 // link returns only an empty supplier_pn even when a price exists.
 func TestIntegration_APISupplierPN_Cases(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	ctx := context.Background()
 	base := smokeUniq("ASP")
 	ids, cleanup := seedAPIParts(t, h, [][3]any{{base + "-1", nil, nil}, {base + "-2", nil, nil}})
@@ -180,8 +177,7 @@ func TestIntegration_APISupplierPN_Cases(t *testing.T) {
 
 // % and _ in the query match themselves; * is the wildcard (#266).
 func TestIntegration_APIPartSearch_LiteralAndGlob(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	base, tok := smokeUniq("APE"), smokeUniq("dsc")
 	ids, cleanup := seedAPIParts(t, h, [][3]any{
 		{base + "-50%", nil, nil},
@@ -209,8 +205,7 @@ func TestIntegration_APIPartSearch_LiteralAndGlob(t *testing.T) {
 // APISupplierPN autofills a PO line from seeded supplier_part 4002 (part 3002 /
 // supplier 1002) and the smallest-pack active price tier (4204, pack_size 1).
 func TestIntegration_APISupplierPN_ReturnsFirstByPreference(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.APISupplierPN(rec, httptest.NewRequest(http.MethodGet, "/api/supplier-part?part_id=3002&supplier_id=1002", nil))

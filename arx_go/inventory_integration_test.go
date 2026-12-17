@@ -36,8 +36,7 @@ func invTx(t *testing.T, h *Handler) *txLogger {
 }
 
 func TestIntegration_InventoryLedgerView(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.PartTransactions(rec, withID(httptest.NewRequest(http.MethodGet, "/part/3007/transactions", nil), 3007))
@@ -68,8 +67,7 @@ func TestIntegration_InventoryLedgerView(t *testing.T) {
 }
 
 func TestIntegration_InventoryCreateLot(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
@@ -113,8 +111,7 @@ func TestIntegration_InventoryCreateLot(t *testing.T) {
 }
 
 func TestIntegration_InventoryRecordTxn(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 	req := userCtxTZ(httptest.NewRequest(http.MethodPost, "/", nil), "America/Los_Angeles")
@@ -170,8 +167,7 @@ func TestIntegration_InventoryRecordTxn(t *testing.T) {
 }
 
 func TestIntegration_InventoryAppendLotNote(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
@@ -205,8 +201,7 @@ func TestIntegration_InventoryAppendLotNote(t *testing.T) {
 }
 
 func TestIntegration_InventoryDescendantTrace(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	type node struct {
@@ -261,8 +256,7 @@ func TestIntegration_InventoryDescendantTrace(t *testing.T) {
 }
 
 func TestIntegration_InventoryPartCards(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	lots, n, err := h.inventory().ListRecentPartLots(ctx, 3007, 1)
@@ -301,8 +295,7 @@ func TestIntegration_InventoryPartCards(t *testing.T) {
 }
 
 func TestIntegration_InventoryBuildOptions(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	builds, err := h.inventory().ListBuildOptions(ctx, 3005)
@@ -328,8 +321,7 @@ func TestIntegration_InventoryBuildOptions(t *testing.T) {
 }
 
 func TestIntegration_InventoryUnitCreateUpdate(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	// Manual unit linked to build 8201 (a build of part 3005), no lot.
@@ -411,8 +403,7 @@ func TestIntegration_InventoryUnitCreateUpdate(t *testing.T) {
 }
 
 func TestIntegration_InventoryLotUpdateWrongPart(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.LotUpdate(rec, withIDAndLotID(postForm("/part/3012/lots/8301", url.Values{"lot_description": {"hijack"}}), 3012, 8301))
@@ -426,8 +417,7 @@ func TestIntegration_InventoryLotUpdateWrongPart(t *testing.T) {
 }
 
 func TestIntegration_InventoryRecordLinkage(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	var retired int
@@ -465,8 +455,7 @@ func TestIntegration_InventoryRecordLinkage(t *testing.T) {
 }
 
 func TestIntegration_InventoryUpsertUnitForRecord(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
@@ -493,8 +482,7 @@ func TestIntegration_InventoryUpsertUnitForRecord(t *testing.T) {
 
 // An existing unit is re-linked with its provenance untouched (#263).
 func TestIntegration_InventoryUpsertTestUnit_ExistingSeedSerial(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
@@ -518,8 +506,7 @@ func TestIntegration_InventoryUpsertTestUnit_ExistingSeedSerial(t *testing.T) {
 // FindOrCreateTestUnit mints a source='test' unit with lot_id/build_id both NULL when none
 // exists yet (#452).
 func TestIntegration_InventoryFindOrCreateTestUnit_CreatesWhenAbsent(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
@@ -542,8 +529,7 @@ func TestIntegration_InventoryFindOrCreateTestUnit_CreatesWhenAbsent(t *testing.
 // completely untouched — a plain no-pick save must not flip a 'manual' unit (#799) to 'test'
 // (#422), nor fill its NULL lot/build from nothing.
 func TestIntegration_InventoryFindOrCreateTestUnit_PreservesExistingUnit(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
@@ -568,8 +554,7 @@ func TestIntegration_InventoryFindOrCreateTestUnit_PreservesExistingUnit(t *test
 
 // The same serial on two parts is two units (#263).
 func TestIntegration_InventoryUpsertTestUnit_SamePartSerialDifferentPart(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
@@ -625,8 +610,7 @@ func concurrentUpsertSameSerial(t *testing.T, h *Handler, serial string, build1,
 }
 
 func TestIntegration_InventoryUpsertTestUnit_Concurrent(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	serial := smokeUniq("SN-263C")
 	b := 8201
 
@@ -641,8 +625,7 @@ func TestIntegration_InventoryUpsertTestUnit_Concurrent(t *testing.T) {
 }
 
 func TestIntegration_InventoryUpsertTestUnit_ConcurrentProvenanceKept(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	serial := smokeUniq("SN-263K")
 	b := 8201
 
@@ -662,8 +645,7 @@ func TestIntegration_InventoryUpsertTestUnit_ConcurrentProvenanceKept(t *testing
 
 // lot, unit and build share trace_id_seq (#420): a number names exactly one record.
 func TestIntegration_TraceIDsSharedAcrossLotUnitBuild(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	tx := invTx(t, h)
@@ -701,8 +683,7 @@ func TestIntegration_TraceIDsSharedAcrossLotUnitBuild(t *testing.T) {
 
 // An existing unit keeps the provenance it was created with (#422): a later upsert never overwrites it.
 func TestIntegration_InventoryUpsertTestUnit_KeepsExistingProvenance(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
@@ -727,8 +708,7 @@ func TestIntegration_InventoryUpsertTestUnit_KeepsExistingProvenance(t *testing.
 
 // A hand-added unit with no provenance is enriched by a test record's pick and becomes a test unit (#422).
 func TestIntegration_InventoryUpsertTestUnit_FillsNullProvenanceOnManualUnit(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
@@ -754,8 +734,7 @@ func TestIntegration_InventoryUpsertTestUnit_FillsNullProvenanceOnManualUnit(t *
 
 // Only the NULL side is filled: an existing build stays while a missing lot is supplied (#422).
 func TestIntegration_InventoryUpsertTestUnit_FillsOnlyNullSide(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
@@ -779,8 +758,7 @@ func TestIntegration_InventoryUpsertTestUnit_FillsOnlyNullSide(t *testing.T) {
 
 // FindUnitIDBySerial resolves the existing unit for (part, serial) only (#422).
 func TestIntegration_InventoryFindUnitIDBySerial(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
@@ -798,8 +776,7 @@ func TestIntegration_InventoryFindUnitIDBySerial(t *testing.T) {
 
 // Read-only — no cleanup. Covers lotsForPart + scanLotRow + lotRowSelect + PartLots.
 func TestIntegration_LotsForPart(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	lots, err := h.inventory().ListPartLots(ctx, 3007)
@@ -860,8 +837,7 @@ func TestIntegration_LotsForPart(t *testing.T) {
 
 // Read-only — no cleanup. Covers fetchLotRow directly.
 func TestIntegration_FetchLotRow(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	lr, found, err := h.inventory().GetLot(ctx, 8301)
@@ -888,8 +864,7 @@ func TestIntegration_FetchLotRow(t *testing.T) {
 // PartLotTrace/LotEdit/LotUpdate and PartStockAdjust below reuse this guard's wiring
 // without re-deriving its true/false logic.
 func TestIntegration_LotBelongsToPart(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	var inactiveLotID int
@@ -923,8 +898,7 @@ func TestIntegration_LotBelongsToPart(t *testing.T) {
 
 // Covers PartLotTrace + genealogy wiring for lots + the lot-not-found/wrong-part guards.
 func TestIntegration_PartLotTrace(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.PartLotTrace(rec, withIDAndLotID(httptest.NewRequest(http.MethodGet, "/part/3013/lots/8306", nil), 3013, 8306))
@@ -969,8 +943,7 @@ func TestIntegration_PartLotTrace(t *testing.T) {
 // Covers LotEdit (GET) and LotUpdate (POST) together — Update's happy path is verified
 // by re-fetching the throwaway lot after the call.
 func TestIntegration_LotEditAndUpdate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	rec := httptest.NewRecorder()
@@ -1054,8 +1027,7 @@ func TestIntegration_LotEditAndUpdate(t *testing.T) {
 
 // Read-only — no cleanup. Covers AllLots (page shell) and AllLotsRows (#411).
 func TestIntegration_AllLots(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.AllLots(rec, httptest.NewRequest(http.MethodGet, "/lots", nil))
@@ -1077,8 +1049,7 @@ func TestIntegration_AllLots(t *testing.T) {
 
 // Read-only — no cleanup. Covers AllUnitsRows and AllBuildsRows (#362, #411).
 func TestIntegration_AllUnitsAndBuilds(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	for _, tc := range []struct {
 		path    string
@@ -1104,8 +1075,7 @@ func TestIntegration_AllUnitsAndBuilds(t *testing.T) {
 // Covers PartStockAdjust, reusing the lotBelongsToPart guard already proven above —
 // only asserts the handler wires it correctly, not the guard's own true/false logic.
 func TestIntegration_PartStockAdjust(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	// Non-lot-tracked happy path: part 3002 (BUY-1001) is never marked lot-tracked in

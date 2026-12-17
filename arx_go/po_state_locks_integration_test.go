@@ -34,8 +34,7 @@ func poHistoryCount(t *testing.T, h *Handler, ctx context.Context, poID int, eve
 
 // A cancel of a PO read as sent must not overwrite a close that commits first.
 func TestIntegration_POStatusTransition_StatusRaceRejected(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	poID, number, cl := seedThrowawayPO(t, h, ctx)
 	defer cl()
@@ -64,8 +63,7 @@ func TestIntegration_POStatusTransition_StatusRaceRejected(t *testing.T) {
 
 // Marking Sent re-checks approval under the lock: an approval reset that commits first wins.
 func TestIntegration_POStatusTransition_ApprovalResetRaceRejected(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	poID, number, cl := seedThrowawayPO(t, h, ctx)
 	defer cl()
@@ -90,8 +88,7 @@ func TestIntegration_POStatusTransition_ApprovalResetRaceRejected(t *testing.T) 
 
 // A submit that loses a race to another submit is rejected, not logged.
 func TestIntegration_POApprovalAction_StateRaceRejected(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	poID, number, cl := seedThrowawayPO(t, h, ctx)
 	defer cl()
@@ -116,8 +113,7 @@ func TestIntegration_POApprovalAction_StateRaceRejected(t *testing.T) {
 
 // An edit resets an approval that committed after the edit started.
 func TestIntegration_POUpdate_ApprovalRaceStillReset(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	poID, number, cl := seedThrowawayPO(t, h, ctx)
 	defer cl()

@@ -43,8 +43,7 @@ func createdSerial(t *testing.T, h *Handler, ctx context.Context, rec *httptest.
 }
 
 func TestIntegration_CreateRecord_AutoSerial(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	_, formID, _, formCleanup := seedLockTestForm(t, h, ctx)
 	defer formCleanup()
@@ -65,8 +64,7 @@ func TestIntegration_CreateRecord_AutoSerial(t *testing.T) {
 }
 
 func TestIntegration_CreateRecord_ConcurrentDistinctSerials(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	_, formID, _, formCleanup := seedLockTestForm(t, h, ctx)
 	defer formCleanup()
@@ -120,8 +118,7 @@ func TestIntegration_CreateRecord_ConcurrentDistinctSerials(t *testing.T) {
 // chosen UUT's existing unit serials; a typed SN outside the pattern is stored as-is. #451: the units
 // endpoint lists the UUT's unit serials.
 func TestIntegration_CreateRecord_SerialFormatAndUnitSkip(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	partID, formID, _, formCleanup := seedLockTestForm(t, h, ctx)
 	defer formCleanup()

@@ -38,8 +38,7 @@ func stepsResolve(t *testing.T, h *Handler, body any) stepResolveResponse {
 // #469: the edit page embeds its step context and re-resolves live through /api/steps/resolve with the
 // values being typed; queries run once and are echoed back rather than re-run.
 func TestIntegration_StepsResolve_EditPageLive(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	qname := smokeUniq("lim")
 	qid := repInsert(t, h, `INSERT INTO named_queries (name, sql, description, params) VALUES ($1,'SELECT ''4''',NULL,NULL) RETURNING id`,
@@ -117,8 +116,7 @@ func TestIntegration_StepsResolve_EditPageLive(t *testing.T) {
 // #469/#471: the definition editor previews an unsaved row against the form's newest record, and lints it,
 // without writing anything.
 func TestIntegration_StepsResolve_DefinitionPreview(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	r := wNewID(t, wPost(h.CreateRecord, "/forms/x/records/new", url.Values{"serial_number": {"SN-P1"}, "suggested_serial_number": {"1"}}, f.formID), "/records/")
 	wCleanupRecord(t, h, r)

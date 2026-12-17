@@ -22,8 +22,7 @@ import (
 // TestIntegration_RollupCost_Fixture: leaves cost their lowest default-supplier price, else current_cost,
 // else 0; a sub-assembly is rolled up afresh, not read from its stored rollup.
 func TestIntegration_RollupCost_Fixture(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	f, cleanupBOM := seedBOM(t, h)
 	defer cleanupBOM()
 	ctx := context.Background()
@@ -51,8 +50,7 @@ func TestIntegration_RollupCost_Fixture(t *testing.T) {
 // TestIntegration_BuildCost_Fixture: leaf demand is consolidated across the tree, priced at the default
 // supplier's largest qualifying active tier; a leaf without a supplier or tiers is "missing".
 func TestIntegration_BuildCost_Fixture(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	f, cleanupBOM := seedBOM(t, h)
 	defer cleanupBOM()
 
@@ -77,8 +75,7 @@ func TestIntegration_BuildCost_Fixture(t *testing.T) {
 // TestIntegration_PartRollupCost_Fixture: the handler writes the fresh rollup to P and S with one
 // timestamp and leaves the leaves untouched.
 func TestIntegration_PartRollupCost_Fixture(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	f, cleanupBOM := seedBOM(t, h)
 	defer cleanupBOM()
 	ctx := context.Background()
@@ -164,8 +161,7 @@ func seedCyclePair(t *testing.T, h *Handler, ctx context.Context) (idA, idB int,
 // aggregating before pricing: a per-occurrence rollup would never reach that tier.
 // Read-only — buildCost does not write to the DB, so no cleanup.
 func TestIntegration_BuildCostConsolidation(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	res, err := h.buildCost(ctx, 3005, d(300))
@@ -225,8 +221,7 @@ func TestIntegration_BuildCostConsolidation(t *testing.T) {
 // report "missing", not extrapolate or fall back to current_cost.
 // Read-only — no cleanup.
 func TestIntegration_BuildCostBelowAllTiers(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	res, err := h.buildCost(ctx, 3005, d(0.001))
@@ -261,8 +256,7 @@ func TestIntegration_BuildCostBelowAllTiers(t *testing.T) {
 // deliberately doesn't have — and verifies aggregateLeafQty's path-scoped
 // cycle detection actually trips instead of recursing forever.
 func TestIntegration_BuildCostCycleDetection(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	idA, _, cyclesCleanup := seedCyclePair(t, h, ctx)
@@ -284,8 +278,7 @@ func TestIntegration_BuildCostCycleDetection(t *testing.T) {
 // Uses the same pinned qty=300 scenario as TestIntegration_BuildCostConsolidation.
 // Read-only — no cleanup.
 func TestIntegration_PartBuildCostHandler(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	get := func(qty string) (int, string) {
 		req := withID(httptest.NewRequest(http.MethodGet, "/part/3005/build-cost?qty="+qty, nil), 3005)
@@ -320,8 +313,7 @@ func TestIntegration_PartBuildCostHandler(t *testing.T) {
 // work for one qty but is actually hardcoded or off-by-one.
 // Read-only — no cleanup.
 func TestIntegration_BuildCostTierShiftsWithQty(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	res, err := h.buildCost(ctx, 3005, d(1))
@@ -353,8 +345,7 @@ func TestIntegration_BuildCostTierShiftsWithQty(t *testing.T) {
 // qty (300) that would produce a very different number if it were mistakenly
 // written back, then asserts the columns are byte-for-byte unchanged.
 func TestIntegration_BuildCostDoesNotWriteRollup(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	readRollup := func(id int) (sql.NullFloat64, sql.NullTime) {
@@ -400,8 +391,7 @@ func TestIntegration_BuildCostDoesNotWriteRollup(t *testing.T) {
 // price rows), and 3006 (labor, no default_supplier_id) also falls back to
 // current_cost.
 func TestIntegration_RollupCostNested(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	res12, err := h.rollupCost(ctx, 3012, map[int]bool{}, map[int]rollupResult{})
@@ -428,8 +418,7 @@ func TestIntegration_RollupCostNested(t *testing.T) {
 // rolling up 3005 (which references 3012 via line 3907) must return the
 // sentinel unchanged instead of re-querying and recomputing 3012's real cost.
 func TestIntegration_RollupCostMemoization(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	memo := map[int]rollupResult{3012: {cost: d(999), cycle: false}}
@@ -444,8 +433,7 @@ func TestIntegration_RollupCostMemoization(t *testing.T) {
 // TestIntegration_RollupCostCycleDetection mirrors
 // TestIntegration_BuildCostCycleDetection but exercises rollupCost directly.
 func TestIntegration_RollupCostCycleDetection(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	idA, _, cleanupCycle := seedCyclePair(t, h, ctx)
@@ -466,8 +454,7 @@ func TestIntegration_RollupCostCycleDetection(t *testing.T) {
 // AND nested sub-assembly 3012) using one shared timestamp. Mutates static
 // seed data — restores both parts' original values via defer.
 func TestIntegration_PartRollupCostHandler(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	readRollup := func(id int) (sql.NullFloat64, sql.NullTime) {
@@ -528,8 +515,7 @@ func TestIntegration_PartRollupCostHandler(t *testing.T) {
 // rejects a cyclic BOM without writing anything — the transaction must never
 // commit when rollupCost reports a cycle.
 func TestIntegration_PartRollupCostHandlerCycleDoesNotWrite(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	idA, idB, cleanupCycle := seedCyclePair(t, h, ctx)
@@ -568,8 +554,7 @@ func TestIntegration_PartRollupCostHandlerCycleDoesNotWrite(t *testing.T) {
 // detail tab for BUY parts, so the part used here must be in a category where the
 // BOM tab is always visible — see #689.)
 func TestIntegration_BuildCostNonAssemblyPart(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	res, err := h.buildCost(ctx, 3004, d(10))
@@ -597,8 +582,7 @@ func TestIntegration_BuildCostNonAssemblyPart(t *testing.T) {
 // markup/script wiring silently breaking (e.g. a renamed function, a missing
 // button id) between here and the next manual check.
 func TestIntegration_BuildCostUIWiring(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	// BOM edit page: the qty form must call runBuildCost(this) on submit (spinner).
 	editReq := withID(httptest.NewRequest(http.MethodGet, "/part/3005/bom/edit", nil), 3005)

@@ -15,8 +15,7 @@ import (
 // across paths, sub-assemblies net stock before exploding, purchased parts are
 // leaves, NULL text columns read as blank, and lines group by default supplier.
 func TestIntegration_BuildRFQPlan_Graph(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	var ids []int
@@ -113,8 +112,7 @@ func TestIntegration_BuildRFQPlan_Graph(t *testing.T) {
 // suggests from every part_number under the saved config, and that
 // PartsNextNumber returns the same suggestion as JSON.
 func TestIntegration_NextBaseNumber_ScansAllParts(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	_, _, cleanupPart := seedThrowawayPart(t, h, ctx, "NEXTNUM")

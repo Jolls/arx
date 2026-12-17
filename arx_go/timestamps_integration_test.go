@@ -64,8 +64,7 @@ func columnInfo(t *testing.T, h *Handler, table, column string) (dataType, def, 
 // TestIntegration_AuditColumnsAreTimestamptz pins the #192 column types; the
 // user-typed form_record.record_date stays a zoneless wall-clock TIMESTAMP.
 func TestIntegration_AuditColumnsAreTimestamptz(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	for _, c := range auditTimestampColumns {
 		dataType, def, nullable := columnInfo(t, h, c.table, c.column)
@@ -87,8 +86,7 @@ func TestIntegration_AuditColumnsAreTimestamptz(t *testing.T) {
 // TestIntegration_RecordDateStaysWallClock pins that the user-typed record_date
 // round-trips as its wall-clock value (seed record 7001).
 func TestIntegration_RecordDateStaysWallClock(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	var got time.Time
 	if err := h.queryRowContext(context.Background(),
 		`SELECT record_date FROM form_record WHERE id=$1`, 7001).Scan(&got); err != nil {
@@ -103,8 +101,7 @@ func TestIntegration_RecordDateStaysWallClock(t *testing.T) {
 // DB's now() (fixed at transaction start), not the desktop clock (#192). Each
 // case rolls back, so nothing is written.
 func TestIntegration_AuditTimestampsAreDBAssigned(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	req := userCtxTZ(httptest.NewRequest(http.MethodPost, "/", nil), "America/Los_Angeles")
 
@@ -170,8 +167,7 @@ func TestIntegration_AuditTimestampsAreDBAssigned(t *testing.T) {
 // DEFAULT CURRENT_DATE, which would record the DB-zone day instead of the user's local
 // day; every writer supplies the date explicitly (#279, #265).
 func TestIntegration_DateOnlyColumnsHaveNoDefault(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	for _, c := range []struct{ table, column string }{
 		{"build", "build_date"}, {"inventory_transaction", "txn_date"},
 		{"part", "created_date"}, {"part", "modified_date"}, {"price", "effective_date"},
@@ -187,8 +183,7 @@ func TestIntegration_DateOnlyColumnsHaveNoDefault(t *testing.T) {
 // user's zone (#279). Report row ids are record ids; seeded records 7001-7003 (form 6001) have
 // results pinned to 2020-01-01T00:00:00Z.
 func TestIntegration_TestReportRowsResultDateUsesUserZone(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	for _, c := range []struct{ tz, want string }{
 		{"UTC", "2020-01-01 00:00"},
 		{"America/Los_Angeles", "2019-12-31 16:00"},
@@ -227,8 +222,7 @@ func TestIntegration_TestReportRowsResultDateUsesUserZone(t *testing.T) {
 // seeded row in these tables to a fixed sentinel instead of CURRENT_TIMESTAMP, so any drift here means
 // something wrote to a row this test suite never asked to change.
 func TestIntegration_UpdatedAtSentinel(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const sentinel = "2020-01-01T00:00:00"

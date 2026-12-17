@@ -20,8 +20,7 @@ import (
 // function passes isSafeQuery but the database refuses it. A least-privilege app login
 // (no USAGE on the sequence) is refused with "permission denied" before the read-only check.
 func TestIntegration_ExecQuery_RefusesWritesAtDB(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	const q = "SELECT nextval(pg_get_serial_sequence('part', 'id'))"
 	if !isSafeQuery(q) {
@@ -37,8 +36,7 @@ func TestIntegration_ExecQuery_RefusesWritesAtDB(t *testing.T) {
 // path against a self-created part + primary attachment fixture, rather than
 // relying on seeded rows that could drift.
 func TestIntegration_RunNamedQuery_SingleResult(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	pn := fmt.Sprintf("ITEST-807-%d", time.Now().UnixNano())
@@ -85,8 +83,7 @@ func TestIntegration_RunNamedQuery_SingleResult(t *testing.T) {
 // multi-row/2-column path against the seeded vendor_pns_for_pn named query and
 // po_line fixtures (5501/5502/5505, part_number_snapshot RAW-1001).
 func TestIntegration_RunNamedQuery_ListResult_MultiColumn(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	qr, err := h.runNamedQuery(ctx, "query:vendor_pns_for_pn(@pn=RAW-1001)")
@@ -109,8 +106,7 @@ func TestIntegration_RunNamedQuery_ListResult_MultiColumn(t *testing.T) {
 // TestIntegration_RunNamedQuery_NoRowsIsNotError confirms zero matches is
 // success (empty Rows), not an error.
 func TestIntegration_RunNamedQuery_NoRowsIsNotError(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	qr, err := h.runNamedQuery(ctx, "query:parts_matching(@pattern=ZZZ-NO-MATCH-%)")
@@ -125,8 +121,7 @@ func TestIntegration_RunNamedQuery_NoRowsIsNotError(t *testing.T) {
 // TestIntegration_RunNamedQuery_UnknownName confirms an unregistered name
 // surfaces a "not found" error.
 func TestIntegration_RunNamedQuery_UnknownName(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	_, err := h.runNamedQuery(ctx, "query:does_not_exist_xyz(@x=1)")
@@ -145,8 +140,7 @@ func TestIntegration_RunNamedQuery_UnknownName(t *testing.T) {
 // parse time. This test reproduces that failure mode directly against a
 // throwaway named_queries row (not the real max_subbatch_result row).
 func TestIntegration_RunNamedQuery_StaleSpecNomParamRename(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	name := fmt.Sprintf("itest_stale_param_%d", time.Now().UnixNano())
@@ -170,8 +164,7 @@ func TestIntegration_RunNamedQuery_StaleSpecNomParamRename(t *testing.T) {
 // TestIntegration_APINamedQuery_EndToEnd covers the HTTP handler wrapper's
 // happy path against a seeded named query.
 func TestIntegration_APINamedQuery_EndToEnd(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/named-query?spec="+url.QueryEscape("query:parts_matching(@pattern=RAW-%)"), nil)
 	rec := httptest.NewRecorder()
@@ -188,8 +181,7 @@ func TestIntegration_APINamedQuery_EndToEnd(t *testing.T) {
 // unreferenced param is not bound, an empty/DMY-ambiguous record_date doesn't
 // error in max_subbatch_result.
 func TestIntegration_SeededNamedQueries_Postgres(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	cases := []struct {

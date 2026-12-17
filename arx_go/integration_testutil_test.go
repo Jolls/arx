@@ -94,9 +94,8 @@ func TestMain(m *testing.M) {
 }
 
 // liveHandler opens a real DB connection to the Arx test database and returns
-// a Handler plus a cleanup function that removes any rows created during the
-// test.
-func liveHandler(t *testing.T) (*Handler, func()) {
+// a Handler; the connection is closed by t.Cleanup when the test ends.
+func liveHandler(t *testing.T) *Handler {
 	t.Helper()
 	dsn := os.Getenv("ARX_TEST_DSN")
 	if dsn == "" {
@@ -129,10 +128,8 @@ func liveHandler(t *testing.T) (*Handler, func()) {
 
 	h.loadPartCategories(context.Background())
 
-	cleanup := func() {
-		h.CloseDB()
-	}
-	return h, cleanup
+	t.Cleanup(h.CloseDB)
+	return h
 }
 
 // withID sets the "id" path value on req.

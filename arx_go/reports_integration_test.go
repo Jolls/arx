@@ -89,8 +89,7 @@ func boolp(b bool) *bool    { return &b }
 func repDay(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.Local) }
 
 func TestIntegration_ReportsDateRangeBounds(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	// Seed orders: Acme 2026-01-10 (25.00 RAW-1001) and 2026-04-01 (205.00 RAW-1002);
@@ -216,8 +215,7 @@ func TestIntegration_ReportsDateRangeBounds(t *testing.T) {
 }
 
 func TestIntegration_DashboardPOCounts(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	co, _ := repCompany(t, h)
 
@@ -261,8 +259,7 @@ func TestIntegration_DashboardPOCounts(t *testing.T) {
 }
 
 func TestIntegration_DashboardFailureModesAndYield(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	modes, err := h.dashboardTopFailureModes(ctx, 50)
@@ -303,8 +300,7 @@ func TestIntegration_DashboardFailureModesAndYield(t *testing.T) {
 }
 
 func TestIntegration_DashboardRecentActivity(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	co, _ := repCompany(t, h)
 	partID, pn := repPart(t, h, "BUY")
@@ -344,8 +340,7 @@ func TestIntegration_DashboardRecentActivity(t *testing.T) {
 }
 
 func TestIntegration_ActiveFormOptions(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	addForm := func(partID int, active bool) {
@@ -404,8 +399,7 @@ func TestIntegration_ActiveFormOptions(t *testing.T) {
 }
 
 func TestIntegration_UtilitiesPOActiveDrift(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	co, _ := repCompany(t, h)
 	driftID, driftNum := repPO(t, h, co, strp("open"), boolp(false), nil)
 	_, okNum := repPO(t, h, co, strp("closed"), boolp(false), nil)
@@ -432,8 +426,7 @@ func TestIntegration_UtilitiesPOActiveDrift(t *testing.T) {
 // A legacy PO with NULL status/is_active (both columns are nullable) used to abort the whole
 // drift check on the row scan (#246); NULL now reads as an empty status / false and the check completes.
 func TestIntegration_UtilitiesPOActiveDriftNullStatus(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	co, _ := repCompany(t, h)
 	_, num := repPO(t, h, co, nil, nil, nil)
 
@@ -451,8 +444,7 @@ func TestIntegration_UtilitiesPOActiveDriftNullStatus(t *testing.T) {
 // is_active is derived from status in the CreatePO and SetPOStatus SQL (B3#16): open statuses are
 // active, closed and cancelled are not.
 func TestIntegration_POIsActiveDerivedFromStatus(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	co, _ := repCompany(t, h)
 	cases := []struct {
@@ -503,8 +495,7 @@ func TestIntegration_POIsActiveDerivedFromStatus(t *testing.T) {
 }
 
 func TestIntegration_UtilitiesSoftDeletedPointers(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	co, coName := repCompany(t, h)
 	partID, pn := repPart(t, h, "BUY")
 
@@ -549,8 +540,7 @@ func TestIntegration_UtilitiesSoftDeletedPointers(t *testing.T) {
 }
 
 func TestIntegration_UtilitiesDeadLinks(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	docRoot, supRoot := t.TempDir(), t.TempDir()
 	h.update(func(s *runtimeState) { s.cfg.DocControlRoot, s.cfg.SupplierFilesRoot = docRoot, supRoot })
 	if err := os.WriteFile(filepath.Join(docRoot, "rpt-present.pdf"), []byte("x"), 0o600); err != nil {
@@ -597,8 +587,7 @@ func TestIntegration_UtilitiesDeadLinks(t *testing.T) {
 }
 
 func TestIntegration_FetchUnits(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	units, err := h.parts().ListUOMs(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -633,8 +622,7 @@ func TestIntegration_FetchUnits(t *testing.T) {
 }
 
 func TestIntegration_AppConfigRoundTrip(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	ctx := context.Background()
 	key := smokeUniq("rpt.appconfig")
 	t.Cleanup(func() { smokeExec(ctx, h, `DELETE FROM app_config WHERE setting_key=$1`, key) })
@@ -674,15 +662,13 @@ func TestIntegration_AppConfigRoundTrip(t *testing.T) {
 
 func TestIntegration_CheckSchemaVersionStates(t *testing.T) {
 	ctx := context.Background()
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	h.CheckSchemaVersion(ctx)
 	if s := h.st(); s.schemaMismatch != "" || s.dbConnError != "" {
 		t.Errorf("matching DB: mismatch=%q connErr=%q", s.schemaMismatch, s.dbConnError)
 	}
 
-	h2, done2 := liveHandler(t)
-	t.Cleanup(done2)
+	h2 := liveHandler(t)
 	h2.CloseDB()
 	h2.CheckSchemaVersion(ctx)
 	if s := h2.st(); s.schemaMismatch != "" || !strings.HasPrefix(s.dbConnError, "could not read schema_version (") {
@@ -700,8 +686,7 @@ func TestIntegration_CheckSchemaVersionStates(t *testing.T) {
 // slower cards' data now comes from their own fragment endpoints instead — see
 // TestIntegration_ReportsDashboard_CardFragments.
 func TestIntegration_ReportsDashboard_RendersAllCards(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.ReportsDashboard(rec, httptest.NewRequest(http.MethodGet, "/reports", nil))
@@ -730,8 +715,7 @@ func TestIntegration_ReportsDashboard_RendersAllCards(t *testing.T) {
 // endpoints (#435) each render their own data, which TestIntegration_ReportsDashboard_RendersAllCards
 // no longer sees on /reports itself now that these cards are deferred.
 func TestIntegration_ReportsDashboard_CardFragments(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	for _, c := range []struct {
 		name string
@@ -774,8 +758,7 @@ func csvRowsContain(rows [][]string, want []string) bool {
 // aggregation and descending sort against pinned seed po_line/purchase_order
 // rows (#815).
 func TestIntegration_QuerySpendBySupplier(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rows, err := h.reports().SpendBySupplier(context.Background(), reports.DateRange{})
 	if err != nil {
@@ -807,8 +790,7 @@ func TestIntegration_QuerySpendBySupplier(t *testing.T) {
 // TestIntegration_QuerySpendByPart verifies querySpendByPart's aggregation
 // and descending sort against pinned seed po_line rows (#815).
 func TestIntegration_QuerySpendByPart(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rows, err := h.reports().SpendByPart(context.Background(), reports.DateRange{})
 	if err != nil {
@@ -845,8 +827,7 @@ func TestIntegration_QuerySpendByPart(t *testing.T) {
 // SQL/seed_test_data.sql — until reseeded this test fails against the old
 // (lead_time_days IS NULL) row.
 func TestIntegration_QueryOnTimeDelivery(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rows, err := h.reports().OnTimeDelivery(context.Background(), reports.DateRange{})
 	if err != nil {
@@ -873,8 +854,7 @@ func TestIntegration_QueryOnTimeDelivery(t *testing.T) {
 // stage-duration math against the seed purchase_order_history entry/exit pairs:
 // draft 5002 (3d), 5003 (7d), 5004 (2d); open 5003 (44d), 5004 (10d) (#815, #312).
 func TestIntegration_QueryPOCycleTime(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rows, err := h.reports().POCycleTime(context.Background(), reports.DateRange{})
 	if err != nil {
@@ -901,8 +881,7 @@ func TestIntegration_QueryPOCycleTime(t *testing.T) {
 // TestIntegration_QueryDataQualityParts verifies the three data-quality gap
 // queries against pinned seed part rows (#815).
 func TestIntegration_QueryDataQualityParts(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	containsPN := func(rows []reports.DataQualityPart, pn string) bool {
@@ -961,8 +940,7 @@ func TestIntegration_QueryDataQualityParts(t *testing.T) {
 // ReportsCycleTime, and ReportsDataQuality's page-handler assembly (query +
 // template render), asserting a clean 200 with no renderError output (#815).
 func TestIntegration_ReportsHandlers_EndToEnd(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	cases := []struct {
 		name   string
@@ -992,8 +970,7 @@ func TestIntegration_ReportsHandlers_EndToEnd(t *testing.T) {
 // TestIntegration_ReportsSpendBySupplierExportCSV verifies the spend-by-supplier
 // CSV export's header and a pinned data row (#815).
 func TestIntegration_ReportsSpendBySupplierExportCSV(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	req := httptest.NewRequest(http.MethodGet, "/reports/spend/export-suppliers.csv?range=custom", nil)
 	rec := httptest.NewRecorder()
 	h.ReportsSpendBySupplierExportCSV(rec, req)
@@ -1015,8 +992,7 @@ func TestIntegration_ReportsSpendBySupplierExportCSV(t *testing.T) {
 // TestIntegration_ReportsSpendByPartExportCSV verifies the spend-by-part CSV
 // export's header and a pinned data row (#815).
 func TestIntegration_ReportsSpendByPartExportCSV(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	req := httptest.NewRequest(http.MethodGet, "/reports/spend/export-parts.csv?range=custom", nil)
 	rec := httptest.NewRecorder()
 	h.ReportsSpendByPartExportCSV(rec, req)
@@ -1039,8 +1015,7 @@ func TestIntegration_ReportsSpendByPartExportCSV(t *testing.T) {
 // export's header and pinned data row (#815). Requires the same ArxDev reseed
 // as TestIntegration_QueryOnTimeDelivery.
 func TestIntegration_ReportsOnTimeExportCSV(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	req := httptest.NewRequest(http.MethodGet, "/reports/on-time/export.csv?range=custom", nil)
 	rec := httptest.NewRecorder()
 	h.ReportsOnTimeExportCSV(rec, req)
@@ -1063,8 +1038,7 @@ func TestIntegration_ReportsOnTimeExportCSV(t *testing.T) {
 // TestIntegration_ReportsCycleTimeExportCSV verifies the PO cycle time CSV
 // export's header and pinned data row (#815).
 func TestIntegration_ReportsCycleTimeExportCSV(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	req := httptest.NewRequest(http.MethodGet, "/reports/cycle-time/export.csv?range=custom", nil)
 	rec := httptest.NewRecorder()
 	h.ReportsCycleTimeExportCSV(rec, req)
@@ -1086,8 +1060,7 @@ func TestIntegration_ReportsCycleTimeExportCSV(t *testing.T) {
 // TestIntegration_ReportsDataQualityNoAttachmentsExportCSV verifies the
 // missing-attachments CSV export's header and a pinned data row (#815).
 func TestIntegration_ReportsDataQualityNoAttachmentsExportCSV(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	req := httptest.NewRequest(http.MethodGet, "/reports/data-quality/export-no-attachments.csv", nil)
 	rec := httptest.NewRecorder()
 	h.ReportsDataQualityNoAttachmentsExportCSV(rec, req)
@@ -1116,8 +1089,7 @@ func TestIntegration_ReportsDataQualityNoAttachmentsExportCSV(t *testing.T) {
 // TestIntegration_ReportsDataQualityMissingSupplierExportCSV verifies the
 // missing-default-supplier CSV export's header and its single data row (#815).
 func TestIntegration_ReportsDataQualityMissingSupplierExportCSV(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	req := httptest.NewRequest(http.MethodGet, "/reports/data-quality/export-missing-supplier.csv", nil)
 	rec := httptest.NewRecorder()
 	h.ReportsDataQualityMissingSupplierExportCSV(rec, req)
@@ -1140,8 +1112,7 @@ func TestIntegration_ReportsDataQualityMissingSupplierExportCSV(t *testing.T) {
 // TestIntegration_ReportsDataQualityStaleRollupExportCSV verifies the
 // no/stale-rollup CSV export's header and a pinned data row (#815).
 func TestIntegration_ReportsDataQualityStaleRollupExportCSV(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	req := httptest.NewRequest(http.MethodGet, "/reports/data-quality/export-stale-rollup.csv", nil)
 	rec := httptest.NewRecorder()
 	h.ReportsDataQualityStaleRollupExportCSV(rec, req)
@@ -1171,8 +1142,7 @@ func TestIntegration_ReportsDataQualityStaleRollupExportCSV(t *testing.T) {
 // check against ArxDev and fails on any query error — these queries have no other
 // live-DB coverage, so a malformed SQL string would otherwise only surface at runtime.
 func TestIntegration_UtilitiesChecksRun(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	for _, check := range []func(context.Context) (utilCheck, error){
 		h.checkDeadLinks, h.checkSoftDeletedAttachmentPointers, h.checkPOActiveDrift,

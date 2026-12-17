@@ -305,8 +305,7 @@ func measureScaling(t *testing.T, h *Handler, c scaleCase) (before, after int) {
 }
 
 func TestIntegration_RoundTripsIndependentOfRowCount(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	for _, c := range scaleCases() {
 		t.Run(c.name, func(t *testing.T) {
 			tablesBefore := scaleTableCounts(t, h, c.tables)
@@ -331,8 +330,7 @@ func TestIntegration_RoundTripsIndependentOfRowCount(t *testing.T) {
 // TestIntegration_Scaling_DetectsNPlusOne proves the grow-measure-compare loop sees real
 // growth: a handler that issues one query per child row must make the count rise.
 func TestIntegration_Scaling_DetectsNPlusOne(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	c := scaleCase{
 		name: "N+1 probe", pattern: "/part/{id}/units",
 		tables: []string{"part", "unit"},
@@ -371,8 +369,7 @@ func TestIntegration_Scaling_DetectsNPlusOne(t *testing.T) {
 // TestIntegration_ScalingFixtures_PagesRenderChildRows (characterization): each fixture's page
 // shows its child rows, so the scaling test is not vacuous (rows inserted but never rendered).
 func TestIntegration_ScalingFixtures_PagesRenderChildRows(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	for _, c := range scaleCases() {
 		t.Run(c.name, func(t *testing.T) {
 			fx := c.setup(t, h)
@@ -399,8 +396,7 @@ func TestIntegration_ScalingFixtures_PagesRenderChildRows(t *testing.T) {
 // counts on a pool built by arxdb.Connect: the first use of a connection pings and prepares, a
 // repeat does neither, and a statement on a second connection opens one.
 func TestIntegration_HiddenEvents_FreshPool(t *testing.T) {
-	_, cleanup := liveHandler(t) // vets ARX_TEST_DSN (ArxDev only, sentinel row)
-	defer cleanup()
+	liveHandler(t) // vets ARX_TEST_DSN (ArxDev only, sentinel row)
 	dsn := os.Getenv("ARX_TEST_DSN")
 	if dsn == "" {
 		t.Skip("needs an explicit ARX_TEST_DSN")
@@ -467,8 +463,7 @@ const simulatedRTT = 80 * time.Millisecond
 // Calls handlers directly with the seeded admin on the context (bypassing RequireAuth and CSRF),
 // through a one-pattern mux so path values are set exactly as buildRouter sets them.
 func TestIntegration_RouteRoundTrips(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	admin, err := h.userByID(context.Background(), seedAdminUserID)
 	if err != nil {

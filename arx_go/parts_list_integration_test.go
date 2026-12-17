@@ -69,8 +69,7 @@ func seedPartsList(t *testing.T, h *Handler) (full, bare, off string, ids [3]int
 // read blank/zero, NULL is_active reads active, below-min needs a reorder min,
 // and the thumbnail is the lowest active LOCAL thumbnail only.
 func TestIntegration_PartsRows_Fields(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, bare, off, ids, cleanup := seedPartsList(t, h)
 	defer cleanup()
 
@@ -121,8 +120,7 @@ func TestIntegration_PartsRows_Fields(t *testing.T) {
 // TestIntegration_PartsExportCSV_Fields pins the parts CSV export's header and
 // per-part records (NULL columns blank, NULL is_active exported as true).
 func TestIntegration_PartsExportCSV_Fields(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	full, bare, off, _, cleanup := seedPartsList(t, h)
 	defer cleanup()
 

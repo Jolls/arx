@@ -113,8 +113,7 @@ func seedPartOrders(t *testing.T, h *Handler) (f partOrdersFixture, cleanup func
 // TestIntegration_PartOrders_Renders: every PO line of the part, newest first with the undated PO
 // on top, NULL text as blank; a part without lines shows the empty state.
 func TestIntegration_PartOrders_Renders(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPartOrders(t, h)
 	defer cleanup()
 
@@ -150,8 +149,7 @@ func TestIntegration_PartOrders_Renders(t *testing.T) {
 // TestIntegration_PartDashboardCards pins the data behind the dashboard's Recent POs, Inventory,
 // Preferred Supplier and price-trend cards.
 func TestIntegration_PartDashboardCards(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPartOrders(t, h)
 	defer cleanup()
 	ctx := context.Background()
@@ -223,8 +221,7 @@ func TestIntegration_PartDashboardCards(t *testing.T) {
 // not the thumbnail), and the preferred supplier's lowest active price feeding its card and the
 // rollup delta.
 func TestIntegration_PartDetail_AttachmentsAndPrice(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	f, cleanup := seedPartOrders(t, h)
 	defer cleanup()
 
