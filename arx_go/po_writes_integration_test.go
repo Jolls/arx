@@ -91,10 +91,9 @@ func polVals(vals url.Values, prefix, key string, item, pn, rev, desc, vpn, qty,
 // POCreate: every header field, lines (blank skipped, revision fallback, freeform), total, the
 // creation history event; empty/invalid optional numbers are stored as NULL.
 func TestIntegration_POWrites_Create(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
-	t.Cleanup(cleanup)
+	t.Cleanup(cleanup) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
 	co := strconv.Itoa(f.Co)
 
 	vals := url.Values{
@@ -160,10 +159,9 @@ func TestIntegration_POWrites_Create(t *testing.T) {
 // POCreate for RFQs: the first quote takes <seq>R1 and anchors its own group without a folder; a
 // second quote takes R2 in that group. A non-numeric group or missing supplier fails.
 func TestIntegration_POWrites_CreateRFQ(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
-	t.Cleanup(cleanup)
+	t.Cleanup(cleanup) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
 	root := t.TempDir()
 	co := strconv.Itoa(f.Co)
 
@@ -208,10 +206,9 @@ func TestIntegration_POWrites_CreateRFQ(t *testing.T) {
 // POUpdate: header fields (status untouched), line update/delete/insert guarded by po_id, total,
 // approval reset; errors roll back.
 func TestIntegration_POWrites_Update(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
-	t.Cleanup(cleanup)
+	t.Cleanup(cleanup) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
 	ctx := context.Background()
 	co := strconv.Itoa(f.Co)
 
@@ -241,7 +238,7 @@ func TestIntegration_POWrites_Update(t *testing.T) {
 	polVals(upd, "new_pol", "0", "7", "", "", "added", "", "2", "1", "")
 	polVals(upd, "new_pol", "1", "", "", "", "", "", "", "", "")
 	rec := httptest.NewRecorder()
-	h.POUpdate(rec, withIDStr(postForm("/po/x", upd), num))
+	h.POUpdate(rec, withPath(postForm("/po/x", upd), "id", num))
 	assert302(t, "POUpdate", rec)
 	if loc := rec.Header().Get("Location"); loc != "/po/"+num+"?suggest_links=1" {
 		t.Errorf("Location = %q", loc)
@@ -283,7 +280,7 @@ func TestIntegration_POWrites_Update(t *testing.T) {
 		{num, url.Values{"orderer": {"X"}, "supplier_id": {co}, "delete_pol[]": {"abc"}}, "Error deleting PO line"},
 	} {
 		rec := httptest.NewRecorder()
-		h.POUpdate(rec, withIDStr(postForm("/po/x", c.vals), c.num))
+		h.POUpdate(rec, withPath(postForm("/po/x", c.vals), "id", c.num))
 		if !strings.Contains(rec.Body.String(), c.want) {
 			t.Errorf("POUpdate %s: body missing %q", c.num, c.want)
 		}
@@ -296,10 +293,9 @@ func TestIntegration_POWrites_Update(t *testing.T) {
 // POAddSuggestions: new supplier_part links (no duplicates, unchecked rows skipped), a new price
 // replacing the active one at that pack size, default pack size 1, default supplier set.
 func TestIntegration_POWrites_AddSuggestions(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
-	t.Cleanup(cleanup)
+	t.Cleanup(cleanup) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
 	ctx := context.Background()
 	co, p1, p2 := strconv.Itoa(f.Co), strconv.Itoa(f.P1), strconv.Itoa(f.P2)
 
@@ -342,7 +338,7 @@ func TestIntegration_POWrites_AddSuggestions(t *testing.T) {
 	post := func(vals url.Values) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.POAddSuggestions(rec, withIDStr(postForm("/po/x/add-suggestions", vals), f.Full))
+		h.POAddSuggestions(rec, withPath(postForm("/po/x/add-suggestions", vals), "id", f.Full))
 		assert302(t, "POAddSuggestions", rec)
 		if loc := rec.Header().Get("Location"); loc != "/po/"+f.Full {
 			t.Errorf("Location = %q", loc)
@@ -383,10 +379,9 @@ func TestIntegration_POWrites_AddSuggestions(t *testing.T) {
 
 // POMarkPrinted: approved or RFQ → date_printed today (204); otherwise 403 and unchanged.
 func TestIntegration_POWrites_MarkPrinted(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
-	t.Cleanup(cleanup)
+	t.Cleanup(cleanup) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
 	today := userToday(h)
 
 	for _, c := range []struct {
@@ -400,7 +395,7 @@ func TestIntegration_POWrites_MarkPrinted(t *testing.T) {
 		{f.Bare + "x", http.StatusForbidden, ""},
 	} {
 		rec := httptest.NewRecorder()
-		h.POMarkPrinted(rec, withIDStr(postForm("/po/x/mark-printed", url.Values{}), c.num))
+		h.POMarkPrinted(rec, withPath(postForm("/po/x/mark-printed", url.Values{}), "id", c.num))
 		assertStatus(t, "POMarkPrinted "+c.num, rec, c.code)
 		if c.num == f.Bare+"x" {
 			continue
@@ -413,10 +408,9 @@ func TestIntegration_POWrites_MarkPrinted(t *testing.T) {
 
 // createPOFolder: "<number> <supplier code>" plus the test-mode suffix; no or unknown supplier → bare number.
 func TestIntegration_POWrites_CreatePOFolder(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
-	t.Cleanup(cleanup)
+	t.Cleanup(cleanup) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
 	root := t.TempDir()
 	saved := h.cfg().POFolderRoot
 	h.cfg().POFolderRoot = root
@@ -441,10 +435,9 @@ func TestIntegration_POWrites_CreatePOFolder(t *testing.T) {
 
 // POImportPartFile copies a part's active LOCAL: attachment into the PO folder.
 func TestIntegration_POWrites_ImportPartFile(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
-	t.Cleanup(cleanup)
+	t.Cleanup(cleanup) // t.Cleanup, not defer: the POs createPO registers must go before the fixture
 	ctx := context.Background()
 	root, docRoot := t.TempDir(), t.TempDir()
 	savedRoot, savedDoc := h.cfg().POFolderRoot, h.cfg().DocControlRoot
@@ -462,7 +455,7 @@ func TestIntegration_POWrites_ImportPartFile(t *testing.T) {
 	}
 	post := func(num, att, part string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		h.POImportPartFile(rec, withIDStr(postForm("/po/x/import-part-file", url.Values{"att_id": {att}, "part_id": {part}}), num))
+		h.POImportPartFile(rec, withPath(postForm("/po/x/import-part-file", url.Values{"att_id": {att}, "part_id": {part}}), "id", num))
 		return rec
 	}
 	att, p1, p2 := strconv.Itoa(f.Att), strconv.Itoa(f.P1), strconv.Itoa(f.P2)
@@ -486,5 +479,39 @@ func TestIntegration_POWrites_ImportPartFile(t *testing.T) {
 	smokeExec(ctx, h, `UPDATE part_attachment SET is_active=FALSE WHERE id=$1`, f.Att)
 	if body := post(f.Full, att, p1).Body.String(); !strings.Contains(body, "Attachment not found.") {
 		t.Errorf("inactive attachment: body missing not-found message")
+	}
+}
+
+// TestIntegration_POUpdate_BlankNewLineNotSaved guards against a whitespace-only
+// new PO line getting inserted: extractPolRows trims each field, so a row where
+// every field is just spaces must still collapse to blank and be skipped, the
+// same as a row with no input at all (#639).
+func TestIntegration_POUpdate_BlankNewLineNotSaved(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx)
+	defer poCleanup()
+
+	before := countRows(t, h, ctx, fmt.Sprintf("po_line WHERE po_id=%d", poID))
+
+	numID, err := strconv.Atoi(poNumber)
+	if err != nil {
+		t.Fatalf("PO number %q is not numeric: %v", poNumber, err)
+	}
+	rec := httptest.NewRecorder()
+	h.POUpdate(rec, withID(postForm("/po/{id}", url.Values{
+		"supplier_id":                 {"1001"},
+		"new_pol[0][POLPNPartNumber]": {"   "},
+		"new_pol[0][POLDesc]":         {"   "},
+		"new_pol[0][VendorPN]":        {"   "},
+		"new_pol[0][POLQty]":          {"   "},
+		"new_pol[0][POLCost]":         {"   "},
+	}), numID))
+	assert302(t, "POUpdate blank line", rec)
+
+	after := countRows(t, h, ctx, fmt.Sprintf("po_line WHERE po_id=%d", poID))
+	if after != before {
+		t.Errorf("po_line count for PO %d changed from %d to %d; whitespace-only new line should not be saved", poID, before, after)
 	}
 }

@@ -18,8 +18,7 @@ func findReq(t *testing.T, h *Handler, q string) *httptest.ResponseRecorder {
 }
 
 func TestIntegration_Find_ResolvesLotUnitBuild(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	for q, want := range map[string]string{
 		"8302":           "/part/3012/lots/8302", // lot matched on id AND lot_number: one result
 		"8303":           "/part/3007/lots/8303",
@@ -48,8 +47,7 @@ func TestIntegration_Find_ResolvesLotUnitBuild(t *testing.T) {
 }
 
 func TestIntegration_Find_AmbiguousListsAll(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	rec := findReq(t, h, "8301")
 	body := rec.Body.String()
 	if rec.Code != http.StatusOK || rec.Header().Get("Location") != "" {
@@ -63,8 +61,7 @@ func TestIntegration_Find_AmbiguousListsAll(t *testing.T) {
 }
 
 func TestIntegration_Find_NoMatch(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	for _, q := range []string{"NO-SUCH-VALUE", "99999999999", "0", "CX-9999-OBSOLETE"} {
 		rec := findReq(t, h, q)
 		if rec.Code != http.StatusOK || rec.Header().Get("Location") != "" || !strings.Contains(rec.Body.String(), "No record found for") {
@@ -74,8 +71,7 @@ func TestIntegration_Find_NoMatch(t *testing.T) {
 }
 
 func TestIntegration_Find_BlankQ(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	for _, q := range []string{"", "   "} {
 		rec := findReq(t, h, q)
 		if rec.Code != http.StatusOK || rec.Header().Get("Location") != "" || strings.Contains(rec.Body.String(), "No record found") {
@@ -85,8 +81,7 @@ func TestIntegration_Find_BlankQ(t *testing.T) {
 }
 
 func TestIntegration_Find_ExactOnly(t *testing.T) {
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	for _, q := range []string{"SN-3013", "asm-100", "GR-5RAG"} {
 		if body := findReq(t, h, q).Body.String(); !strings.Contains(body, "No record found for") {
 			t.Errorf("q=%q matched; lookup must be exact (no partial match)", q)

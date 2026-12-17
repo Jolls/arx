@@ -180,62 +180,50 @@ func sentinel(reached *bool) http.Handler {
 	})
 }
 
-func TestRequireAuth_RedirectsWhenNoDB(t *testing.T) {
-	h := testHandler() // db == nil
-
-	var reached bool
-	req := httptest.NewRequest(http.MethodGet, "/part/1", nil)
-	rec := httptest.NewRecorder()
-	h.RequireAuth(sentinel(&reached)).ServeHTTP(rec, req)
-
-	if reached {
-		t.Error("next handler ran; expected redirect to /settings instead")
-	}
+// assertRedirect fails unless rec is a 303 to wantLoc.
+func assertRedirect(t *testing.T, rec *httptest.ResponseRecorder, wantLoc string) {
+	t.Helper()
 	if rec.Code != http.StatusSeeOther {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusSeeOther)
+		t.Fatalf("status = %d, want %d. body: %s", rec.Code, http.StatusSeeOther, rec.Body.String())
 	}
-	if loc := rec.Header().Get("Location"); loc != "/settings" {
-		t.Errorf("Location = %q, want /settings", loc)
+	if loc := rec.Header().Get("Location"); loc != wantLoc {
+		t.Errorf("Location = %q, want %q", loc, wantLoc)
 	}
 }
 
-func TestRequireAuth_RedirectsOnSchemaMismatch(t *testing.T) {
-	h := testHandlerWithDB()
-	h.update(func(s *runtimeState) { s.schemaMismatch = "expected v5, found v4" })
+// TestRequireAuth_Redirects: every state RequireAuth must not let through
+// redirects GET /part/1 without reaching the next handler.
+func TestRequireAuth_Redirects(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		handler func() *Handler
+		wantLoc string
+	}{
+		// db != nil, schemaMismatch empty, no session cookie.
+		{"Anonymous", testHandlerWithDB, "/login"},
+		{"NoDB", testHandler, "/settings"}, // db == nil
+		{"SchemaMismatch", func() *Handler {
+			h := testHandlerWithDB()
+			h.update(func(s *runtimeState) { s.schemaMismatch = "expected v5, found v4" })
+			return h
+		}, "/login"},
+		{"ConnError", func() *Handler {
+			h := testHandlerWithDB()
+			h.update(func(s *runtimeState) { s.dbConnError = "could not read schema_version (connection refused)" })
+			return h
+		}, "/settings"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var reached bool
+			req := httptest.NewRequest(http.MethodGet, "/part/1", nil)
+			rec := httptest.NewRecorder()
+			c.handler().RequireAuth(sentinel(&reached)).ServeHTTP(rec, req)
 
-	var reached bool
-	req := httptest.NewRequest(http.MethodGet, "/part/1", nil)
-	rec := httptest.NewRecorder()
-	h.RequireAuth(sentinel(&reached)).ServeHTTP(rec, req)
-
-	if reached {
-		t.Error("next handler ran; expected redirect to /login instead")
-	}
-	if rec.Code != http.StatusSeeOther {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusSeeOther)
-	}
-	if loc := rec.Header().Get("Location"); loc != "/login" {
-		t.Errorf("Location = %q, want /login", loc)
-	}
-}
-
-func TestRequireAuth_RedirectsToSettingsOnConnError(t *testing.T) {
-	h := testHandlerWithDB()
-	h.update(func(s *runtimeState) { s.dbConnError = "could not read schema_version (connection refused)" })
-
-	var reached bool
-	req := httptest.NewRequest(http.MethodGet, "/part/1", nil)
-	rec := httptest.NewRecorder()
-	h.RequireAuth(sentinel(&reached)).ServeHTTP(rec, req)
-
-	if reached {
-		t.Error("next handler ran; expected redirect to /settings instead")
-	}
-	if rec.Code != http.StatusSeeOther {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusSeeOther)
-	}
-	if loc := rec.Header().Get("Location"); loc != "/settings" {
-		t.Errorf("Location = %q, want /settings", loc)
+			if reached {
+				t.Errorf("next handler ran; expected redirect to %s instead", c.wantLoc)
+			}
+			assertRedirect(t, rec, c.wantLoc)
+		})
 	}
 }
 
@@ -503,25 +491,6 @@ func TestBuildRouter_AllAppRoutesRequireAuth(t *testing.T) {
 	}
 	if visited < 150 {
 		t.Errorf("only visited %d non-allowlisted routes, want >= 150 (route table may not have been walked)", visited)
-	}
-}
-
-func TestRequireAuth_RedirectsWhenAnonymous(t *testing.T) {
-	h := testHandlerWithDB() // db != nil, schemaMismatch empty, no session cookie
-
-	var reached bool
-	req := httptest.NewRequest(http.MethodGet, "/part/1", nil)
-	rec := httptest.NewRecorder()
-	h.RequireAuth(sentinel(&reached)).ServeHTTP(rec, req)
-
-	if reached {
-		t.Error("next handler ran; expected redirect to /login")
-	}
-	if rec.Code != http.StatusSeeOther {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusSeeOther)
-	}
-	if loc := rec.Header().Get("Location"); loc != "/login" {
-		t.Errorf("Location = %q, want /login", loc)
 	}
 }
 

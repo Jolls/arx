@@ -13,13 +13,6 @@ import (
 	"testing"
 )
 
-// withIDAndMidID sets the "id" and "mid" path values (mfg-parts routes).
-func withIDAndMidID(req *http.Request, id, mid int) *http.Request {
-	req.SetPathValue("id", strconv.Itoa(id))
-	req.SetPathValue("mid", strconv.Itoa(mid))
-	return req
-}
-
 // seedMfgPart creates a mfg_part row via MfgPartCreate and returns its id plus
 // a cleanup that hard-deletes it. MfgPartCreate redirects to the parent list
 // URL (no child id in Location), so the new id is captured via MAX(id) for
@@ -50,8 +43,7 @@ func seedMfgPart(t *testing.T, h *Handler, ctx context.Context, partID, mfgID in
 // (fetchMfgParts) and manufacturer-dropdown filter (fetchManufacturers)
 // against pinned seed data (#817).
 func TestIntegration_PartMfgParts(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.PartMfgParts(rec, withID(httptest.NewRequest(http.MethodGet, "/part/3002/mfg-parts", nil), 3002))
@@ -72,8 +64,7 @@ func TestIntegration_PartMfgParts(t *testing.T) {
 
 // TestIntegration_MfgPartEdit verifies the edit form renders the seeded row (#817).
 func TestIntegration_MfgPartEdit(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -91,7 +82,7 @@ func TestIntegration_MfgPartEdit(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	h.MfgPartEdit(rec, withIDAndMidID(httptest.NewRequest(http.MethodGet, "/part/x/mfg-parts/x/edit", nil), partID, mid))
+	h.MfgPartEdit(rec, withPath(httptest.NewRequest(http.MethodGet, "/part/x/mfg-parts/x/edit", nil), "id", strconv.Itoa(partID), "mid", strconv.Itoa(mid)))
 	assertStatus(t, "MfgPartEdit", rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), mpn) {
 		t.Errorf("MfgPartEdit: body missing seeded MPN %q", mpn)
@@ -100,15 +91,14 @@ func TestIntegration_MfgPartEdit(t *testing.T) {
 
 // TestIntegration_MfgPartEdit_NotFound verifies the not-found guard (#817).
 func TestIntegration_MfgPartEdit_NotFound(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
 	defer pc()
 
 	rec := httptest.NewRecorder()
-	h.MfgPartEdit(rec, withIDAndMidID(httptest.NewRequest(http.MethodGet, "/part/x/mfg-parts/x/edit", nil), partID, 999999999))
+	h.MfgPartEdit(rec, withPath(httptest.NewRequest(http.MethodGet, "/part/x/mfg-parts/x/edit", nil), "id", strconv.Itoa(partID), "mid", "999999999"))
 	if !strings.Contains(rec.Body.String(), "Manufacturer part not found") {
 		t.Errorf("MfgPartEdit not found: body missing %q", "Manufacturer part not found")
 	}
@@ -117,8 +107,7 @@ func TestIntegration_MfgPartEdit_NotFound(t *testing.T) {
 // TestIntegration_MfgPartEdit_WrongPartScope verifies the AND part_id=$2
 // scoping guard rejects a valid mid under the wrong part (#817).
 func TestIntegration_MfgPartEdit_WrongPartScope(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -131,7 +120,7 @@ func TestIntegration_MfgPartEdit_WrongPartScope(t *testing.T) {
 	defer mpc()
 
 	rec := httptest.NewRecorder()
-	h.MfgPartEdit(rec, withIDAndMidID(httptest.NewRequest(http.MethodGet, "/part/x/mfg-parts/x/edit", nil), otherPartID, mid))
+	h.MfgPartEdit(rec, withPath(httptest.NewRequest(http.MethodGet, "/part/x/mfg-parts/x/edit", nil), "id", strconv.Itoa(otherPartID), "mid", strconv.Itoa(mid)))
 	if !strings.Contains(rec.Body.String(), "Manufacturer part not found") {
 		t.Errorf("MfgPartEdit wrong part scope: body missing %q", "Manufacturer part not found")
 	}
@@ -140,8 +129,7 @@ func TestIntegration_MfgPartEdit_WrongPartScope(t *testing.T) {
 // TestIntegration_MfgPartUpdate verifies MfgPartUpdate persists every changed
 // field (#817).
 func TestIntegration_MfgPartUpdate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -155,11 +143,11 @@ func TestIntegration_MfgPartUpdate(t *testing.T) {
 
 	newMPN := smokeUniq("SMOKE-MPN-UPDATED")
 	rec := httptest.NewRecorder()
-	h.MfgPartUpdate(rec, withIDAndMidID(postForm(fmt.Sprintf("/part/%d/mfg-parts/%d", partID, mid), url.Values{
+	h.MfgPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/mfg-parts/%d", partID, mid), url.Values{
 		"mfg_id":          {strconv.Itoa(newMfgID)},
 		"mfg_part_number": {newMPN},
 		"description":     {"updated description"},
-	}), partID, mid))
+	}), "id", strconv.Itoa(partID), "mid", strconv.Itoa(mid)))
 	assert302(t, "MfgPartUpdate", rec)
 
 	var mpn, desc string
@@ -178,8 +166,7 @@ func TestIntegration_MfgPartUpdate(t *testing.T) {
 // TestIntegration_MfgPartUpdate_MissingRequired verifies the required-fields
 // guard re-renders without writing (#817).
 func TestIntegration_MfgPartUpdate_MissingRequired(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -197,10 +184,10 @@ func TestIntegration_MfgPartUpdate_MissingRequired(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	h.MfgPartUpdate(rec, withIDAndMidID(postForm(fmt.Sprintf("/part/%d/mfg-parts/%d", partID, mid), url.Values{
+	h.MfgPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/mfg-parts/%d", partID, mid), url.Values{
 		"mfg_id":          {strconv.Itoa(mfgID)},
 		"mfg_part_number": {""},
-	}), partID, mid))
+	}), "id", strconv.Itoa(partID), "mid", strconv.Itoa(mid)))
 	assertStatus(t, "MfgPartUpdate missing required", rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), "Manufacturer and MPN are required") {
 		t.Errorf("MfgPartUpdate missing required: body missing %q", "Manufacturer and MPN are required")
@@ -221,8 +208,7 @@ func TestIntegration_MfgPartUpdate_MissingRequired(t *testing.T) {
 // UPDATE's part_id mismatch is a silent no-op (no rows-affected check), not a
 // cross-part write (#817).
 func TestIntegration_MfgPartUpdate_WrongPartScope(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -242,10 +228,10 @@ func TestIntegration_MfgPartUpdate_WrongPartScope(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	h.MfgPartUpdate(rec, withIDAndMidID(postForm(fmt.Sprintf("/part/%d/mfg-parts/%d", otherPartID, mid), url.Values{
+	h.MfgPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/mfg-parts/%d", otherPartID, mid), url.Values{
 		"mfg_id":          {strconv.Itoa(mfgID)},
 		"mfg_part_number": {smokeUniq("SMOKE-MPN-SHOULDNOTAPPLY")},
-	}), otherPartID, mid))
+	}), "id", strconv.Itoa(otherPartID), "mid", strconv.Itoa(mid)))
 	assert302(t, "MfgPartUpdate wrong part scope", rec)
 
 	var after string
@@ -275,8 +261,7 @@ func deleteMfgParts(ctx context.Context, h *Handler, partID int) {
 // TestIntegration_MfgPartCreate pins MfgPartCreate's stored row: trimmed MPN
 // and description, the part and manufacturer ids, and is_active (#220).
 func TestIntegration_MfgPartCreate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -310,8 +295,7 @@ func TestIntegration_MfgPartCreate(t *testing.T) {
 // TestIntegration_MfgPartCreate_EmptyDescription pins that a blank description
 // is stored as an empty string rather than NULL (#220).
 func TestIntegration_MfgPartCreate_EmptyDescription(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -341,8 +325,7 @@ func TestIntegration_MfgPartCreate_EmptyDescription(t *testing.T) {
 // TestIntegration_MfgPartCreate_MissingRequired verifies the required-fields
 // guard re-renders without inserting (#220).
 func TestIntegration_MfgPartCreate_MissingRequired(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -374,8 +357,7 @@ func TestIntegration_MfgPartCreate_MissingRequired(t *testing.T) {
 // TestIntegration_MfgPartCreate_Duplicate verifies UQ_mfg_part_combo surfaces
 // as a re-rendered error and leaves one active row (#220).
 func TestIntegration_MfgPartCreate_Duplicate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -409,8 +391,7 @@ func TestIntegration_MfgPartCreate_Duplicate(t *testing.T) {
 // TestIntegration_MfgPartDelete_WrongPartScope documents current behavior: a
 // delete under the wrong part id is a silent no-op (#220).
 func TestIntegration_MfgPartDelete_WrongPartScope(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -423,7 +404,7 @@ func TestIntegration_MfgPartDelete_WrongPartScope(t *testing.T) {
 	defer mpc()
 
 	rec := httptest.NewRecorder()
-	h.MfgPartDelete(rec, withIDAndMidID(postForm(fmt.Sprintf("/part/%d/mfg-parts/%d/delete", otherPartID, mid), nil), otherPartID, mid))
+	h.MfgPartDelete(rec, withPath(postForm(fmt.Sprintf("/part/%d/mfg-parts/%d/delete", otherPartID, mid), nil), "id", strconv.Itoa(otherPartID), "mid", strconv.Itoa(mid)))
 	assert302(t, "MfgPartDelete wrong part scope", rec)
 
 	var active bool
@@ -440,8 +421,7 @@ func TestIntegration_MfgPartDelete_WrongPartScope(t *testing.T) {
 // TestIntegration_MfgPartDelete verifies the soft-delete only affects the
 // targeted row, not a sibling mfg_part on the same part (#817).
 func TestIntegration_MfgPartDelete(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -456,7 +436,7 @@ func TestIntegration_MfgPartDelete(t *testing.T) {
 	defer mpc2()
 
 	rec := httptest.NewRecorder()
-	h.MfgPartDelete(rec, withIDAndMidID(postForm(fmt.Sprintf("/part/%d/mfg-parts/%d/delete", partID, mid1), nil), partID, mid1))
+	h.MfgPartDelete(rec, withPath(postForm(fmt.Sprintf("/part/%d/mfg-parts/%d/delete", partID, mid1), nil), "id", strconv.Itoa(partID), "mid", strconv.Itoa(mid1)))
 	assert302(t, "MfgPartDelete", rec)
 
 	var active1, active2 bool

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -105,7 +106,7 @@ func recGet(h http.HandlerFunc, target string, ids ...int) *httptest.ResponseRec
 	case 1:
 		req = withID(req, ids[0])
 	case 2:
-		req = withIDAndTestID(req, ids[0], ids[1])
+		req = withPath(req, "id", strconv.Itoa(ids[0]), "testID", strconv.Itoa(ids[1]))
 	}
 	rec := httptest.NewRecorder()
 	h(rec, req)
@@ -147,8 +148,7 @@ func recIDs(rows []recRow) []int {
 }
 
 func TestIntegration_RecordsReads_RecordsRows(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recSetup(t, h)
 
 	rows := recRows(t, recGet(h.RecordsRows, "/api/forms/x/records/rows", f.formID))
@@ -175,8 +175,7 @@ func TestIntegration_RecordsReads_RecordsRows(t *testing.T) {
 
 // A record with NULL text columns currently 500s the whole list (Scan into a plain string).
 func TestIntegration_RecordsReads_RecordsRowsNullColumns(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	repInsert(t, h, `INSERT INTO form_record (form_id, is_active) VALUES ($1, TRUE) RETURNING id`,
 		[]any{f.formID}, `DELETE FROM form_record WHERE id=$1`)
@@ -192,8 +191,7 @@ func TestIntegration_RecordsReads_RecordsRowsNullColumns(t *testing.T) {
 }
 
 func TestIntegration_RecordsReads_RecordsListPage(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recSetup(t, h)
 
 	rec := recGet(h.RecordsList, "/forms/x/records?locked=3", f.formID)
@@ -215,8 +213,7 @@ func TestIntegration_RecordsReads_RecordsListPage(t *testing.T) {
 }
 
 func TestIntegration_RecordsReads_FormsList(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	_, inactivePN := repPart(t, h, "FORM")
 
@@ -230,8 +227,7 @@ func TestIntegration_RecordsReads_FormsList(t *testing.T) {
 }
 
 func TestIntegration_RecordsReads_ScopedRecords(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recSetup(t, h)
 
 	// Part scope: records whose part_id is the assembly, newest first, across forms.
@@ -243,7 +239,7 @@ func TestIntegration_RecordsReads_ScopedRecords(t *testing.T) {
 		t.Errorf("row = %+v", rows[1])
 	}
 	// Lot scope: only the record linked to the lot.
-	req := withIDAndLotID(httptest.NewRequest(http.MethodGet, "/x", nil), f.asmID, f.lotID)
+	req := withPath(httptest.NewRequest(http.MethodGet, "/x", nil), "id", strconv.Itoa(f.asmID), "lotID", strconv.Itoa(f.lotID))
 	rec := httptest.NewRecorder()
 	h.LotRecordsRows(rec, req)
 	if got := recIDs(recRows(t, rec)); len(got) != 1 || got[0] != f.rA {
@@ -259,8 +255,7 @@ func TestIntegration_RecordsReads_ScopedRecords(t *testing.T) {
 }
 
 func TestIntegration_RecordsReads_RecordDetail(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recSetup(t, h)
 
 	ev1 := repInsert(t, h, `INSERT INTO record_events (form_record_id, event_type, username, event_date, comments)
@@ -300,8 +295,7 @@ func TestIntegration_RecordsReads_RecordDetail(t *testing.T) {
 
 // A record with NULL text columns currently 500s the detail page.
 func TestIntegration_RecordsReads_RecordDetailNullColumns(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	id := repInsert(t, h, `INSERT INTO form_record (form_id, is_active) VALUES ($1, TRUE) RETURNING id`,
 		[]any{f.formID}, `DELETE FROM form_record WHERE id=$1`)
@@ -311,8 +305,7 @@ func TestIntegration_RecordsReads_RecordDetailNullColumns(t *testing.T) {
 }
 
 func TestIntegration_RecordsReads_RecordPrintAndEdit(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recSetup(t, h)
 
 	body := recGet(h.RecordPrint, "/records/x/print", f.rA).Body.String()
@@ -344,8 +337,7 @@ func TestIntegration_RecordsReads_RecordPrintAndEdit(t *testing.T) {
 }
 
 func TestIntegration_RecordsReads_NewRecord(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recSetup(t, h)
 
 	body := recGet(h.NewRecord, "/forms/x/records/new", f.formID).Body.String()
@@ -366,8 +358,7 @@ func TestIntegration_RecordsReads_NewRecord(t *testing.T) {
 }
 
 func TestIntegration_RecordsReads_TestReport(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recSetup(t, h)
 
 	body := recGet(h.TestReport, "/forms/x/tests/y/report", f.formID, f.s2).Body.String()
@@ -420,8 +411,7 @@ func TestIntegration_RecordsReads_TestReport(t *testing.T) {
 }
 
 func TestIntegration_RecordsReads_YieldAndFailureModesDateRange(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recSetup(t, h)
 
 	total := regexp.MustCompile(`fs-3 fw-bold[a-z -]*">(\d+)</span>`)
@@ -474,8 +464,7 @@ func TestIntegration_RecordsReads_YieldAndFailureModesDateRange(t *testing.T) {
 // A result whose form_row_id has no parameter text anywhere gives a NULL step label; the row is
 // currently dropped silently (Scan into a plain string, error swallowed).
 func TestIntegration_RecordsReads_FailureModesNullParameter(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	rid := recRecord(t, h, f, nil, "1", "2026-07-01 10:00", "x", false, true, 1)
 	repExec(t, h, `INSERT INTO result (form_record_id, form_row_id, type, pass_fail) VALUES ($1,$2,0,FALSE)`, rid, f.s2)
@@ -487,8 +476,7 @@ func TestIntegration_RecordsReads_FailureModesNullParameter(t *testing.T) {
 }
 
 func TestIntegration_RecordsReads_FormPickers(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recSetup(t, h)
 	_, freePN := repPart(t, h, "FORM")
 
@@ -510,8 +498,7 @@ func TestIntegration_RecordsReads_FormPickers(t *testing.T) {
 
 // Steps of a form, unchanged (no timestamps compared): both def pages and the header fields.
 func TestIntegration_RecordsReads_FormDefPages(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recSetup(t, h)
 	repExec(t, h, `UPDATE form_row SET archived=TRUE WHERE id=$1`, f.s3)
 
@@ -535,8 +522,7 @@ func TestIntegration_RecordsReads_FormDefPages(t *testing.T) {
 }
 
 func TestIntegration_RecordsReads_FormDefTimeline(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recSetup(t, h)
 	// Two history rows on two days for one step, one for another on the first day.
 	for _, c := range [][]any{{f.s2, "2026-07-01 12:00+00"}, {f.s3, "2026-07-01 13:00+00"}, {f.s2, "2026-07-05 12:00+00"}} {

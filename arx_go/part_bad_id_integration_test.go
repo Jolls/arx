@@ -12,8 +12,7 @@ import (
 
 // Non-numeric secondary path ids on part pages render the 404 page (#510).
 func TestIntegration_PartPages_BadSecondaryID_Is404Page(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	// A seeded part whose category shows each tab.
 	partFor := map[string]string{"lots": "3007", "units": "3013", "pricing": "3002", "mfg-parts": "3002", "suppliers": "3002"}
 	rows := []partGateRow{
@@ -36,8 +35,7 @@ func TestIntegration_PartPages_BadSecondaryID_Is404Page(t *testing.T) {
 
 // Non-numeric path ids on part JSON endpoints return 404 {"error":"Not found"} (#510).
 func TestIntegration_PartAPIs_BadID_Is404JSON(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	for _, c := range []struct {
 		name   string
 		fn     http.HandlerFunc

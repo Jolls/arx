@@ -4,23 +4,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.8.141] - 2026-12-17
+## [0.8.142] - 2026-12-17
 ### Changed
 - The BOM cost engine moves from `arx_go/parts.go` into `internal/parts/cost.go`: the per-line leaf cost, the memoized cost rollup and the qty-break-aware cost to build N, now `parts.LeafCost`, `Service.RollupCost` and `Service.BuildCost`. Build cost picks tiers straight from the `PriceTier` rows. The unit tests move with it, unchanged apart from names ([#523](https://github.com/Jolls/arx/issues/523))
 
-## [0.8.140] - 2026-12-17
+## [0.8.141] - 2026-12-17
 ### Changed
 - Parts use one type per entity: `Part`, `Category` (with its embedded `CategoryTabs`), `BOMItem`, `Attachment`, `BaseNumberConfig` and the `Show*` tab methods move from `arx_go/models` into `internal/parts`, and `models/part.go` and `models/price.go` are deleted. The part, category and price copy helpers (`partInput`, `modelCategory`, `serviceCategory`, `modelPrice`) are gone, the where-used page renders the service rows directly, and `IsLotTracked` is now a method on `TrackingMode`, not a stored flag. A new render test executes the part summary, details, edit, BOM, where-used, pricing and attachments pages ([#523](https://github.com/Jolls/arx/issues/523))
 
-## [0.8.139] - 2026-12-17
+## [0.8.140] - 2026-12-17
 ### Changed
 - The PO lifecycle rules live in `internal/purchasing/lifecycle.go`: the transition table, the send-requires-approval gate, `ResetApproval`, and `ChangeStatus`, which the status-change and receive handlers now share. The unused `LockPOStatus` query is gone ([#522](https://github.com/Jolls/arx/issues/522))
 ### Fixed
 - Converting an RFQ checks that its base PO number is free inside the transaction, after the locks, so a clash shows "PO number is already in use" instead of a raw database error ([#522](https://github.com/Jolls/arx/issues/522))
 
-## [0.8.138] - 2026-12-17
+## [0.8.139] - 2026-12-17
 ### Changed
 - Purchasing and contacts use one type per entity: `purchasing.PO`, `POLine`, `Supplier` and the other row types are aliases of the sqlc rows (sibling queries line up through per-query `AS` aliases), and about 20 copy loops are gone. `models.PurchaseOrder`, `models.PurchaseOrderLine`, `models.Supplier`, `models.SupplierPart` and the handler-side `ContactSummary` are deleted. `PO.SupplierID` is now a plain `int`, matching its `NOT NULL` column. New render tests execute the PO, supplier, contact and part-orders pages ([#521](https://github.com/Jolls/arx/issues/521))
+
+## [0.8.138] - 2026-12-17
+### Changed
+- Integration tests reorganised: harness in integration_testutil_test.go, tests split by domain, liveHandler returns only the handler and closes its own connection, shared part/user seed helpers and a `withPath` request builder, duplicate tests table-driven ([#515](https://github.com/Jolls/arx/issues/515))
 
 ## [0.8.137] - 2026-12-17
 ### Changed

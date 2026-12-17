@@ -112,8 +112,7 @@ func (p parallelPage) get(ctx context.Context, h *Handler) *httptest.ResponseRec
 }
 
 func TestIntegration_ParallelPages_ErrorBehaviour(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 
 	type row struct {
 		page   parallelPage
@@ -217,8 +216,7 @@ func TestIntegration_ParallelPages_ErrorBehaviour(t *testing.T) {
 }
 
 func TestIntegration_ParallelPages_NotFound(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	const missing = "999999999"
 	ctx := context.Background()
 
@@ -237,8 +235,7 @@ func TestIntegration_ParallelPages_NotFound(t *testing.T) {
 }
 
 func TestIntegration_ParallelPages_CanceledRequest(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	rec := pageDashboard.get(ctx, h)
@@ -253,8 +250,7 @@ func TestIntegration_ParallelPages_CanceledRequest(t *testing.T) {
 // One connection is the worst case for a capped pool: a fan-out that held a connection while
 // waiting on another would hit the 30 s deadline here.
 func TestIntegration_ParallelPages_OneConnection(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	h.database().SetMaxOpenConns(1)
 	for _, p := range []parallelPage{pageDashboard, pagePart3005, pageRecord, pageLotTrace, pageUnitTrace, pagePO} {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -269,8 +265,7 @@ func TestIntegration_ParallelPages_OneConnection(t *testing.T) {
 // Critical-path round trips and total queries per page; see the budgets in
 // TestIntegration_RouteRoundTrips.
 func TestIntegration_ParallelPages_Stats(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	for _, c := range []struct {
 		page           parallelPage
 		count, queries int
@@ -295,8 +290,7 @@ func TestIntegration_ParallelPages_Stats(t *testing.T) {
 // Warm connections are the point of the pool: a fan-out's connections must stay idle afterwards
 // rather than being closed down to database/sql's default of 2.
 func TestIntegration_PoolKeepsTwelveIdle(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	db := h.database()
 	var wg sync.WaitGroup
 	for range 12 {
@@ -319,8 +313,7 @@ func TestIntegration_PoolKeepsTwelveIdle(t *testing.T) {
 }
 
 func TestIntegration_PartSummary_RenderedData(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	full, _, _, cleanup := seedPartDetail(t, h)

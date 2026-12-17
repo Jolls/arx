@@ -25,8 +25,7 @@ func poLineRows(t *testing.T, h *Handler, supplierID int) (string, bool) {
 
 // #496: one row per PO line of the vendor, newest PO first (undated first), then line number.
 func TestIntegration_SupplierPOLineRows(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	ctx := context.Background()
 	base := smokeUniq("PL") // purchase_order.number is VARCHAR(32)
 
@@ -57,7 +56,7 @@ func TestIntegration_SupplierPOLineRows(t *testing.T) {
 		scan(c.dst, `INSERT INTO company (name, is_supplier) VALUES ($1, TRUE) RETURNING id`, c.name)
 		companies = append(companies, *c.dst)
 	}
-	scan(&partID, `INSERT INTO part (part_number, description, revision, category) VALUES ($1,'d','A','BUY') RETURNING id`, base+"-P")
+	partID = seedPartRow(t, h, ctx, partSeed{base + "-P", map[string]any{"description": "d", "revision": "A", "category": "BUY"}})
 
 	po := func(key string, company int, ordered, closed, status string, rfq any) int {
 		var id int
@@ -109,16 +108,14 @@ func TestIntegration_SupplierPOLineRows(t *testing.T) {
 }
 
 func TestIntegration_SupplierPOLineRows_Empty(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	if body, ok := poLineRows(t, h, 999999999); ok && body != "[]" {
 		t.Errorf("body = %q, want []", body)
 	}
 }
 
 func TestIntegration_SupplierPartsOrderedPage(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	rec := httptest.NewRecorder()
 	h.SupplierPartsOrdered(rec, withID(getReq("/supplier/1001/parts-ordered"), 1001))
 	if rec.Code != http.StatusOK {
