@@ -180,7 +180,7 @@ func (h *Handler) CheckSchemaVersion(ctx context.Context) {
 // loadCompanyLogo caches the company logo data URI from app_config on the Handler
 // so the hot render path stays DB-free. Safe to call when db is nil.
 func (h *Handler) loadCompanyLogo(ctx context.Context) {
-	logo := h.appConfigGetOr(ctx, "company_logo", "")
+	logo := h.appConfigGetOr(ctx, companyLogoKey, "")
 	h.update(func(s *runtimeState) { s.companyLogo = logo })
 }
 
@@ -188,7 +188,7 @@ func (h *Handler) loadCompanyLogo(ctx context.Context) {
 // app_config onto cfg (issue #60 — shared across every user, unlike a DB
 // password). Safe to call when db is nil.
 func (h *Handler) loadDigiKeyCredentials(ctx context.Context) {
-	id := h.appConfigGetOr(ctx, "digikey_client_id", "")
+	id := h.appConfigGetOr(ctx, digikeyClientIDKey, "")
 	secret := h.appConfigGetOr(ctx, digikeyClientSecretKey, "")
 	h.update(func(s *runtimeState) {
 		s.cfg.DigiKeyClientID = id
