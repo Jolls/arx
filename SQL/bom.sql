@@ -13,4 +13,6 @@ CREATE TABLE bom (
 
 ALTER TABLE bom ADD CONSTRAINT FK_bom_PN_parent    FOREIGN KEY (parent_part_id)    REFERENCES part (id);
 ALTER TABLE bom ADD CONSTRAINT FK_bom_PN_component FOREIGN KEY (component_part_id) REFERENCES part (id);
+CREATE INDEX IX_bom_component_part_id ON bom (component_part_id);  -- FK_bom_PN_component (#520).
+CREATE INDEX IX_bom_parent_part_id ON bom (parent_part_id);  -- FK_bom_PN_parent (#520).
 -- No UNIQUE on (parent_part_id, line_number) - item numbers are user-assigned.

@@ -15,3 +15,4 @@ CREATE TABLE record_event_results (
   pass_fail     BOOLEAN,                   -- TRUE = PASS, FALSE = FAIL, NULL = not evaluated.
   comment       VARCHAR(255)
 );
+CREATE INDEX IX_record_event_results_event_id ON record_event_results (event_id);  -- record_event_results_event_id_fkey (#520).

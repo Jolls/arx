@@ -21,3 +21,4 @@ CREATE TABLE form (
 );
 
 ALTER TABLE form ADD CONSTRAINT FK_form_part FOREIGN KEY (part_number_id) REFERENCES part (id); -- #744: was a logical reference.
+CREATE INDEX IX_form_part_number_id ON form (part_number_id);  -- FK_form_part (#520).

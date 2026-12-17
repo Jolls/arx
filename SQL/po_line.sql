@@ -23,3 +23,5 @@ CREATE TABLE po_line (
 
 ALTER TABLE po_line ADD CONSTRAINT FK_po_line_po   FOREIGN KEY (po_id)   REFERENCES purchase_order (id);
 ALTER TABLE po_line ADD CONSTRAINT FK_po_line_part FOREIGN KEY (part_id) REFERENCES part (id);
+CREATE INDEX IX_po_line_part_id ON po_line (part_id);  -- FK_po_line_part (#520).
+CREATE INDEX IX_po_line_po_id ON po_line (po_id);  -- FK_po_line_po (#520).

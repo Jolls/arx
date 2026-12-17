@@ -22,6 +22,7 @@ CREATE TABLE lot (
 
 ALTER TABLE lot ADD CONSTRAINT FK_lot_part    FOREIGN KEY (part_id)    REFERENCES part (id);
 ALTER TABLE lot ADD CONSTRAINT FK_lot_po_line FOREIGN KEY (po_line_id) REFERENCES po_line (id);
+CREATE INDEX IX_lot_po_line_id ON lot (po_line_id);  -- FK_lot_po_line (#520).
 CREATE INDEX IX_lot_part ON lot (part_id, is_active);
 
 -- Wire the lot_id references other tables carry, now that lot exists (added here so
