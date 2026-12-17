@@ -1,6 +1,6 @@
 -- users: accounts, admin toggles and per-user preferences (#190, #251, #247). Sessions and CSRF live
--- in the signed cookie, not the DB, so this is the whole auth data layer. Password hashing stays in
--- the handler; these queries only store and return hashes.
+-- in the signed cookie, not the DB, so this is the whole auth data layer. Password hashing and
+-- checking live in auth.Service (#513); these queries only store and return hashes.
 
 -- name: GetActiveUserByID :one
 SELECT id, username, display_name, can_approve_po, can_approve_records, is_admin,

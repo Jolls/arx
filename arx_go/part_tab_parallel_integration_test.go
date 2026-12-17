@@ -38,7 +38,7 @@ var partTabs = []partTab{
 	{"where-used", func(h *Handler) http.HandlerFunc { return h.PartWhereUsed }, "where-used", 3002, "ListWhereUsed", "Error retrieving where-used", false, 1, 2},
 	{"records", func(h *Handler) http.HandlerFunc { return h.PartRecords }, "records", 3005, "ListRecordTypes", "Error retrieving record types", false, 1, 2},
 	{"transactions", func(h *Handler) http.HandlerFunc { return h.PartTransactions }, "transactions", 3005, "ListPartLedger", "Error retrieving transactions", true, 1, 3},
-	{"units", func(h *Handler) http.HandlerFunc { return h.PartUnits }, "units", 3005, "ListPartUnits", "Error retrieving units", true, 1, 2},
+	{"units", func(h *Handler) http.HandlerFunc { return h.PartUnits }, "units", 3005, "ListUnits", "Error retrieving units", true, 1, 2},
 	{"lots", func(h *Handler) http.HandlerFunc { return h.PartLots }, "lots", 3012, "ListLots", "Error retrieving lots", true, 2, 3},
 	{"pricing", func(h *Handler) http.HandlerFunc { return h.PartPricing }, "pricing", 3002, "ListPartPrices", "Error retrieving pricing", true, 2, 3},
 	{"mfg-parts", func(h *Handler) http.HandlerFunc { return h.PartMfgParts }, "mfg-parts", 3002, "ListMfgParts", "Error retrieving manufacturer parts", true, 3, 4},

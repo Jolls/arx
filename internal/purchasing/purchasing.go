@@ -645,11 +645,11 @@ func (s *Service) NextPONumber(ctx context.Context) (string, error) {
 	return s.q.NextPONumber(ctx)
 }
 
-// CreatePO inserts po (number, status, is_active and the editable header
-// fields; DatePrinted is ignored) with a zero total and returns its id.
+// CreatePO inserts po (number, status and the editable header
+// fields; is_active is derived from status in SQL; DatePrinted is ignored) with a zero total and returns its id.
 func (s *Service) CreatePO(ctx context.Context, po PO) (int, error) {
 	return s.q.CreatePO(ctx, dbq.CreatePOParams{
-		Number: po.Number, Status: po.Status, IsActive: po.IsActive, Orderer: po.Orderer, AccountID: po.AccountID,
+		Number: po.Number, Status: po.Status, Orderer: po.Orderer, AccountID: po.AccountID,
 		SupplierID: po.SupplierID, SupplierName: po.SupplierName, SupplierContact: po.SupplierContact,
 		SupplierEmail: po.SupplierEmail, SupplierAddress: po.SupplierAddress, SupplierCity: po.SupplierCity,
 		SupplierState: po.SupplierState, SupplierZipcode: po.SupplierZipcode, SupplierCountry: po.SupplierCountry,
@@ -737,10 +737,10 @@ func (s *Service) DeletePOLine(ctx context.Context, poID, id int) error {
 	return s.q.DeletePOLine(ctx, dbq.DeletePOLineParams{ID: id, PoID: poID})
 }
 
-// SetPOStatus moves PO id from from to to (with isActive) and bumps
+// SetPOStatus moves PO id from from to to (is_active follows to in SQL) and bumps
 // date_modified; closing sets date_closed to today if unset, reopening from closed clears it.
-func (s *Service) SetPOStatus(ctx context.Context, id int, from, to string, isActive bool, today time.Time) error {
-	return s.q.SetPOStatus(ctx, dbq.SetPOStatusParams{ToStatus: to, IsActive: isActive, FromStatus: from, ID: id, Today: today})
+func (s *Service) SetPOStatus(ctx context.Context, id int, from, to string, today time.Time) error {
+	return s.q.SetPOStatus(ctx, dbq.SetPOStatusParams{ToStatus: to, FromStatus: from, ID: id, Today: today})
 }
 
 // SetPOApproval sets PO id's approval_status.

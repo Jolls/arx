@@ -1,12 +1,14 @@
 // Package auth is the users data layer (#190, #251): typed access to the users table via the
-// sqlc-generated queries in auth.sql. Password hashing and session handling stay in the handlers;
-// this package only stores and returns hashes.
+// sqlc-generated queries in auth.sql, plus password hashing and checking (bcrypt, #513). The
+// password hash never leaves this package. Session handling stays in the handlers.
 package auth
 
 import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"golang.org/x/crypto/bcrypt"
 
 	"arx/internal/dbq"
 )
@@ -75,26 +77,53 @@ func (s *Service) ByID(ctx context.Context, id int) (*User, error) {
 	}, nil
 }
 
-// ByUsername returns the active user (only the login fields filled) and their password hash, or
-// (nil, "", nil) when the username is unknown or the user is inactive. Matching is exact.
-func (s *Service) ByUsername(ctx context.Context, username string) (*User, string, error) {
+// ByUsername returns the active user (only the login fields filled), or (nil, nil) when the
+// username is unknown or the user is inactive. Matching is exact.
+func (s *Service) ByUsername(ctx context.Context, username string) (*User, error) {
 	r, err := s.q.GetActiveUserByUsername(ctx, username)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	return &User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, DefaultRoute: r.DefaultRoute}, r.PasswordHash, nil
+	return loginUser(r), nil
+}
+
+// loginUser maps a GetActiveUserByUsername row to a User with only the login fields filled.
+func loginUser(r dbq.GetActiveUserByUsernameRow) *User {
+	return &User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, DefaultRoute: r.DefaultRoute}
+}
+
+// Authenticate returns the active user (only the login fields filled) when password matches the
+// stored hash, or (nil, nil) for an unknown or inactive username or a wrong password. The error is
+// non-nil only on a DB failure. An unknown username returns without a bcrypt compare.
+func (s *Service) Authenticate(ctx context.Context, username, password string) (*User, error) {
+	r, err := s.q.GetActiveUserByUsername(ctx, username)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if bcrypt.CompareHashAndPassword([]byte(r.PasswordHash), []byte(password)) != nil {
+		return nil, nil
+	}
+	return loginUser(r), nil
 }
 
 // CountActive returns the number of active users; 0 means first run (bootstrap admin).
 func (s *Service) CountActive(ctx context.Context) (int, error) { return s.q.CountActiveUsers(ctx) }
 
-// Create inserts a user with an already-hashed password.
-func (s *Service) Create(ctx context.Context, username, displayName, passwordHash string, admin bool) error {
+// Create hashes password (bcrypt, DefaultCost) and inserts the user. A password bcrypt refuses
+// (over 72 bytes) returns its error and inserts nothing.
+func (s *Service) Create(ctx context.Context, username, displayName, password string, admin bool) error {
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
 	return s.q.CreateUser(ctx, dbq.CreateUserParams{
-		Username: username, DisplayName: displayName, PasswordHash: passwordHash, IsAdmin: admin,
+		Username: username, DisplayName: displayName, PasswordHash: string(hash), IsAdmin: admin,
 	})
 }
 
@@ -114,9 +143,14 @@ func (s *Service) List(ctx context.Context) ([]Listed, error) {
 	return out, nil
 }
 
-// SetPassword stores a new password hash. An unknown id updates nothing and is not an error.
-func (s *Service) SetPassword(ctx context.Context, id int, hash string) error {
-	return s.q.SetUserPassword(ctx, dbq.SetUserPasswordParams{PasswordHash: hash, ID: id})
+// SetPassword hashes password (bcrypt, DefaultCost) and stores it. A password bcrypt refuses (over
+// 72 bytes) returns its error and updates nothing. An unknown id updates nothing and is not an error.
+func (s *Service) SetPassword(ctx context.Context, id int, password string) error {
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	return s.q.SetUserPassword(ctx, dbq.SetUserPasswordParams{PasswordHash: string(hash), ID: id})
 }
 
 // The toggles flip one flag and bump updated_at. An unknown id updates nothing and is not an error.

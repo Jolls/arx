@@ -321,7 +321,7 @@ func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup
 
 	now := h.userNow(r)
 	zero := decimal.Zero
-	rfq := purchasing.PO{Number: number, Status: "rfq", IsActive: statusIsActive("rfq"), Orderer: po.Orderer,
+	rfq := purchasing.PO{Number: number, Status: "rfq", Orderer: po.Orderer,
 		SupplierID: &g.SupplierID, SupplierName: g.SupplierName, SupplierContact: sc.DisplayName, SupplierEmail: sc.Email,
 		SupplierAddress: sc.Address, SupplierCity: sc.City, SupplierState: sc.State, SupplierZipcode: sc.Zipcode,
 		SupplierCountry: sc.Country, SupplierPhoneNumber: sc.Phone, SupplierFaxNumber: sc.Fax,

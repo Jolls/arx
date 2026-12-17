@@ -195,16 +195,25 @@ type LotRow struct {
 	PoNumber        string // "" for lots not received against a PO line
 }
 
-func (s *Service) listLots(ctx context.Context, partID, n *int) ([]LotRow, error) {
-	rows, err := s.q.ListLots(ctx, dbq.ListLotsParams{PartID: partID, N: n})
+// queryLots runs ListLots; a nil filter is off. total is the matching count before n applies (0 when no rows).
+func (s *Service) queryLots(ctx context.Context, id, partID, n *int) (lots []LotRow, total int, err error) {
+	rows, err := s.q.ListLots(ctx, dbq.ListLotsParams{ID: id, PartID: partID, N: n})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	out := make([]LotRow, len(rows))
+	lots = make([]LotRow, len(rows))
 	for i, r := range rows {
-		out[i] = LotRow(r)
+		total = r.TotalCount
+		lots[i] = LotRow{ID: r.ID, LotNumber: r.LotNumber, VendorLot: r.VendorLot, PartID: r.PartID, PartNumber: r.PartNumber,
+			PartDescription: r.PartDescription, LotDescription: r.LotDescription, Notes: r.Notes, CreatedAt: r.CreatedAt,
+			IsActive: r.IsActive, PoNumber: r.PoNumber}
 	}
-	return out, nil
+	return lots, total, nil
+}
+
+func (s *Service) listLots(ctx context.Context, partID, n *int) ([]LotRow, error) {
+	lots, _, err := s.queryLots(ctx, nil, partID, n)
+	return lots, err
 }
 
 // ListPartLots returns every lot of a part, newest first.
@@ -214,19 +223,7 @@ func (s *Service) ListPartLots(ctx context.Context, partID int) ([]LotRow, error
 
 // ListRecentPartLots returns a part's n newest lots and its total lot count.
 func (s *Service) ListRecentPartLots(ctx context.Context, partID, n int) ([]LotRow, int, error) {
-	rows, err := s.q.ListRecentPartLots(ctx, dbq.ListRecentPartLotsParams{PartID: partID, N: n})
-	if err != nil {
-		return nil, 0, err
-	}
-	total := 0
-	out := make([]LotRow, len(rows))
-	for i, r := range rows {
-		total = r.TotalCount
-		out[i] = LotRow{ID: r.ID, LotNumber: r.LotNumber, VendorLot: r.VendorLot, PartID: r.PartID, PartNumber: r.PartNumber,
-			PartDescription: r.PartDescription, LotDescription: r.LotDescription, Notes: r.Notes, CreatedAt: r.CreatedAt,
-			IsActive: r.IsActive, PoNumber: r.PoNumber}
-	}
-	return out, total, nil
+	return s.queryLots(ctx, nil, &partID, &n)
 }
 
 // ListAllLots returns every lot of every part, newest first.
@@ -241,14 +238,11 @@ func (s *Service) ListRecentLots(ctx context.Context, n int) ([]LotRow, error) {
 
 // GetLot loads one lot; found is false (nil error) when it does not exist.
 func (s *Service) GetLot(ctx context.Context, id int) (lot LotRow, found bool, err error) {
-	r, err := s.q.GetLot(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return LotRow{}, false, nil
-	}
-	if err != nil {
+	lots, _, err := s.queryLots(ctx, &id, nil, nil)
+	if err != nil || len(lots) == 0 {
 		return LotRow{}, false, err
 	}
-	return LotRow(r), true, nil
+	return lots[0], true, nil
 }
 
 // UpdateLot saves a lot's description, vendor lot and notes (blank vendor lot / notes → NULL).
@@ -456,72 +450,52 @@ func (u UnitRow) BuildIDVal() int {
 	return 0
 }
 
+// queryUnits runs ListUnits; a nil filter is off. total is the matching count before n applies (0 when no rows).
+func (s *Service) queryUnits(ctx context.Context, id, partID, lotID, n *int) (units []UnitRow, total int, err error) {
+	rows, err := s.q.ListUnits(ctx, dbq.ListUnitsParams{ID: id, PartID: partID, LotID: lotID, N: n})
+	if err != nil {
+		return nil, 0, err
+	}
+	units = make([]UnitRow, len(rows))
+	for i, r := range rows {
+		total = r.TotalCount
+		units[i] = UnitRow{ID: r.ID, SerialNumber: r.SerialNumber, PartID: r.PartID, PartNumber: r.PartNumber,
+			PartDescription: r.PartDescription, LotID: r.LotID, LotNumber: r.LotNumber, BuildID: r.BuildID,
+			IsActive: r.IsActive, CreatedAt: r.CreatedAt, Source: r.Source}
+	}
+	return units, total, nil
+}
+
 // ListPartUnits returns every unit of a part, newest first.
 func (s *Service) ListPartUnits(ctx context.Context, partID int) ([]UnitRow, error) {
-	rows, err := s.q.ListPartUnits(ctx, partID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]UnitRow, len(rows))
-	for i, r := range rows {
-		out[i] = UnitRow(r)
-	}
-	return out, nil
+	units, _, err := s.queryUnits(ctx, nil, &partID, nil, nil)
+	return units, err
 }
 
 // ListLotUnits returns the units that live in a lot, newest first.
 func (s *Service) ListLotUnits(ctx context.Context, lotID int) ([]UnitRow, error) {
-	rows, err := s.q.ListLotUnits(ctx, &lotID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]UnitRow, len(rows))
-	for i, r := range rows {
-		out[i] = UnitRow(r)
-	}
-	return out, nil
+	units, _, err := s.queryUnits(ctx, nil, nil, &lotID, nil)
+	return units, err
 }
 
 // ListRecentPartUnits returns a part's n newest units and its total unit count.
 func (s *Service) ListRecentPartUnits(ctx context.Context, partID, n int) ([]UnitRow, int, error) {
-	rows, err := s.q.ListRecentPartUnits(ctx, dbq.ListRecentPartUnitsParams{PartID: partID, N: n})
-	if err != nil {
-		return nil, 0, err
-	}
-	total := 0
-	out := make([]UnitRow, len(rows))
-	for i, r := range rows {
-		total = r.TotalCount
-		out[i] = UnitRow{ID: r.ID, SerialNumber: r.SerialNumber, PartID: r.PartID, PartNumber: r.PartNumber,
-			PartDescription: r.PartDescription, LotID: r.LotID, LotNumber: r.LotNumber, BuildID: r.BuildID,
-			IsActive: r.IsActive, CreatedAt: r.CreatedAt, Source: r.Source}
-	}
-	return out, total, nil
+	return s.queryUnits(ctx, nil, &partID, nil, &n)
 }
 
 // ListAllUnits returns every unit of every part, newest first.
 func (s *Service) ListAllUnits(ctx context.Context) ([]UnitRow, error) {
-	rows, err := s.q.ListAllUnits(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]UnitRow, len(rows))
-	for i, r := range rows {
-		out[i] = UnitRow(r)
-	}
-	return out, nil
+	units, _, err := s.queryUnits(ctx, nil, nil, nil, nil)
+	return units, err
 }
 
 // GetUnit loads one unit; found is false (nil error) when it does not exist.
 func (s *Service) GetUnit(ctx context.Context, id int) (unit UnitRow, found bool, err error) {
-	r, err := s.q.GetUnit(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return UnitRow{}, false, nil
-	}
-	if err != nil {
+	units, _, err := s.queryUnits(ctx, &id, nil, nil, nil)
+	if err != nil || len(units) == 0 {
 		return UnitRow{}, false, err
 	}
-	return UnitRow(r), true, nil
+	return units[0], true, nil
 }
 
 // CountPartBuilds returns the total number of builds of a part.
@@ -678,9 +652,8 @@ func (b BuildListRow) OutputLotIDVal() int {
 	return 0
 }
 
-// ListAllBuilds returns every build of every part, newest first.
-func (s *Service) ListAllBuilds(ctx context.Context) ([]BuildListRow, error) {
-	rows, err := s.q.ListAllBuilds(ctx)
+func (s *Service) listBuilds(ctx context.Context, n *int) ([]BuildListRow, error) {
+	rows, err := s.q.ListBuilds(ctx, n)
 	if err != nil {
 		return nil, err
 	}
@@ -691,17 +664,14 @@ func (s *Service) ListAllBuilds(ctx context.Context) ([]BuildListRow, error) {
 	return out, nil
 }
 
+// ListAllBuilds returns every build of every part, newest first.
+func (s *Service) ListAllBuilds(ctx context.Context) ([]BuildListRow, error) {
+	return s.listBuilds(ctx, nil)
+}
+
 // ListRecentBuilds returns the n newest builds of every part.
 func (s *Service) ListRecentBuilds(ctx context.Context, n int) ([]BuildListRow, error) {
-	rows, err := s.q.ListRecentBuilds(ctx, n)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]BuildListRow, len(rows))
-	for i, r := range rows {
-		out[i] = BuildListRow{r.ID, r.PartID, r.PartNumber, r.PartDescription, r.Qty, r.BuildDate, r.OutputLotID, r.LotNumber, r.Note}
-	}
-	return out, nil
+	return s.listBuilds(ctx, &n)
 }
 
 // BuildDetail is one build with its part and (nullable) output lot, for the build popout.

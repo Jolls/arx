@@ -2808,6 +2808,48 @@ func TestIntegration_SettingsUsersResetPassword_EmptyPassword(t *testing.T) {
 	}
 }
 
+// A password bcrypt refuses (over 72 bytes) gets the reset-failed redirect, not
+// a bare 500, and leaves the hash alone (#513).
+func TestIntegration_SettingsUsersResetPassword_TooLongPassword(t *testing.T) {
+	h, cleanup := liveHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	username := "itest-resetpw-long-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := h.createUser(ctx, username, "Integration Test User", "old-password", false); err != nil {
+		t.Fatalf("createUser: %v", err)
+	}
+	var userID int
+	var beforeHash string
+	if err := h.queryRowContext(ctx,
+		`SELECT id, password_hash FROM users WHERE username=$1`, username,
+	).Scan(&userID, &beforeHash); err != nil {
+		t.Fatalf("look up created user: %v", err)
+	}
+	defer func() {
+		_, _ = h.execContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
+	}()
+
+	rec := httptest.NewRecorder()
+	h.SettingsUsersResetPassword(rec, withUserID(adminCtx(postForm(
+		fmt.Sprintf("/settings/users/%d/password", userID), url.Values{"password": {strings.Repeat("x", 73)}},
+	)), userID))
+	assertStatus(t, "SettingsUsersResetPassword(too long)", rec, http.StatusSeeOther)
+	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users&error=could+not+reset+password" {
+		t.Errorf("Location = %q, want /settings?tab=users&error=could+not+reset+password", loc)
+	}
+
+	var afterHash string
+	if err := h.queryRowContext(ctx,
+		`SELECT password_hash FROM users WHERE id=$1`, userID,
+	).Scan(&afterHash); err != nil {
+		t.Fatalf("SELECT password_hash after rejected reset: %v", err)
+	}
+	if afterHash != beforeHash {
+		t.Error("password_hash changed despite the too-long password being rejected")
+	}
+}
+
 // TestIntegration_SettingsUsersToggleActive_Success flips is_active both
 // directions and confirms invalidateUserCache ran on each toggle.
 func TestIntegration_SettingsUsersToggleActive_Success(t *testing.T) {
@@ -7520,7 +7562,7 @@ func TestIntegration_UtilitiesChecksRun(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 	for _, check := range []func(context.Context) (utilCheck, error){
-		h.checkDeadLinks, h.checkOrphanPointers, h.checkSoftDeletedAttachmentPointers, h.checkPOActiveDrift,
+		h.checkDeadLinks, h.checkSoftDeletedAttachmentPointers, h.checkPOActiveDrift,
 	} {
 		if c, err := check(ctx); err != nil {
 			t.Errorf("%s: %v", c.Title, err)

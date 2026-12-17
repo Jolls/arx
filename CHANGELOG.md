@@ -4,9 +4,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.8.132] - 2026-12-16
+## [0.8.134] - 2026-12-16
 ### Changed
 - The main Settings save runs in phases (parse, pin restricted fields, apply, connect and swap, write files, respond) instead of one 266-line handler; the four My Preferences saves share one `savePref` skeleton, and the `company_logo`/`digikey_client_id` `app_config` keys are constants. No behavior change; new unit tests pin the signed-out restricted save ([#525](https://github.com/Jolls/arx/issues/525))
+
+## [0.8.133] - 2026-12-16
+### Changed
+- PO `is_active` is derived from `status` in the `CreatePO`/`SetPOStatus` SQL instead of in Go. The Utilities "Purchase order is_active drift" check now finds mismatches in SQL and stays until older rows are backfilled ([#520](https://github.com/Jolls/arx/issues/520))
+- Inventory queries use `sqlc.narg` filters: `ListUnits`, `ListLots` and `ListBuilds` replace ten near-duplicate queries. Nullable `bool`/`timestamp` columns map to Go pointers, replacing the `nullTime`/`nullBool`/`optBool` helpers ([#520](https://github.com/Jolls/arx/issues/520))
+### Removed
+- The "Orphaned part pointers" Utilities check and its three queries: foreign keys already enforce those columns. Settings → Utilities drops from 8 to 5 round trips ([#520](https://github.com/Jolls/arx/issues/520))
+
+## [0.8.132] - 2026-12-16
+### Changed
+- Password hashing and checking move into `auth.Service`: a new `Authenticate` replaces the inline bcrypt compare in login, `Create`/`SetPassword` take the plaintext password, `ByUsername` no longer returns the password hash, and `arx_go` no longer imports bcrypt ([#513](https://github.com/Jolls/arx/issues/513))
+### Fixed
+- Settings → Users reset password with a password over 72 bytes shows "could not reset password" instead of a bare 500 "hashing error" ([#513](https://github.com/Jolls/arx/issues/513))
 
 ## [0.8.131] - 2026-12-15
 ### Changed

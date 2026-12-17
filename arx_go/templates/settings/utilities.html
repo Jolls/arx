@@ -16,8 +16,8 @@
     <div class="card mb-3">
         <div class="card-header d-flex justify-content-between align-items-center">
             <span>{{.Title}}</span>
-            {{if gt .Count 0}}
-            <span class="badge bg-danger">{{.Count}}</span>
+            {{if .Rows}}
+            <span class="badge bg-danger">{{len .Rows}}</span>
             {{else}}
             <span class="badge bg-success">0</span>
             {{end}}

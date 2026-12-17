@@ -91,29 +91,68 @@ func TestIntegration_AuthUserByUsername(t *testing.T) {
 	route := "/pos"
 	name := smokeUniq("auth-un")
 	id := authUser(t, h, name, true, &route, nil)
-	u, hash, err := h.userByUsername(ctx, name)
+	u, err := h.userByUsername(ctx, name)
 	if err != nil || u == nil {
 		t.Fatalf("userByUsername = %v, %v", u, err)
 	}
-	if u.ID != id || u.Username != name || u.DisplayName != "Auth Fixture" || u.DefaultRoute != "/pos" || hash != "hash-"+name {
-		t.Errorf("userByUsername = %+v hash %q", *u, hash)
+	if u.ID != id || u.Username != name || u.DisplayName != "Auth Fixture" || u.DefaultRoute != "/pos" {
+		t.Errorf("userByUsername = %+v", *u)
 	}
 
 	nullName := smokeUniq("auth-unnull")
 	authUser(t, h, nullName, true, nil, nil)
-	if u, _, err := h.userByUsername(ctx, nullName); err != nil || u == nil || u.DefaultRoute != "" {
+	if u, err := h.userByUsername(ctx, nullName); err != nil || u == nil || u.DefaultRoute != "" {
 		t.Errorf("NULL default_route: %v, %v, want DefaultRoute \"\"", u, err)
 	}
 
 	offName := smokeUniq("auth-unoff")
 	authUser(t, h, offName, false, nil, nil)
-	if u, hash, err := h.userByUsername(ctx, offName); u != nil || hash != "" || err != nil {
-		t.Errorf("inactive userByUsername = %v, %q, %v, want nil", u, hash, err)
+	if u, err := h.userByUsername(ctx, offName); u != nil || err != nil {
+		t.Errorf("inactive userByUsername = %v, %v, want nil", u, err)
 	}
 	// Username match is exact (case-sensitive), which the login throttle key does not mirror.
-	if u, _, err := h.userByUsername(ctx, strings.ToUpper(name)); u != nil || err != nil {
+	if u, err := h.userByUsername(ctx, strings.ToUpper(name)); u != nil || err != nil {
 		t.Errorf("uppercased username matched: %v, %v", u, err)
 	}
+}
+
+// Authenticate returns the login user only for an active user with the right
+// password; every other case is (nil, nil), not an error (#513).
+func TestIntegration_AuthAuthenticate(t *testing.T) {
+	h, done := liveHandler(t)
+	t.Cleanup(done)
+	ctx := context.Background()
+	name := smokeUniq("auth-authn")
+	if err := h.createUser(ctx, name, "Authn", "right-pw", false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { smokeExec(ctx, h, `DELETE FROM users WHERE username=$1`, name) })
+	var id int
+	if err := h.queryRowContext(ctx, `SELECT id FROM users WHERE username=$1`, name).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("correct", func(t *testing.T) {
+		u, err := h.users().Authenticate(ctx, name, "right-pw")
+		if err != nil || u == nil {
+			t.Fatalf("Authenticate = %v, %v", u, err)
+		}
+		if u.ID != id || u.Username != name || u.DisplayName != "Authn" || u.DefaultRoute != "" {
+			t.Errorf("Authenticate = %+v", *u)
+		}
+	})
+	refused := func(t *testing.T, username, password string) {
+		t.Helper()
+		if u, err := h.users().Authenticate(ctx, username, password); u != nil || err != nil {
+			t.Errorf("Authenticate(%q) = %v, %v; want nil, nil", username, u, err)
+		}
+	}
+	t.Run("wrong password", func(t *testing.T) { refused(t, name, "wrong-pw") })
+	t.Run("unknown user", func(t *testing.T) { refused(t, smokeUniq("authn-missing"), "right-pw") })
+	t.Run("inactive", func(t *testing.T) { // last: deactivates the fixture user
+		repExec(t, h, `UPDATE users SET is_active=FALSE WHERE id=$1`, id)
+		refused(t, name, "right-pw")
+	})
 }
 
 func TestIntegration_AuthLoginPost_InactiveUserRefused(t *testing.T) {
@@ -134,6 +173,96 @@ func TestIntegration_AuthLoginPost_InactiveUserRefused(t *testing.T) {
 	}
 	if len(rec.Result().Cookies()) != 0 {
 		t.Error("session cookie set for an inactive user")
+	}
+}
+
+// LoginPost's throttle end to end (#513): failures below the cap still get the
+// invalid-credentials error and a success clears the count; at the cap even the
+// right password is refused with the lockout error.
+func TestIntegration_AuthLoginPost_LockoutAndReset(t *testing.T) {
+	h, done := liveHandler(t)
+	t.Cleanup(done)
+	name := smokeUniq("auth-lockout")
+	if err := h.createUser(context.Background(), name, "Lockout", "right-pw", false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { smokeExec(context.Background(), h, `DELETE FROM users WHERE username=$1`, name) })
+
+	login := func(pw string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.LoginPost(rec, postForm("/login", url.Values{"username": {name}, "password": {pw}}))
+		assertStatus(t, "LoginPost", rec, http.StatusSeeOther)
+		return rec
+	}
+
+	for i := 0; i < loginMaxFails-1; i++ {
+		if loc := login("wrong-pw").Header().Get("Location"); loc != "/login?error=invalid+username+or+password" {
+			t.Fatalf("fail %d: Location = %q", i+1, loc)
+		}
+	}
+	if loc := login("right-pw").Header().Get("Location"); loc != "/parts" {
+		t.Fatalf("login below the cap: Location = %q, want /parts", loc)
+	}
+	h.loginMu.Lock()
+	_, tracked := h.loginAttempts[strings.ToLower(name)]
+	h.loginMu.Unlock()
+	if tracked {
+		t.Error("fail count not cleared by a successful login")
+	}
+
+	for i := 0; i < loginMaxFails; i++ {
+		login("wrong-pw")
+	}
+	rec := login("right-pw")
+	if loc := rec.Header().Get("Location"); loc != "/login?error=too+many+attempts,+try+again+shortly" {
+		t.Errorf("locked-out login: Location = %q", loc)
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Error("session cookie set for a locked-out login")
+	}
+}
+
+// A stored hash bcrypt can't parse is bad credentials, not a 500 (#513).
+func TestIntegration_AuthLoginPost_MalformedHashRefused(t *testing.T) {
+	h, done := liveHandler(t)
+	t.Cleanup(done)
+	name := smokeUniq("auth-badhash")
+	authUser(t, h, name, true, nil, nil) // stores the non-bcrypt "hash-"+name
+
+	rec := httptest.NewRecorder()
+	h.LoginPost(rec, postForm("/login", url.Values{"username": {name}, "password": {"hash-" + name}}))
+	assertStatus(t, "LoginPost(malformed hash)", rec, http.StatusSeeOther)
+	if loc := rec.Header().Get("Location"); loc != "/login?error=invalid+username+or+password" {
+		t.Errorf("Location = %q", loc)
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Error("session cookie set for a malformed stored hash")
+	}
+}
+
+// A password bcrypt refuses (over 72 bytes) fails the create with the usual
+// error and inserts nothing (#513).
+func TestIntegration_SettingsUsersCreate_TooLongPassword(t *testing.T) {
+	h, done := liveHandler(t)
+	t.Cleanup(done)
+	ctx := context.Background()
+	name := smokeUniq("auth-create-long")
+	t.Cleanup(func() { smokeExec(ctx, h, `DELETE FROM users WHERE username=$1`, name) })
+
+	rec := httptest.NewRecorder()
+	h.SettingsUsersCreate(rec, adminCtx(postForm("/settings/users", url.Values{
+		"username": {name}, "display_name": {"Too Long"}, "password": {strings.Repeat("x", 73)},
+	})))
+	assertStatus(t, "SettingsUsersCreate(too long)", rec, http.StatusSeeOther)
+	if loc := rec.Header().Get("Location"); loc != "/settings?tab=users&error=could+not+create+user" {
+		t.Errorf("Location = %q", loc)
+	}
+	var n int
+	if err := h.queryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE username=$1`, name).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("%d users rows inserted, want 0", n)
 	}
 }
 
@@ -201,10 +330,11 @@ func TestIntegration_AuthCreateUser_HashAndDuplicate(t *testing.T) {
 	if err := h.createUser(ctx, name, "Created", "s3cret-pw", true); err != nil {
 		t.Fatal(err)
 	}
-	u, hash, err := h.userByUsername(ctx, name)
+	u, err := h.userByUsername(ctx, name)
 	if err != nil || u == nil {
 		t.Fatalf("lookup: %v, %v", u, err)
 	}
+	hash := userField[string](t, h, "password_hash", u.ID)
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte("s3cret-pw")) != nil {
 		t.Error("stored hash does not verify against the password")
 	}

@@ -453,11 +453,7 @@ func (h *Handler) SaveResults(w http.ResponseWriter, r *http.Request) {
 			}
 			ev := records.ResultEvals{Min: rs.Evals.Min, Nom: rs.Evals.Nom, Max: rs.Evals.Max}
 			pf := passFailOf(id)
-			var prevPF *bool
-			if x.PassFail.Valid {
-				prevPF = &x.PassFail.Bool
-			}
-			if ev != (records.ResultEvals{Min: x.EvalMin, Nom: x.EvalNom, Max: x.EvalMax}) || !boolPtrEqual(pf, prevPF) {
+			if ev != (records.ResultEvals{Min: x.EvalMin, Nom: x.EvalNom, Max: x.EvalMax}) || !boolPtrEqual(pf, x.PassFail) {
 				evals = append(evals, records.ResultEvalUpdate{ID: x.ID, ResultEvals: ev, PassFail: pf})
 			}
 		}
