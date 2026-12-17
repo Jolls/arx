@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"arx/internal/parts"
 )
 
 // The seedBOM fixture (bom_integration_test.go) as a cost tree: P = 2×L1 + 0.5×L2 + 1×S + 3×L3, S = 4×L1.
@@ -26,21 +28,21 @@ func TestIntegration_RollupCost_Fixture(t *testing.T) {
 	defer cleanupBOM()
 	ctx := context.Background()
 
-	resS, err := h.rollupCost(ctx, f.S, map[int]bool{}, map[int]rollupResult{})
+	resS, err := h.parts().RollupCost(ctx, f.S, map[int]bool{}, map[int]parts.RollupResult{})
 	if err != nil {
 		t.Fatalf("rollupCost(S): %v", err)
 	}
-	assertFloatEqual(t, "rollupCost(S)", resS.cost.InexactFloat64(), 1.0) // 4 × 0.25
+	assertFloatEqual(t, "rollupCost(S)", resS.Cost.InexactFloat64(), 1.0) // 4 × 0.25
 
-	memo := map[int]rollupResult{}
-	resP, err := h.rollupCost(ctx, f.P, map[int]bool{}, memo)
+	memo := map[int]parts.RollupResult{}
+	resP, err := h.parts().RollupCost(ctx, f.P, map[int]bool{}, memo)
 	if err != nil {
 		t.Fatalf("rollupCost(P): %v", err)
 	}
-	if resP.cycle {
+	if resP.Cycle {
 		t.Error("rollupCost(P): cycle = true, want false")
 	}
-	assertFloatEqual(t, "rollupCost(P)", resP.cost.InexactFloat64(), 19.0) // 2×0.25 + 0.5×35 + 1×1.0 + 3×0
+	assertFloatEqual(t, "rollupCost(P)", resP.Cost.InexactFloat64(), 19.0) // 2×0.25 + 0.5×35 + 1×1.0 + 3×0
 	if len(memo) != 2 {
 		t.Errorf("rollupCost(P) memo = %v, want exactly P and S", memo)
 	}
@@ -54,12 +56,12 @@ func TestIntegration_BuildCost_Fixture(t *testing.T) {
 	f, cleanupBOM := seedBOM(t, h)
 	defer cleanupBOM()
 
-	res, err := h.buildCost(context.Background(), f.P, d(10))
+	res, err := h.parts().BuildCost(context.Background(), f.P, d(10))
 	if err != nil {
 		t.Fatalf("buildCost(P, 10): %v", err)
 	}
-	want := buildCostResult{
-		Lines: []buildCostLine{
+	want := parts.BuildCostResult{
+		Lines: []parts.BuildCostLine{
 			// 2×10 direct + 1×10×4 via S = 60 → the 10-pack tier.
 			{PNID: f.L1, PartNumber: f.PN[f.L1], Description: "l1 desc", QtyNeeded: d(60), PackSize: d(10), UnitPrice: d(0.25), ExtCost: d(15), Source: "price"},
 			{PNID: f.L2, PartNumber: f.PN[f.L2], Description: "labor desc", QtyNeeded: d(5), Source: "missing"},
