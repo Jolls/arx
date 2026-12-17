@@ -69,6 +69,15 @@ sql:
           - db_type: date
             nullable: true
             go_type: { import: time, type: Time, pointer: true }
+          - db_type: pg_catalog.timestamp
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+          - db_type: pg_catalog.bool
+            nullable: true
+            go_type: { type: bool, pointer: true }
+          - db_type: bool
+            nullable: true
+            go_type: { type: bool, pointer: true }
           - db_type: pg_catalog.numeric
             go_type: { import: github.com/shopspring/decimal, type: Decimal }
           - db_type: pg_catalog.numeric

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -35,24 +36,36 @@ func TestSplitCSV(t *testing.T) {
 	}
 }
 
-func TestStatusIsActive(t *testing.T) {
-	cases := []struct {
-		status string
-		want   bool
-	}{
-		{"rfq", true}, // RFQ is in-progress (#270)
-		{"draft", true},
-		{"open", true},
-		{"sent", true},
-		{"partially_received", true},
-		{"closed", false},
-		{"cancelled", false},
-		{"", false},
-		{"DRAFT", false}, // case-sensitive
-	}
-	for _, c := range cases {
-		if got := statusIsActive(c.status); got != c.want {
-			t.Errorf("statusIsActive(%q) = %v, want %v", c.status, got, c.want)
+// TestPOActiveStatusListsAgree guards #520: CreatePO and SetPOStatus derive
+// purchase_order.is_active from status in SQL, and ListPOActiveDrift (Settings →
+// Utilities) re-derives it to find drifted rows. Each query carries its own copy
+// of the open-status list; if they disagree, the drift check flags fresh rows.
+func TestPOActiveStatusListsAgree(t *testing.T) {
+	statusList := regexp.MustCompile(`IN \(('[^)]*)\)`)
+	first := ""
+	for _, q := range []struct{ file, name string }{
+		{"purchasing/purchasing.sql", "CreatePO"},
+		{"purchasing/purchasing.sql", "SetPOStatus"},
+		{"reports/reports.sql", "ListPOActiveDrift"},
+	} {
+		b, err := os.ReadFile(filepath.Join("..", "internal", q.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, body, ok := strings.Cut(string(b), "-- name: "+q.name+" ")
+		if !ok {
+			t.Fatalf("query %s not found in %s", q.name, q.file)
+		}
+		body, _, _ = strings.Cut(body, "-- name: ")
+		lists := statusList.FindAllStringSubmatch(body, -1)
+		if len(lists) != 1 {
+			t.Fatalf("%s: want one IN ('...') status list, found %d", q.name, len(lists))
+		}
+		list := strings.ReplaceAll(lists[0][1], " ", "")
+		if first == "" {
+			first = list
+		} else if list != first {
+			t.Errorf("%s status list (%s) differs from CreatePO's (%s)", q.name, list, first)
 		}
 	}
 }

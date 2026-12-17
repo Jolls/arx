@@ -151,29 +151,29 @@ func TestIntegration_ParallelPages_ErrorBehaviour(t *testing.T) {
 		{"pending-approval", func(h *Handler) http.HandlerFunc { return h.ReportsDashboardPendingApproval }, "ListPendingApprovalPOs"},
 		{"below-reorder", func(h *Handler) http.HandlerFunc { return h.ReportsDashboardBelowReorder }, "ListBelowReorderParts"},
 		{"recent-lots", func(h *Handler) http.HandlerFunc { return h.ReportsDashboardRecentLots }, "ListLots"},
-		{"recent-builds", func(h *Handler) http.HandlerFunc { return h.ReportsDashboardRecentBuilds }, "ListRecentBuilds"},
+		{"recent-builds", func(h *Handler) http.HandlerFunc { return h.ReportsDashboardRecentBuilds }, "ListBuilds"},
 	} {
 		p := parallelPage{"reports dashboard card " + c.name, c.fn, "/api/reports/dashboard/" + c.name, nil, "Failed to load"}
 		rows = append(rows, row{p, c.q, 500, []string{"Failed to load"}, nil})
 	}
 
 	fatal(pagePart3005, "GetPart", "Error retrieving part: injected fault")
-	for _, q := range []string{"ListPartAttachments", "PreferredSupplierMinPrice", "ListRecentPartTxns", "ListRecentPartUnits",
+	for _, q := range []string{"ListPartAttachments", "PreferredSupplierMinPrice", "ListRecentPartTxns", "ListUnits",
 		"CountPartBuilds", "GetPreferredSupplier", "ListPartPricePoints"} {
 		tolerated(pagePart3005, q)
 	}
 	// A failed branch must not cancel its siblings: the units card still renders.
 	tolerated(pagePart3005, "ListPartOrders", "SN-3005-001")
-	tolerated(pagePart3007, "ListRecentPartLots")
+	tolerated(pagePart3007, "ListLots")
 
 	fatal(pageLotTrace, "GetPartBasic", "Error loading part:")
-	fatal(pageLotTrace, "GetLot", "Error retrieving lot:")
+	fatal(pageLotTrace, "ListLots", "Error retrieving lot:")
 	fatal(pageLotTrace, "ListTraceAncestors", "Error tracing lot ancestry:")
 	fatal(pageLotTrace, "ListTraceDescendants", "Error tracing lot descendants:")
 	fatal(pageLotTrace, "ListRecordTypes", "Error retrieving record types:")
-	fatal(pageLotTrace, "ListLotUnits", "Error retrieving lot units:")
+	fatal(pageLotTrace, "ListUnits", "Error retrieving lot units:")
 
-	fatal(pageUnitTrace, "GetUnit", "Error retrieving unit:")
+	fatal(pageUnitTrace, "ListUnits", "Error retrieving unit:")
 	fatal(pageUnitTrace, "GetBuild", "Error retrieving build:")
 	fatal(pageUnitTrace, "ListTraceAncestors", "Error tracing unit ancestry:")
 	fatal(pageUnitTrace, "ListTraceDescendants", "Error tracing unit descendants:")

@@ -278,6 +278,7 @@ SELECT COUNT(*)::int FROM purchase_order WHERE rfq_group_id = sqlc.arg(group_id)
 SELECT nextval('po_number_seq')::text;
 
 -- name: CreatePO :one
+-- is_active is derived from status (the open/in-progress statuses; status is authoritative).
 INSERT INTO purchase_order (number, status, is_active, orderer, account_id,
   supplier_id, supplier_name, supplier_contact, supplier_email,
   supplier_address, supplier_city, supplier_state, supplier_zipcode,
@@ -288,7 +289,8 @@ INSERT INTO purchase_order (number, status, is_active, orderer, account_id,
   tax1, shipping_cost, misc_cost, notes, internal_notes,
   date_ordered, date_requested, date_closed, total_cost,
   supplier_contact_id, receiver_contact_id)
-VALUES (sqlc.arg(number), sqlc.arg(status)::text, sqlc.arg(is_active)::boolean,
+VALUES (sqlc.arg(number), sqlc.arg(status)::text,
+  sqlc.arg(status)::text IN ('rfq', 'draft', 'open', 'sent', 'partially_received'),
   sqlc.arg(orderer)::text, sqlc.arg(account_id)::text,
   sqlc.narg(supplier_id)::int, sqlc.arg(supplier_name)::text, sqlc.arg(supplier_contact)::text, sqlc.arg(supplier_email)::text,
   sqlc.arg(supplier_address)::text, sqlc.arg(supplier_city)::text, sqlc.arg(supplier_state)::text, sqlc.arg(supplier_zipcode)::text,
@@ -362,7 +364,9 @@ SELECT COALESCE(SUM(qty * unit_cost), 0)::numeric FROM po_line WHERE po_id = $1;
 
 -- name: SetPOStatus :exec
 -- Also mirrors date_closed: set to today (the caller's local day, #265) when closing (if unset), cleared when reopening from closed.
-UPDATE purchase_order SET status = sqlc.arg(to_status)::text, is_active = sqlc.arg(is_active)::boolean,
+-- is_active is derived from the new status (the open/in-progress statuses; status is authoritative).
+UPDATE purchase_order SET status = sqlc.arg(to_status)::text,
+  is_active = sqlc.arg(to_status)::text IN ('rfq', 'draft', 'open', 'sent', 'partially_received'),
   date_modified = CURRENT_TIMESTAMP,
   date_closed = CASE WHEN sqlc.arg(to_status)::text = 'closed' THEN COALESCE(date_closed, sqlc.arg(today)::date)
                      WHEN sqlc.arg(from_status)::text = 'closed' THEN NULL

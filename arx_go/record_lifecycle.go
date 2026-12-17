@@ -196,10 +196,7 @@ func (h *Handler) snapshotRecordResults(ctx context.Context, svc *records.Servic
 		}
 		rs := res.step(r.FormRowID)
 		s := models.RecordResultSnapshot{TestID: r.FormRowID, Parameter: rs.Parameter, Specification: rs.Specification,
-			SpecUnits: rs.SpecUnits, Result: r.Result, Comment: r.Comment}
-		if r.PassFail.Valid {
-			s.PassFail = &r.PassFail.Bool
-		}
+			SpecUnits: rs.SpecUnits, Result: r.Result, PassFail: r.PassFail, Comment: r.Comment}
 		byTest[s.TestID] = s
 	}
 

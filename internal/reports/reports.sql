@@ -197,25 +197,6 @@ SELECT a.file_path AS link, c.id, c.name AS label
 FROM company_attachment a JOIN company c ON a.supplier_id = c.id
 WHERE a.is_active = TRUE;
 
--- name: ListOrphanDefaultSuppliers :many
--- The three orphan checks are enforced FKs today (#735), so they return nothing on a healthy schema.
-SELECT p.id, p.part_number, p.default_supplier_id::int AS value
-FROM part p
-WHERE p.default_supplier_id > 0
-  AND NOT EXISTS (SELECT 1 FROM company t WHERE t.id = p.default_supplier_id);
-
--- name: ListOrphanPrices :many
-SELECT p.id, p.part_number, p.price_id::int AS value
-FROM part p
-WHERE p.price_id > 0
-  AND NOT EXISTS (SELECT 1 FROM price t WHERE t.id = p.price_id);
-
--- name: ListOrphanPrimaryAttachments :many
-SELECT p.id, p.part_number, p.primary_attachment_id::int AS value
-FROM part p
-WHERE p.primary_attachment_id > 0
-  AND NOT EXISTS (SELECT 1 FROM part_attachment t WHERE t.id = p.primary_attachment_id);
-
 -- name: ListPartsWithDeletedPrimary :many
 SELECT p.id, p.part_number AS label
 FROM part p JOIN part_attachment f ON f.id = p.primary_attachment_id
@@ -226,8 +207,11 @@ SELECT c.id, c.name AS label
 FROM company c JOIN company_attachment a ON a.supplier_attachment_id = c.primary_attachment_id
 WHERE c.primary_attachment_id > 0 AND a.is_active = FALSE;
 
--- name: ListPOActiveStates :many
+-- name: ListPOActiveDrift :many
+-- POs whose stored is_active disagrees with the value CreatePO/SetPOStatus derive from status
+-- (same status list as purchasing.sql). Catches rows written before that, by older exes or by hand.
 -- status and is_active are nullable on legacy rows: NULL reads as '' / FALSE rather than
--- aborting the whole check.
+-- aborting the whole check (#246).
 SELECT id, number, COALESCE(status, '') AS status, COALESCE(is_active, FALSE) AS is_active
-FROM purchase_order;
+FROM purchase_order
+WHERE COALESCE(is_active, FALSE) <> (COALESCE(status, '') IN ('rfq', 'draft', 'open', 'sent', 'partially_received'));

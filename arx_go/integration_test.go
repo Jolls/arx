@@ -7562,7 +7562,7 @@ func TestIntegration_UtilitiesChecksRun(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 	for _, check := range []func(context.Context) (utilCheck, error){
-		h.checkDeadLinks, h.checkOrphanPointers, h.checkSoftDeletedAttachmentPointers, h.checkPOActiveDrift,
+		h.checkDeadLinks, h.checkSoftDeletedAttachmentPointers, h.checkPOActiveDrift,
 	} {
 		if c, err := check(ctx); err != nil {
 			t.Errorf("%s: %v", c.Title, err)
