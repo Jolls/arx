@@ -28,9 +28,8 @@ func seedAPIParts(t *testing.T, h *Handler, parts [][3]any) (ids []int, cleanup 
 		}
 	}
 	for _, p := range parts {
-		var id int
-		if err := h.queryRowContext(ctx, `INSERT INTO part (part_number, description, detail)
-			VALUES ($1,$2,$3) RETURNING id`, p[0], p[1], p[2]).Scan(&id); err != nil {
+		id, err := insertPart(ctx, h, partSeed{fmt.Sprint(p[0]), map[string]any{"description": p[1], "detail": p[2]}})
+		if err != nil {
 			cleanup()
 			t.Fatalf("seed part %v: %v", p[0], err)
 		}
@@ -62,8 +61,7 @@ func partSearch(t *testing.T, h *Handler, query string) (raw string, hits []part
 // APIPartSearch matches part_number (case-insensitive substring) by default, description/detail
 // when by=desc, ordered by part_number; NULL description/detail come back as "".
 func TestIntegration_APIPartSearch(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	base, tok := smokeUniq("APS"), smokeUniq("dsc")
 	ids, cleanup := seedAPIParts(t, h, [][3]any{
 		{base + "-B", nil, nil},
@@ -109,8 +107,7 @@ func TestIntegration_APIPartSearch(t *testing.T) {
 
 // APIPartSearch returns at most 25 rows, the first by part_number.
 func TestIntegration_APIPartSearch_Limit(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	base := smokeUniq("APL")
 	var parts [][3]any
 	for i := 26; i >= 1; i-- {
@@ -129,8 +126,7 @@ func TestIntegration_APIPartSearch_Limit(t *testing.T) {
 // smallest-pack active price; min_increment NULL/0 and price_ea NULL are omitted, and a missing
 // link returns only an empty supplier_pn even when a price exists.
 func TestIntegration_APISupplierPN_Cases(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	ctx := context.Background()
 	base := smokeUniq("ASP")
 	ids, cleanup := seedAPIParts(t, h, [][3]any{{base + "-1", nil, nil}, {base + "-2", nil, nil}})
@@ -180,8 +176,7 @@ func TestIntegration_APISupplierPN_Cases(t *testing.T) {
 
 // % and _ in the query match themselves; * is the wildcard (#266).
 func TestIntegration_APIPartSearch_LiteralAndGlob(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	base, tok := smokeUniq("APE"), smokeUniq("dsc")
 	ids, cleanup := seedAPIParts(t, h, [][3]any{
 		{base + "-50%", nil, nil},
@@ -203,5 +198,22 @@ func TestIntegration_APIPartSearch_LiteralAndGlob(t *testing.T) {
 	// * matches any run of characters: "-A*1" finds both -A_1 and -AX1.
 	if _, hits := partSearch(t, h, "q="+url.QueryEscape(base+"-A*1")); len(hits) != 2 || hits[0].PNID != ids[2] || hits[1].PNID != ids[3] {
 		t.Errorf("q=*: hits = %+v, want ids %d and %d", hits, ids[2], ids[3])
+	}
+}
+
+// APISupplierPN autofills a PO line from seeded supplier_part 4002 (part 3002 /
+// supplier 1002) and the smallest-pack active price tier (4204, pack_size 1).
+func TestIntegration_APISupplierPN_ReturnsFirstByPreference(t *testing.T) {
+	h := liveHandler(t)
+
+	rec := httptest.NewRecorder()
+	h.APISupplierPN(rec, httptest.NewRequest(http.MethodGet, "/api/supplier-part?part_id=3002&supplier_id=1002", nil))
+	assertStatus(t, "APISupplierPN", rec, http.StatusOK)
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v (body %s)", err, rec.Body.String())
+	}
+	if got["supplier_pn"] != "PMC-M3X8" || got["min_increment"] != float64(1000) || got["price_ea"] != 0.10 {
+		t.Fatalf("got %v, want supplier_pn=PMC-M3X8 min_increment=1000 price_ea=0.1", got)
 	}
 }

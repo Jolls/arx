@@ -3,23 +3,21 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 )
-
-// withIDAndSpID sets the "id" and "spID" path values (sourcing routes).
-func withIDAndSpID(req *http.Request, id, spID int) *http.Request {
-	req.SetPathValue("id", strconv.Itoa(id))
-	req.SetPathValue("spID", strconv.Itoa(spID))
-	return req
-}
 
 // seedSupplierPart creates a supplier_part row via SupplierPartCreate and
 // returns its id plus a cleanup that hard-deletes it. SupplierPartCreate
@@ -52,8 +50,7 @@ func seedSupplierPart(t *testing.T, h *Handler, ctx context.Context, partID, sup
 // TestIntegration_PartSourcing verifies PartSourcing's assembled page against
 // pinned seed supplier_part 4002 (#817).
 func TestIntegration_PartSourcing(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.PartSourcing(rec, withID(httptest.NewRequest(http.MethodGet, "/part/3002/suppliers", nil), 3002))
@@ -70,8 +67,7 @@ func TestIntegration_PartSourcing(t *testing.T) {
 // filter and pack_size ordering directly against pinned seed price rows for
 // part 3002 / supplier 1002 (#817).
 func TestIntegration_FetchActivePricesBySupplier(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/part/3002/suppliers", nil)
 	prices := h.fetchActivePricesBySupplier(req, 3002)
@@ -97,11 +93,10 @@ func TestIntegration_FetchActivePricesBySupplier(t *testing.T) {
 // TestIntegration_SupplierPartEdit verifies the edit form renders the seeded
 // supplier_part row (#817).
 func TestIntegration_SupplierPartEdit(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartEdit(rec, withIDAndSpID(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), 3002, 4002))
+	h.SupplierPartEdit(rec, withPath(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), "id", "3002", "spID", "4002"))
 	assertStatus(t, "SupplierPartEdit", rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), "PMC-M3X8") {
 		t.Errorf("SupplierPartEdit(3002,4002): body missing %q", "PMC-M3X8")
@@ -110,11 +105,10 @@ func TestIntegration_SupplierPartEdit(t *testing.T) {
 
 // TestIntegration_SupplierPartEdit_NotFound verifies the not-found guard (#817).
 func TestIntegration_SupplierPartEdit_NotFound(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartEdit(rec, withIDAndSpID(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), 3002, 999999999))
+	h.SupplierPartEdit(rec, withPath(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), "id", "3002", "spID", "999999999"))
 	if !strings.Contains(rec.Body.String(), "Supplier link not found") {
 		t.Errorf("SupplierPartEdit not found: body missing %q", "Supplier link not found")
 	}
@@ -123,11 +117,10 @@ func TestIntegration_SupplierPartEdit_NotFound(t *testing.T) {
 // TestIntegration_SupplierPartEdit_WrongPartScope verifies the AND part_id=$2
 // scoping guard rejects a valid spID under the wrong part (#817).
 func TestIntegration_SupplierPartEdit_WrongPartScope(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartEdit(rec, withIDAndSpID(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), 3001, 4002))
+	h.SupplierPartEdit(rec, withPath(httptest.NewRequest(http.MethodGet, "/part/x/suppliers/x/edit", nil), "id", "3001", "spID", "4002"))
 	if !strings.Contains(rec.Body.String(), "Supplier link not found") {
 		t.Errorf("SupplierPartEdit wrong part scope: body missing %q", "Supplier link not found")
 	}
@@ -136,8 +129,7 @@ func TestIntegration_SupplierPartEdit_WrongPartScope(t *testing.T) {
 // TestIntegration_SupplierPartUpdate verifies SupplierPartUpdate persists
 // every changed field (#817).
 func TestIntegration_SupplierPartUpdate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -149,13 +141,13 @@ func TestIntegration_SupplierPartUpdate(t *testing.T) {
 
 	newSPN := smokeUniq("SMOKE-SPN-UPDATED")
 	rec := httptest.NewRecorder()
-	h.SupplierPartUpdate(rec, withIDAndSpID(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, spID), url.Values{
+	h.SupplierPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, spID), url.Values{
 		"supplier_id":   {strconv.Itoa(supplierID)},
 		"preference":    {"2"},
 		"supplier_pn":   {newSPN},
 		"lead_time":     {"10"},
 		"min_increment": {"25"},
-	}), partID, spID))
+	}), "id", strconv.Itoa(partID), "spID", strconv.Itoa(spID)))
 	assert302(t, "SupplierPartUpdate", rec)
 
 	var supplierPN, leadTime string
@@ -174,8 +166,7 @@ func TestIntegration_SupplierPartUpdate(t *testing.T) {
 // TestIntegration_SupplierPartUpdate_MissingSupplier verifies the
 // required-supplier guard re-renders without writing (#817).
 func TestIntegration_SupplierPartUpdate_MissingSupplier(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -193,10 +184,10 @@ func TestIntegration_SupplierPartUpdate_MissingSupplier(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartUpdate(rec, withIDAndSpID(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, spID), url.Values{
+	h.SupplierPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, spID), url.Values{
 		"supplier_id": {""},
 		"supplier_pn": {smokeUniq("SMOKE-SPN-SHOULDNOTAPPLY")},
-	}), partID, spID))
+	}), "id", strconv.Itoa(partID), "spID", strconv.Itoa(spID)))
 	assertStatus(t, "SupplierPartUpdate missing supplier", rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), "Supplier is required") {
 		t.Errorf("SupplierPartUpdate missing supplier: body missing %q", "Supplier is required")
@@ -216,8 +207,7 @@ func TestIntegration_SupplierPartUpdate_MissingSupplier(t *testing.T) {
 // TestIntegration_SupplierPartDelete verifies the hard DELETE only removes the
 // targeted row, leaving a sibling supplier_part on the same part intact (#817).
 func TestIntegration_SupplierPartDelete(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -232,7 +222,7 @@ func TestIntegration_SupplierPartDelete(t *testing.T) {
 	defer spc2()
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartDelete(rec, withIDAndSpID(postForm(fmt.Sprintf("/part/%d/suppliers/%d/delete", partID, spID1), nil), partID, spID1))
+	h.SupplierPartDelete(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d/delete", partID, spID1), nil), "id", strconv.Itoa(partID), "spID", strconv.Itoa(spID1)))
 	assert302(t, "SupplierPartDelete", rec)
 
 	var remaining int
@@ -314,8 +304,7 @@ const dkTwoBreaks = `[{"break_quantity":1,"unit_price":0.5,"total_price":0.5},{"
 // link's fields: trimmed text, blank optionals as NULL, and the effective
 // purchase unit (explicit, else the part's own).
 func TestIntegration_SupplierPartCreate_Fields(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -360,10 +349,10 @@ func TestIntegration_SupplierPartCreate_Fields(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartUpdate(rec, withIDAndSpID(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, lk.ID), url.Values{
+	h.SupplierPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, lk.ID), url.Values{
 		"supplier_id": {strconv.Itoa(supplierID)},
 		"supplier_pn": {spn},
-	}), partID, lk.ID))
+	}), "id", strconv.Itoa(partID), "spID", strconv.Itoa(lk.ID)))
 	assert302(t, "SupplierPartUpdate", rec)
 	var baseUnit string
 	if err := h.queryRowContext(ctx,
@@ -384,8 +373,7 @@ func TestIntegration_SupplierPartCreate_Fields(t *testing.T) {
 // TestIntegration_SupplierPartCreate_DigiKeyPrices pins the imported price
 // rows (active, dated today) and the default-supplier side effect.
 func TestIntegration_SupplierPartCreate_DigiKeyPrices(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const supplierID = 1001 // "Acme Fasteners", seeded
@@ -421,8 +409,7 @@ func TestIntegration_SupplierPartCreate_DigiKeyPrices(t *testing.T) {
 // manufacturer": a manufacturer-only company plus an active mfg_part with no
 // description.
 func TestIntegration_SupplierPartCreate_DigiKeyNewManufacturer(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -461,8 +448,7 @@ func TestIntegration_SupplierPartCreate_DigiKeyNewManufacturer(t *testing.T) {
 // TestIntegration_SupplierPartCreate_DigiKeyExistingManufacturer pins linking
 // the MPN to a manufacturer picked from the list.
 func TestIntegration_SupplierPartCreate_DigiKeyExistingManufacturer(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -490,8 +476,7 @@ func TestIntegration_SupplierPartCreate_DigiKeyExistingManufacturer(t *testing.T
 // TestIntegration_SupplierPartDelete_WrongPartScope verifies a link can't be
 // deleted through another part's URL.
 func TestIntegration_SupplierPartDelete_WrongPartScope(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partA, pca := seedPart(t, h, ctx, "BUY")
@@ -502,7 +487,7 @@ func TestIntegration_SupplierPartDelete_WrongPartScope(t *testing.T) {
 	defer spc()
 
 	rec := httptest.NewRecorder()
-	h.SupplierPartDelete(rec, withIDAndSpID(postForm(fmt.Sprintf("/part/%d/suppliers/%d/delete", partB, spID), nil), partB, spID))
+	h.SupplierPartDelete(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d/delete", partB, spID), nil), "id", strconv.Itoa(partB), "spID", strconv.Itoa(spID)))
 	assert302(t, "SupplierPartDelete", rec)
 	if n := countByPart(t, h, ctx, "supplier_part", partA); n != 1 {
 		t.Errorf("part %d supplier links = %d, want 1 (delete via part %d must be a no-op)", partA, n, partB)
@@ -512,8 +497,7 @@ func TestIntegration_SupplierPartDelete_WrongPartScope(t *testing.T) {
 // TestIntegration_SupplierPartCreate_DigiKeyPriceExists: an imported break at a
 // pack size that already has an active price is skipped; the rest import.
 func TestIntegration_SupplierPartCreate_DigiKeyPriceExists(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	const supplierID = 1001
@@ -544,8 +528,7 @@ func TestIntegration_SupplierPartCreate_DigiKeyPriceExists(t *testing.T) {
 // TestIntegration_SupplierPartCreate_DigiKeyMfgPartExists: importing an MPN the
 // part already has leaves the existing row and still saves the link.
 func TestIntegration_SupplierPartCreate_DigiKeyMfgPartExists(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -577,8 +560,7 @@ func TestIntegration_SupplierPartCreate_DigiKeyMfgPartExists(t *testing.T) {
 // manufacturer whose name a company already has shows the friendly message
 // and saves nothing.
 func TestIntegration_SupplierPartCreate_DigiKeyManufacturerNameTaken(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	partID, pc := seedPart(t, h, ctx, "BUY")
@@ -603,5 +585,106 @@ func TestIntegration_SupplierPartCreate_DigiKeyManufacturerNameTaken(t *testing.
 	}
 	if n := countByPart(t, h, ctx, "supplier_part", partID); n != 0 {
 		t.Errorf("supplier links = %d, want 0", n)
+	}
+}
+
+// TestIntegration_SupplierPartCreate_DigiKeyImport exercises the #62 fix: a
+// DigiKey-imported "Datasheet"/"Photo" is downloaded and copied into
+// DOC_CONTROL_ROOT like any other attachment (LOCAL: file_name) instead of
+// stored as a bare remote URL, and the "Generate thumbnail from photo"
+// checkbox produces a Thumbnail row from the imported photo.
+func TestIntegration_SupplierPartCreate_DigiKeyImport(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	const seedSupplierID = 1001 // "Acme Fasteners", seeded in seed_test_data.sql
+
+	// A tiny real PNG so generateThumbnailFromPhoto's image.Decode succeeds; the
+	// server path's ".jpg" extension is irrelevant to decoding (format is
+	// sniffed from content) but still exercises the extension-from-URL naming
+	// logic in applyDigiKeyImportExtras.
+	var photoBuf bytes.Buffer
+	if err := png.Encode(&photoBuf, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatalf("encode test photo: %v", err)
+	}
+	photoBytes := photoBuf.Bytes()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/datasheet.pdf":
+			w.Write([]byte("%PDF-1.4 fake datasheet"))
+		case "/photo.jpg":
+			w.Write(photoBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	// srv is on loopback, which the real download client refuses.
+	origFileClient := h.dk.FileHTTP
+	h.dk.FileHTTP = srv.Client()
+	defer func() { h.dk.FileHTTP = origFileClient }()
+
+	docRoot := tempDocControlRoot(t, h)
+	partID, partNumber, cleanupPart := seedThrowawayPart(t, h, ctx, "62")
+	defer cleanupPart()
+	defer func() {
+		deletePartAttachments(ctx, h, partID)
+		_, _ = h.execContext(ctx, `DELETE FROM supplier_part WHERE part_id=$1`, partID)
+	}()
+
+	form := url.Values{
+		"supplier_id":           {strconv.Itoa(seedSupplierID)},
+		"dk_import_datasheet":   {"1"},
+		"dk_datasheet_url":      {srv.URL + "/datasheet.pdf"},
+		"dk_import_photo":       {"1"},
+		"dk_photo_url":          {srv.URL + "/photo.jpg"},
+		"dk_generate_thumbnail": {"1"},
+	}
+	req := postForm(fmt.Sprintf("/part/%d/suppliers", partID), form)
+	rec := httptest.NewRecorder()
+	h.SupplierPartCreate(rec, withID(req, partID))
+	assert302(t, "SupplierPartCreate", rec)
+
+	rows, err := h.queryContext(ctx,
+		`SELECT category, file_name FROM part_attachment WHERE part_id=$1 AND is_active=TRUE`,
+		partID)
+	if err != nil {
+		t.Fatalf("query attachments: %v", err)
+	}
+	got := map[string]string{}
+	for rows.Next() {
+		var category, fileName sql.NullString
+		if err := rows.Scan(&category, &fileName); err != nil {
+			rows.Close()
+			t.Fatalf("scan attachment: %v", err)
+		}
+		got[category.String] = fileName.String
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows: %v", err)
+	}
+	rows.Close()
+
+	const partDesc = "Integration Test Part"
+	wantDatasheet := "LOCAL:" + buildAttachmentFileName(partNumber, "", partDesc, "Datasheet", ".pdf")
+	wantPhoto := "LOCAL:" + buildAttachmentFileName(partNumber, "", partDesc, "Photo", ".jpg")
+	wantThumb := "LOCAL:" + buildAttachmentFileName(partNumber, "", partDesc, thumbnailCategory, ".png")
+
+	if got["Datasheet"] != wantDatasheet {
+		t.Errorf("Datasheet file_name = %q, want %q", got["Datasheet"], wantDatasheet)
+	}
+	if got["Photo"] != wantPhoto {
+		t.Errorf("Photo file_name = %q, want %q", got["Photo"], wantPhoto)
+	}
+	if got[thumbnailCategory] != wantThumb {
+		t.Errorf("%s file_name = %q, want %q", thumbnailCategory, got[thumbnailCategory], wantThumb)
+	}
+
+	for label, want := range map[string]string{"Datasheet": wantDatasheet, "Photo": wantPhoto, thumbnailCategory: wantThumb} {
+		name := strings.TrimPrefix(want, "LOCAL:")
+		if _, err := os.Stat(filepath.Join(docRoot, name)); err != nil {
+			t.Errorf("%s: expected file at %s, stat err = %v", label, name, err)
+		}
 	}
 }

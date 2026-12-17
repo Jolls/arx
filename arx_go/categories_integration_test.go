@@ -128,8 +128,7 @@ func readPersistedCategories(t *testing.T, h *Handler) []parts.Category {
 // set plus a new one) persist to part_category — code uppercased/trimmed, label
 // trimmed, "1" flags true — and a cold loadPartCategories reflects them (#820, #194).
 func TestIntegration_SettingsCategoriesSave_PersistsRows(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 
 	vals := withExtraCategory(" tst1 ", "  Test One  ", map[string]string{"bom": "1", "inventory": "1", "pricing": "0"})
@@ -155,8 +154,7 @@ func TestIntegration_SettingsCategoriesSave_PersistsRows(t *testing.T) {
 // TestIntegration_SettingsCategoriesSave_DropsEmptyAndDuplicateCodeRows: a
 // blank code row is dropped, and a repeated code keeps the first row.
 func TestIntegration_SettingsCategoriesSave_DropsEmptyAndDuplicateCodeRows(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 
 	defaults := parts.DefaultCategories()
@@ -181,8 +179,7 @@ func TestIntegration_SettingsCategoriesSave_DropsEmptyAndDuplicateCodeRows(t *te
 // TestIntegration_SettingsCategoriesSave_RejectsRemovingInUse: dropping a code
 // that parts use (BUY) is refused with a Settings error and writes nothing.
 func TestIntegration_SettingsCategoriesSave_RejectsRemovingInUse(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 	h.loadPartCategories(context.Background())
 	before := h.st().partCategories
@@ -209,8 +206,7 @@ func TestIntegration_SettingsCategoriesSave_RejectsRemovingInUse(t *testing.T) {
 // TestIntegration_SettingsCategoriesSave_RejectsEmpty: saving no categories is
 // refused.
 func TestIntegration_SettingsCategoriesSave_RejectsEmpty(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 
 	rec := httptest.NewRecorder()
@@ -227,8 +223,7 @@ func TestIntegration_SettingsCategoriesSave_RejectsEmpty(t *testing.T) {
 // existing codes reordered, with one label/flag changed, updates those rows in
 // place (label, flags, sort_order) and the cache matches.
 func TestIntegration_SettingsCategoriesSave_ReordersAndUpdatesExisting(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 
 	defaults := parts.DefaultCategories()
@@ -255,8 +250,7 @@ func TestIntegration_SettingsCategoriesSave_ReordersAndUpdatesExisting(t *testin
 // TestIntegration_SettingsCategoriesSave_RemovesUnusedCategory: a code no part
 // uses is deleted when left out of the saved list.
 func TestIntegration_SettingsCategoriesSave_RemovesUnusedCategory(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 
 	rec := httptest.NewRecorder()
@@ -273,8 +267,7 @@ func TestIntegration_SettingsCategoriesSave_RemovesUnusedCategory(t *testing.T) 
 // TestIntegration_SettingsCategoriesSave_IgnoresUncategorizedParts: parts with a
 // NULL category don't count as usage, so they never block a save.
 func TestIntegration_SettingsCategoriesSave_IgnoresUncategorizedParts(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 	_, cl := seedPart(t, h, context.Background(), "")
 	t.Cleanup(cl)
@@ -287,8 +280,7 @@ func TestIntegration_SettingsCategoriesSave_IgnoresUncategorizedParts(t *testing
 // TestIntegration_SettingsCategoriesSave_InUseMessageCountsParts: the refusal
 // names the exact number of parts using the removed code.
 func TestIntegration_SettingsCategoriesSave_InUseMessageCountsParts(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 
 	var n int
@@ -310,8 +302,7 @@ func TestIntegration_SettingsCategoriesSave_InUseMessageCountsParts(t *testing.T
 // deletes share one transaction, so an FK failure on the delete also discards
 // the upserts.
 func TestIntegration_SavePartCategories_RollsBackOnDeleteFailure(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 
 	cats := append(defaultCategoriesWithout("BUY"), parts.Category{Code: "ZZF", Label: "Rollback Probe"})
@@ -327,8 +318,7 @@ func TestIntegration_SavePartCategories_RollsBackOnDeleteFailure(t *testing.T) {
 // TestIntegration_PartCreate_SettingsAddedCategorySucceeds: a category added in
 // Settings can be used on a part (the old fixed CHECK rejected it, #194).
 func TestIntegration_PartCreate_SettingsAddedCategorySucceeds(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 	ctx := context.Background()
 
@@ -350,8 +340,7 @@ func TestIntegration_PartCreate_SettingsAddedCategorySucceeds(t *testing.T) {
 // TestIntegration_PartCreate_EmptyCategoryStoresNull: an empty category is
 // stored as NULL (uncategorized) and the part page still renders.
 func TestIntegration_PartCreate_EmptyCategoryStoresNull(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	id, cl := seedPart(t, h, ctx, "")
@@ -371,8 +360,7 @@ func TestIntegration_PartCreate_EmptyCategoryStoresNull(t *testing.T) {
 // TestIntegration_LoadBuildComponents_NullCategory: a BOM component with a NULL
 // category loads (permissive tabs, so it is consumed from stock).
 func TestIntegration_LoadBuildComponents_NullCategory(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	parent, clParent := seedPart(t, h, ctx, "ASM")
@@ -403,8 +391,7 @@ func TestIntegration_LoadBuildComponents_NullCategory(t *testing.T) {
 // TestIntegration_SettingsAttachmentCategoriesSave_PersistsOrder: the saved list
 // is trimmed, de-duplicated (first wins) and kept in posted order.
 func TestIntegration_SettingsAttachmentCategoriesSave_PersistsOrder(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	withRestoredAttachmentCategories(t, h)
 
 	rec := httptest.NewRecorder()
@@ -418,8 +405,7 @@ func TestIntegration_SettingsAttachmentCategoriesSave_PersistsOrder(t *testing.T
 // TestIntegration_PartCategories_SeedMatchesDefaults guards seed/model drift:
 // the categories loaded from the seeded DB equal parts.DefaultCategories().
 func TestIntegration_PartCategories_SeedMatchesDefaults(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	h.loadPartCategories(context.Background())
 	if got, want := h.st().partCategories, parts.DefaultCategories(); !reflect.DeepEqual(got, want) {
 		t.Errorf("loaded part categories = %+v, want DefaultCategories %+v", got, want)
@@ -435,8 +421,7 @@ var seededAttachmentCategories = []string{
 // TestIntegration_PartAttachments_CategoryOptions pins that the attachments
 // page offers every seeded attachment category, in seed order.
 func TestIntegration_PartAttachments_CategoryOptions(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 
 	rec := httptest.NewRecorder()
 	h.PartAttachments(rec, withID(httptest.NewRequest(http.MethodGet, "/part/3002/attachments", nil), 3002))

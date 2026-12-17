@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -24,7 +25,7 @@ func crossGet(t *testing.T, label string, fn http.HandlerFunc, req *http.Request
 
 func lotTraceBody(t *testing.T, h *Handler, partID, lotID int) string {
 	t.Helper()
-	req := withIDAndLotID(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/part/%d/lots/%d", partID, lotID), nil), partID, lotID)
+	req := withPath(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/part/%d/lots/%d", partID, lotID), nil), "id", strconv.Itoa(partID), "lotID", strconv.Itoa(lotID))
 	return crossGet(t, "PartLotTrace", h.PartLotTrace, req)
 }
 
@@ -39,8 +40,7 @@ func expectLinks(t *testing.T, label, body string, present bool, hrefs ...string
 
 // G1: a record links to its unit page.
 func TestIntegration_RecordLinksUnit(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	href := `href="/part/3005/units/8503"`
 	req := func(path string) *http.Request { return withID(httptest.NewRequest(http.MethodGet, path, nil), 7011) }
 	expectLinks(t, "RecordDetail", crossGet(t, "RecordDetail", h.RecordDetail, req("/records/7011")), true, href)
@@ -53,8 +53,7 @@ func TestIntegration_RecordLinksUnit(t *testing.T) {
 
 // G3 + G9: a purchased lot links to its PO; a manual/built lot does not.
 func TestIntegration_LotAndRecordLinkPO(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	expectLinks(t, "lot 8301", lotTraceBody(t, h, 3007, 8301), true, `href="/po/5003"`)
 	expectLinks(t, "lot 8302", lotTraceBody(t, h, 3012, 8302), false, `href="/po/`)
 	rec := crossGet(t, "RecordDetail", h.RecordDetail, withID(httptest.NewRequest(http.MethodGet, "/records/7012", nil), 7012))
@@ -63,16 +62,14 @@ func TestIntegration_LotAndRecordLinkPO(t *testing.T) {
 
 // G5 (+G6): the PO Receipts table links each receipt to the lot it created.
 func TestIntegration_PODetailReceiptLinksLot(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
-	body := crossGet(t, "PODetail", h.PODetail, withIDStr(httptest.NewRequest(http.MethodGet, "/po/5003", nil), "5003"))
+	h := liveHandler(t)
+	body := crossGet(t, "PODetail", h.PODetail, withPath(httptest.NewRequest(http.MethodGet, "/po/5003", nil), "id", "5003"))
 	expectLinks(t, "PODetail 5003", body, true, `href="/part/3007/lots/8301"`)
 }
 
 // G8: the lot page lists the units living in the lot.
 func TestIntegration_LotTraceListsUnits(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	expectLinks(t, "lot 8301", lotTraceBody(t, h, 3007, 8301), true, `href="/part/3007/units/8502"`)
 	expectLinks(t, "lot 8306", lotTraceBody(t, h, 3013, 8306), true, `href="/part/3013/units/8501"`)
 	body := lotTraceBody(t, h, 3012, 8302)
@@ -84,7 +81,6 @@ func TestIntegration_LotTraceListsUnits(t *testing.T) {
 
 // G12: the lot page links to the part's Transactions tab.
 func TestIntegration_LotTraceLinksTransactions(t *testing.T) {
-	h, done := liveHandler(t)
-	defer done()
+	h := liveHandler(t)
 	expectLinks(t, "lot 8301", lotTraceBody(t, h, 3007, 8301), true, `href="/part/3007/transactions">View transactions</a>`)
 }

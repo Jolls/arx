@@ -69,10 +69,9 @@ func raceHandler(t *testing.T, h *Handler, ctx context.Context, lockSQL []string
 // result "5.00". The record has no part_id, so it has no BOM and owns no lots.
 func seedSRRecord(t *testing.T, h *Handler, ctx context.Context) (recordID, testID int, cleanup func()) {
 	t.Helper()
-	var partID, formID int
-	if err := h.queryRowContext(ctx, `INSERT INTO part (part_number, revision, description, release_status, is_active) VALUES ($1, 'A', 'tx boundary test', 'U', TRUE) RETURNING id`, smokeUniq("ITEST-TX")).Scan(&partID); err != nil {
-		t.Fatalf("seed part: %v", err)
-	}
+	var formID int
+	partID := seedPartRow(t, h, ctx, partSeed{smokeUniq("ITEST-TX"), map[string]any{"revision": "A", "description": "tx boundary test",
+		"release_status": "U", "is_active": true}})
 	if err := h.queryRowContext(ctx, `INSERT INTO form (part_number_id, test_order, is_locked, is_active) VALUES ($1, '', FALSE, TRUE) RETURNING id`, partID).Scan(&formID); err != nil {
 		t.Fatalf("seed form: %v", err)
 	}
@@ -129,8 +128,7 @@ func saveResults(h *Handler, recordID int, vals url.Values) *httptest.ResponseRe
 // ── SaveResults ─────────────────────────────────────────────────────────────
 
 func TestIntegration_SaveResults_HappyPathUpdatesResultAndRecord(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	recordID, testID, cl := seedSRRecord(t, h, ctx)
 	defer cl()
@@ -150,8 +148,7 @@ func TestIntegration_SaveResults_HappyPathUpdatesResultAndRecord(t *testing.T) {
 }
 
 func TestIntegration_SaveResults_LockedRecordWritesNothing(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	recordID, testID, cl := seedSRRecord(t, h, ctx)
 	defer cl()
@@ -175,16 +172,14 @@ func TestIntegration_SaveResults_LockedRecordWritesNothing(t *testing.T) {
 }
 
 func TestIntegration_SaveResults_NotFound(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	assertStatus(t, "SaveResults", saveResults(h, -1, url.Values{}), http.StatusNotFound)
 }
 
 // A failure after the result writes must roll them back (#191): today the
 // result rows are written before the transaction begins.
 func TestIntegration_SaveResults_FailureAfterResultWritesRollsBack(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	for name, extra := range map[string]url.Values{
@@ -208,8 +203,7 @@ func TestIntegration_SaveResults_FailureAfterResultWritesRollsBack(t *testing.T)
 
 // A lock that lands while the save is running wins: nothing is written.
 func TestIntegration_SaveResults_LockRaceWritesNothing(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	recordID, testID, cl := seedSRRecord(t, h, ctx)
 	defer cl()
@@ -296,8 +290,7 @@ func recordBuildLinked(t *testing.T, h *Handler, ctx context.Context, recordID i
 }
 
 func TestIntegration_BuildReturnRecord_LockedRecordNotLinked(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	recordID, cl := seedBuildReturnRecord(t, h, ctx, true)
 	defer cl()
@@ -313,8 +306,7 @@ func TestIntegration_BuildReturnRecord_LockedRecordNotLinked(t *testing.T) {
 }
 
 func TestIntegration_BuildReturnRecord_LockRaceNotLinked(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	recordID, cl := seedBuildReturnRecord(t, h, ctx, false)
 	defer cl()
@@ -346,14 +338,13 @@ func poStatus(t *testing.T, h *Handler, ctx context.Context, poID int) string {
 
 func poReceive(h *Handler, number string, vals url.Values) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	h.POReceive(rec, withIDStr(postForm("/po/{id}/receive", vals), number))
+	h.POReceive(rec, withPath(postForm("/po/{id}/receive", vals), "id", number))
 	return rec
 }
 
 // A cancel that lands while receiving is running wins: nothing is received.
 func TestIntegration_POReceive_StatusRaceRejected(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	poID, number, cl := seedThrowawayPO(t, h, ctx)
 	defer cl()
@@ -392,8 +383,7 @@ func TestIntegration_POReceive_StatusRaceRejected(t *testing.T) {
 // The PO's new status is derived from the committed line receipts, not the
 // handler's stale pre-transaction copy.
 func TestIntegration_POReceive_StatusDerivedFromCommittedLines(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	poID, number, cl := seedThrowawayPO(t, h, ctx)
 	defer cl()
@@ -422,7 +412,7 @@ func TestIntegration_POReceive_StatusDerivedFromCommittedLines(t *testing.T) {
 
 func rfqConvert(h *Handler, number string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	h.RFQConvert(rec, withIDStr(postForm("/rfq/{id}/convert", url.Values{}), number))
+	h.RFQConvert(rec, withPath(postForm("/rfq/{id}/convert", url.Values{}), "id", number))
 	return rec
 }
 
@@ -437,8 +427,7 @@ func poIDByNumber(t *testing.T, h *Handler, ctx context.Context, number string) 
 
 // A cancel that lands while the quote is being awarded wins: no PO is created.
 func TestIntegration_RFQConvert_StatusRaceRejected(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	quoteID, quoteNumber := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.50)
 	defer cleanupPO(ctx, h, quoteID)
@@ -468,8 +457,7 @@ func TestIntegration_RFQConvert_StatusRaceRejected(t *testing.T) {
 
 // A sibling quote changed while the award runs is left alone, not cancelled.
 func TestIntegration_RFQConvert_SiblingChangedConcurrentlyNotCancelled(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	acmeID, _ := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.50)
 	defer cleanupPO(ctx, h, acmeID)
@@ -502,8 +490,7 @@ func TestIntegration_RFQConvert_SiblingChangedConcurrentlyNotCancelled(t *testin
 
 // A compare save queues behind a convert in flight, then leaves the awarded quote alone (#262).
 func TestIntegration_RFQCompareSave_QueuesBehindConvert(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 	acmeID, _ := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.50)
 	defer cleanupPO(ctx, h, acmeID)
