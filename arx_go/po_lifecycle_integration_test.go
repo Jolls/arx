@@ -4,9 +4,12 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,8 +19,7 @@ import (
 // POs seedLifecyclePO registers are removed first.
 func lifecycleSetup(t *testing.T) (*Handler, poFixture) {
 	t.Helper()
-	h, done := liveHandler(t)
-	t.Cleanup(done)
+	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	t.Cleanup(cleanup)
 	return h, f
@@ -105,7 +107,7 @@ func TestIntegration_POLifecycle_StatusTransition(t *testing.T) {
 	h, f := lifecycleSetup(t)
 	today := dbToday(t, h)
 	transition := func(num, target string, asApprover bool) *httptest.ResponseRecorder {
-		req := withIDStr(postForm("/po/x/status", url.Values{"target": {target}}), num)
+		req := withPath(postForm("/po/x/status", url.Values{"target": {target}}), "id", num)
 		if asApprover {
 			req = approverCtx(req)
 		}
@@ -163,7 +165,7 @@ func TestIntegration_POLifecycle_StatusTransition(t *testing.T) {
 func TestIntegration_POLifecycle_ApprovalAction(t *testing.T) {
 	h, f := lifecycleSetup(t)
 	act := func(num, action, note string, asApprover bool) *httptest.ResponseRecorder {
-		req := withIDStr(postForm("/po/x/approval", url.Values{"action": {action}, "note": {note}}), num)
+		req := withPath(postForm("/po/x/approval", url.Values{"action": {action}, "note": {note}}), "id", num)
 		if asApprover {
 			req = approverCtx(req)
 		}
@@ -208,7 +210,7 @@ func TestIntegration_POLifecycle_Receive(t *testing.T) {
 		lcLine{f.P2, 4}, lcLine{nil, 2}, lcLine{f.P2, 5})
 	receive := func(n string, vals url.Values) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		h.POReceive(rec, withIDStr(postForm("/po/x/receive", vals), n))
+		h.POReceive(rec, withPath(postForm("/po/x/receive", vals), "id", n))
 		return rec
 	}
 	recv := func(i int) string { return fmt.Sprintf("recv[%d]", lines[i]) }
@@ -271,5 +273,354 @@ func TestIntegration_POLifecycle_Receive(t *testing.T) {
 		if body := receive(c.num, c.vals).Body.String(); !strings.Contains(body, c.want) {
 			t.Errorf("receive %s %v: body missing %q", c.num, c.vals, c.want)
 		}
+	}
+}
+
+func TestIntegration_POStatusTransition_AllowedAndRejected(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx)
+	defer poCleanup()
+	numID, err := strconv.Atoi(poNumber)
+	if err != nil {
+		t.Fatalf("PO number %q not numeric: %v", poNumber, err)
+	}
+
+	// Rejected transition: draft -> sent must go through open first, and must
+	// not write a history row or change status.
+	histBefore := countRows(t, h, ctx, fmt.Sprintf("purchase_order_history WHERE po_id=%d", poID))
+	rec := httptest.NewRecorder()
+	h.POStatusTransition(rec, withID(postForm("/po/{id}/status", url.Values{"target": {"sent"}}), numID))
+	assertStatus(t, "draft->sent rejected", rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), "Cannot change status") {
+		t.Errorf("draft->sent: expected rejection message in body, got: %s", rec.Body.String())
+	}
+	var statusAfterReject string
+	if err := h.queryRowContext(ctx, "SELECT status FROM purchase_order WHERE ID=$1", poID).
+		Scan(&statusAfterReject); err != nil {
+		t.Fatalf("read status: %v", err)
+	}
+	if statusAfterReject != "draft" {
+		t.Errorf("draft->sent rejected: status = %q, want unchanged draft", statusAfterReject)
+	}
+	histAfterReject := countRows(t, h, ctx, fmt.Sprintf("purchase_order_history WHERE po_id=%d", poID))
+	if histAfterReject != histBefore {
+		t.Errorf("draft->sent rejected: history rows = %d, want unchanged %d", histAfterReject, histBefore)
+	}
+
+	// Allowed transition: draft -> open.
+	rec = httptest.NewRecorder()
+	h.POStatusTransition(rec, withID(postForm("/po/{id}/status", url.Values{"target": {"open"}}), numID))
+	assert302(t, "draft->open", rec)
+
+	var status string
+	var isActive bool
+	if err := h.queryRowContext(ctx,
+		"SELECT status, is_active FROM purchase_order WHERE ID=$1", poID,
+	).Scan(&status, &isActive); err != nil {
+		t.Fatalf("read status: %v", err)
+	}
+	if status != "open" || !isActive {
+		t.Errorf("draft->open: got status=%q is_active=%v, want open/true", status, isActive)
+	}
+
+	var fromStatus, toStatus, changedBy string
+	if err := h.queryRowContext(ctx,
+		`SELECT from_status, to_status, changed_by FROM purchase_order_history WHERE po_id=$1 AND event_type='status' ORDER BY id DESC LIMIT 1`,
+		poID,
+	).Scan(&fromStatus, &toStatus, &changedBy); err != nil {
+		t.Fatalf("read history: %v", err)
+	}
+	if fromStatus != "draft" || toStatus != "open" || changedBy == "" {
+		t.Errorf("history row = {from:%q to:%q by:%q}, want {draft open <non-empty>}", fromStatus, toStatus, changedBy)
+	}
+
+	// sent -> closed sets date_closed; closed -> open (reopen) clears it.
+	setPOStatus(t, h, ctx, poID, "sent", "approved")
+	rec = httptest.NewRecorder()
+	h.POStatusTransition(rec, withID(postForm("/po/{id}/status", url.Values{"target": {"closed"}}), numID))
+	assert302(t, "sent->closed", rec)
+	var dateClosed sql.NullTime
+	if err := h.queryRowContext(ctx,
+		"SELECT status, date_closed FROM purchase_order WHERE ID=$1", poID,
+	).Scan(&status, &dateClosed); err != nil {
+		t.Fatalf("read status: %v", err)
+	}
+	if status != "closed" || !dateClosed.Valid {
+		t.Errorf("sent->closed: got status=%q date_closed.Valid=%v, want closed/true", status, dateClosed.Valid)
+	}
+
+	rec = httptest.NewRecorder()
+	h.POStatusTransition(rec, withID(postForm("/po/{id}/status", url.Values{"target": {"open"}}), numID))
+	assert302(t, "closed->open reopen", rec)
+	if err := h.queryRowContext(ctx,
+		"SELECT status, date_closed FROM purchase_order WHERE ID=$1", poID,
+	).Scan(&status, &dateClosed); err != nil {
+		t.Fatalf("read status: %v", err)
+	}
+	if status != "open" || dateClosed.Valid {
+		t.Errorf("closed->open reopen: got status=%q date_closed.Valid=%v, want open/false (cleared)", status, dateClosed.Valid)
+	}
+}
+
+func TestIntegration_POStatusTransition_ApprovalGateForSent(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx)
+	defer poCleanup()
+	numID, _ := strconv.Atoi(poNumber)
+
+	setPOStatus(t, h, ctx, poID, "open", "pending")
+
+	rec := httptest.NewRecorder()
+	h.POStatusTransition(rec, withID(postForm("/po/{id}/status", url.Values{"target": {"sent"}}), numID))
+	assertStatus(t, "open->sent without approval", rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), "must be approved") {
+		t.Errorf("open->sent without approval: expected approval-gate message, got: %s", rec.Body.String())
+	}
+	var status string
+	h.queryRowContext(ctx, "SELECT status FROM purchase_order WHERE ID=$1", poID).Scan(&status)
+	if status != "open" {
+		t.Errorf("open->sent without approval: status = %q, want unchanged open", status)
+	}
+
+	setPOStatus(t, h, ctx, poID, "open", "approved")
+	rec = httptest.NewRecorder()
+	h.POStatusTransition(rec, withID(postForm("/po/{id}/status", url.Values{"target": {"sent"}}), numID))
+	assert302(t, "open->sent with approval", rec)
+}
+
+func TestIntegration_POStatusTransition_CancelClearsApproval(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx)
+	defer poCleanup()
+	numID, _ := strconv.Atoi(poNumber)
+
+	setPOStatus(t, h, ctx, poID, "open", "approved")
+	rec := httptest.NewRecorder()
+	h.POStatusTransition(rec, withID(postForm("/po/{id}/status", url.Values{"target": {"cancelled"}}), numID))
+	assert302(t, "open->cancelled", rec)
+
+	var status, approval string
+	h.queryRowContext(ctx,
+		"SELECT status, approval_status FROM purchase_order WHERE ID=$1", poID,
+	).Scan(&status, &approval)
+	if status != "cancelled" || approval != "not_submitted" {
+		t.Errorf("cancel: got status=%q approval=%q, want cancelled/not_submitted", status, approval)
+	}
+
+	var resetAction string
+	if err := h.queryRowContext(ctx,
+		`SELECT action FROM purchase_order_history WHERE po_id=$1 AND event_type='approval' ORDER BY id DESC LIMIT 1`,
+		poID,
+	).Scan(&resetAction); err != nil {
+		t.Fatalf("read reset history: %v", err)
+	}
+	if resetAction != "reset" {
+		t.Errorf("cancel: last approval history action = %q, want reset", resetAction)
+	}
+}
+
+func TestIntegration_POReceive_PartialThenFull(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx)
+	defer poCleanup()
+	numID, _ := strconv.Atoi(poNumber)
+
+	lineID := seedPOLine(t, h, ctx, poID, 3001, "RAW-1001", 10, 2.50) // not lot-tracked
+	defer smokeExec(ctx, h, "DELETE FROM inventory_transaction WHERE po_line_id=$1", lineID)
+	// stock_on_hand is app-maintained, not reversed by deleting the ledger row above —
+	// restore it explicitly so this test doesn't leak +10 onto part 3001.
+	defer smokeExec(ctx, h, "UPDATE part SET stock_on_hand = stock_on_hand - 10 WHERE id = 3001")
+	setPOStatus(t, h, ctx, poID, "sent", "approved")
+
+	// Partial receipt: 4 of 10.
+	rec := httptest.NewRecorder()
+	h.POReceive(rec, withID(postForm("/po/{id}/receive", url.Values{
+		fmt.Sprintf("recv[%d]", lineID): {"4"},
+	}), numID))
+	assert302(t, "partial receive", rec)
+
+	var status string
+	var receivedQty float64
+	h.queryRowContext(ctx, "SELECT status FROM purchase_order WHERE ID=$1", poID).Scan(&status)
+	h.queryRowContext(ctx, "SELECT received_qty FROM po_line WHERE id=$1", lineID).Scan(&receivedQty)
+	if status != "partially_received" {
+		t.Errorf("after partial receive: PO status = %q, want partially_received", status)
+	}
+	if receivedQty != 4 {
+		t.Errorf("after partial receive: line received_qty = %v, want 4", receivedQty)
+	}
+	invAfterPartial := countRows(t, h, ctx, fmt.Sprintf("inventory_transaction WHERE po_line_id=%d", lineID))
+	if invAfterPartial != 1 {
+		t.Fatalf("after partial receive: inventory_transaction rows for line = %d, want 1", invAfterPartial)
+	}
+	var txnType, reference string
+	var txnQty float64
+	h.queryRowContext(ctx,
+		`SELECT txn_type, qty, reference FROM inventory_transaction WHERE po_line_id=$1 ORDER BY id DESC LIMIT 1`,
+		lineID,
+	).Scan(&txnType, &txnQty, &reference)
+	if txnType != "receipt" || txnQty != 4 || reference != poNumber {
+		t.Errorf("inventory_transaction row = {type:%q qty:%v ref:%q}, want {receipt 4 %q}", txnType, txnQty, reference, poNumber)
+	}
+
+	// Full receipt: remaining 6 of 10 -> closed.
+	rec = httptest.NewRecorder()
+	h.POReceive(rec, withID(postForm("/po/{id}/receive", url.Values{
+		fmt.Sprintf("recv[%d]", lineID): {"6"},
+	}), numID))
+	assert302(t, "final receive", rec)
+	h.queryRowContext(ctx, "SELECT status FROM purchase_order WHERE ID=$1", poID).Scan(&status)
+	h.queryRowContext(ctx, "SELECT received_qty FROM po_line WHERE id=$1", lineID).Scan(&receivedQty)
+	if status != "closed" {
+		t.Errorf("after full receive: PO status = %q, want closed", status)
+	}
+	if receivedQty != 10 {
+		t.Errorf("after full receive: line received_qty = %v, want 10", receivedQty)
+	}
+	invAfterFull := countRows(t, h, ctx, fmt.Sprintf("inventory_transaction WHERE po_line_id=%d", lineID))
+	if invAfterFull != 2 {
+		t.Errorf("after full receive: inventory_transaction rows for line = %d, want 2", invAfterFull)
+	}
+
+	partialEvent := countRows(t, h, ctx, fmt.Sprintf(
+		"purchase_order_history WHERE po_id=%d AND event_type='status' AND from_status='sent' AND to_status='partially_received'",
+		poID))
+	closedEvent := countRows(t, h, ctx, fmt.Sprintf(
+		"purchase_order_history WHERE po_id=%d AND event_type='status' AND from_status='partially_received' AND to_status='closed'",
+		poID))
+	if partialEvent != 1 || closedEvent != 1 {
+		t.Errorf("PO_history status events: sent->partially_received=%d, partially_received->closed=%d, want 1 each", partialEvent, closedEvent)
+	}
+}
+
+func TestIntegration_POReceive_CreatesLotForLotTrackedPart(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx)
+	defer poCleanup()
+	numID, _ := strconv.Atoi(poNumber)
+
+	lineID := seedPOLine(t, h, ctx, poID, 3007, "RAW-1002", 5, 4.10) // tracking_mode = 'lot'
+	// stock_on_hand is app-maintained, not reversed by deleting the ledger row below —
+	// restore it explicitly so this test doesn't leak +5 onto part 3007.
+	defer smokeExec(ctx, h, "UPDATE part SET stock_on_hand = stock_on_hand - 5 WHERE id = 3007")
+	defer smokeExec(ctx, h, "DELETE FROM lot WHERE po_line_id=$1", lineID)
+	defer smokeExec(ctx, h, "DELETE FROM inventory_transaction WHERE po_line_id=$1", lineID)
+	setPOStatus(t, h, ctx, poID, "sent", "approved")
+
+	rec := httptest.NewRecorder()
+	h.POReceive(rec, withID(postForm("/po/{id}/receive", url.Values{
+		fmt.Sprintf("recv[%d]", lineID): {"5"},
+		fmt.Sprintf("vlot[%d]", lineID): {"VENDOR-LOT-803"},
+	}), numID))
+	assert302(t, "lot-tracked receive", rec)
+
+	var lotID int
+	var lotDesc, vendorLot string
+	var lotPOLineID sql.NullInt64
+	if err := h.queryRowContext(ctx,
+		`SELECT id, lot_description, vendor_lot_number, po_line_id FROM lot WHERE po_line_id=$1 ORDER BY id DESC LIMIT 1`,
+		lineID,
+	).Scan(&lotID, &lotDesc, &vendorLot, &lotPOLineID); err != nil {
+		t.Fatalf("read created lot: %v", err)
+	}
+	wantDesc := "PO " + poNumber
+	if lotDesc != wantDesc || vendorLot != "VENDOR-LOT-803" || !lotPOLineID.Valid || int(lotPOLineID.Int64) != lineID {
+		t.Errorf("lot row = {desc:%q vendorLot:%q poLineID:%v}, want {%q VENDOR-LOT-803 %d}",
+			lotDesc, vendorLot, lotPOLineID, wantDesc, lineID)
+	}
+
+	var invLotID sql.NullInt64
+	h.queryRowContext(ctx,
+		`SELECT lot_id FROM inventory_transaction WHERE po_line_id=$1 ORDER BY id DESC LIMIT 1`, lineID,
+	).Scan(&invLotID)
+	if !invLotID.Valid || int(invLotID.Int64) != lotID {
+		t.Errorf("inventory_transaction.lot_id = %v, want %d", invLotID, lotID)
+	}
+}
+
+func TestIntegration_POReceive_RejectsWrongStatus(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	_, poNumber, poCleanup := seedThrowawayPO(t, h, ctx) // status=draft
+	defer poCleanup()
+	numID, _ := strconv.Atoi(poNumber)
+
+	rec := httptest.NewRecorder()
+	h.POReceive(rec, withID(postForm("/po/{id}/receive", url.Values{"recv[1]": {"1"}}), numID))
+	assertStatus(t, "receive on draft PO", rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), "Only a sent or partially-received PO") {
+		t.Errorf("receive on draft PO: expected rejection message, got: %s", rec.Body.String())
+	}
+}
+
+func TestIntegration_POApprovalAction_FullWorkflow(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	poID, poNumber, poCleanup := seedThrowawayPO(t, h, ctx) // approval_status=not_submitted
+	defer poCleanup()
+	numID, _ := strconv.Atoi(poNumber)
+
+	rec := httptest.NewRecorder()
+	h.POApprovalAction(rec, withID(postForm("/po/{id}/approval", url.Values{"action": {"submit"}}), numID))
+	assert302(t, "submit", rec)
+	var approval string
+	h.queryRowContext(ctx, "SELECT approval_status FROM purchase_order WHERE ID=$1", poID).Scan(&approval)
+	if approval != "pending" {
+		t.Errorf("after submit: approval_status = %q, want pending", approval)
+	}
+
+	// Reject without an authorized approver on the request context must be rejected.
+	rec = httptest.NewRecorder()
+	h.POApprovalAction(rec, withID(postForm("/po/{id}/approval", url.Values{"action": {"reject"}, "note": {"needs rework"}}), numID))
+	assertStatus(t, "reject without approver", rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), "not authorized") {
+		t.Errorf("reject without approver: expected authorization error, got: %s", rec.Body.String())
+	}
+	h.queryRowContext(ctx, "SELECT approval_status FROM purchase_order WHERE ID=$1", poID).Scan(&approval)
+	if approval != "pending" {
+		t.Errorf("after unauthorized reject: approval_status = %q, want unchanged pending", approval)
+	}
+
+	// Reject as an authorized approver.
+	rec = httptest.NewRecorder()
+	h.POApprovalAction(rec, approverCtx(withID(postForm("/po/{id}/approval",
+		url.Values{"action": {"reject"}, "note": {"needs rework"}}), numID)))
+	assert302(t, "reject as approver", rec)
+	h.queryRowContext(ctx, "SELECT approval_status FROM purchase_order WHERE ID=$1", poID).Scan(&approval)
+	if approval != "rejected" {
+		t.Errorf("after reject: approval_status = %q, want rejected", approval)
+	}
+	var lastAction, lastNote string
+	h.queryRowContext(ctx,
+		`SELECT action, note FROM purchase_order_history WHERE po_id=$1 AND event_type='approval' ORDER BY id DESC LIMIT 1`,
+		poID,
+	).Scan(&lastAction, &lastNote)
+	if lastAction != "rejected" || lastNote != "needs rework" {
+		t.Errorf("history row = {action:%q note:%q}, want {rejected \"needs rework\"}", lastAction, lastNote)
+	}
+
+	// Resubmit after reject -> pending, then approve -> approved.
+	rec = httptest.NewRecorder()
+	h.POApprovalAction(rec, withID(postForm("/po/{id}/approval", url.Values{"action": {"submit"}}), numID))
+	assert302(t, "resubmit after reject", rec)
+
+	rec = httptest.NewRecorder()
+	h.POApprovalAction(rec, approverCtx(withID(postForm("/po/{id}/approval", url.Values{"action": {"approve"}}), numID)))
+	assert302(t, "approve as approver", rec)
+	h.queryRowContext(ctx, "SELECT approval_status FROM purchase_order WHERE ID=$1", poID).Scan(&approval)
+	if approval != "approved" {
+		t.Errorf("after approve: approval_status = %q, want approved", approval)
 	}
 }

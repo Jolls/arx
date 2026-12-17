@@ -15,8 +15,7 @@ import (
 // across paths, sub-assemblies net stock before exploding, purchased parts are
 // leaves, NULL text columns read as blank, and lines group by default supplier.
 func TestIntegration_BuildRFQPlan_Graph(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	var ids []int
@@ -31,14 +30,8 @@ func TestIntegration_BuildRFQPlan_Graph(t *testing.T) {
 	seed := func(label string, category, description, revision, reorderMin, supplierID any, stock float64) (int, string) {
 		t.Helper()
 		partNumber := smokeUniq("ITEST-RFQ-" + label)
-		var id int
-		if err := h.queryRowContext(ctx,
-			`INSERT INTO part (part_number, category, description, revision, stock_on_hand, reorder_min, default_supplier_id)
-			 VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-			partNumber, category, description, revision, stock, reorderMin, supplierID,
-		).Scan(&id); err != nil {
-			t.Fatalf("seed part %s: %v", label, err)
-		}
+		id := seedPartRow(t, h, ctx, partSeed{partNumber, map[string]any{"category": category, "description": description,
+			"revision": revision, "stock_on_hand": stock, "reorder_min": reorderMin, "default_supplier_id": supplierID}})
 		ids = append(ids, id)
 		return id, partNumber
 	}
@@ -113,8 +106,7 @@ func TestIntegration_BuildRFQPlan_Graph(t *testing.T) {
 // suggests from every part_number under the saved config, and that
 // PartsNextNumber returns the same suggestion as JSON.
 func TestIntegration_NextBaseNumber_ScansAllParts(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	defer cleanup()
+	h := liveHandler(t)
 	ctx := context.Background()
 
 	_, _, cleanupPart := seedThrowawayPart(t, h, ctx, "NEXTNUM")

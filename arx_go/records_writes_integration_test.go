@@ -54,7 +54,7 @@ func wPost(fn http.HandlerFunc, target string, vals url.Values, ids ...int) *htt
 	case 1:
 		req = withID(req, ids[0])
 	case 2:
-		req = withIDAndTestID(req, ids[0], ids[1])
+		req = withPath(req, "id", strconv.Itoa(ids[0]), "testID", strconv.Itoa(ids[1]))
 	}
 	rec := httptest.NewRecorder()
 	fn(rec, req)
@@ -130,8 +130,7 @@ func wOrder(ids ...int) string {
 // ── CreateRecord ────────────────────────────────────────────────────────────
 
 func TestIntegration_RecordsWrites_CreateRecordMaterializes(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	subjID, subjPN := repPart(t, h, "ASM")
 	s4 := wStep(t, h, f.formID, 0, "Current", map[string]any{"specification": "{min}..{max}", "spec_min": "1", "spec_max": "3",
@@ -204,8 +203,7 @@ func TestIntegration_RecordsWrites_CreateRecordMaterializes(t *testing.T) {
 
 // A form whose test_order or part description is NULL (pre-sqlc: scanned into a plain string, 500).
 func TestIntegration_RecordsWrites_CreateRecordNullColumns(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	for _, q := range []string{`UPDATE form SET test_order=NULL WHERE id=$1`,
 		`UPDATE part SET description=NULL WHERE id=(SELECT part_number_id FROM form WHERE id=$1)`} {
 		f := recForm(t, h)
@@ -227,8 +225,7 @@ func TestIntegration_RecordsWrites_CreateRecordNullColumns(t *testing.T) {
 // ── SaveResults ─────────────────────────────────────────────────────────────
 
 func TestIntegration_RecordsWrites_SaveResults(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	s4 := wStep(t, h, f.formID, 0, "Fmt", map[string]any{"spec_max": "10", "format": "F2"})
 	s5 := wStep(t, h, f.formID, 0, "Same", nil)
@@ -306,8 +303,7 @@ func TestIntegration_RecordsWrites_SaveResults(t *testing.T) {
 // change re-evaluates a downstream row without touching its updated_at; resync re-evaluates everything
 // but the query; the lock snapshot carries the resolved text.
 func TestIntegration_RecordsWrites_SaveResultsEvaluatesBounds(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	qname := smokeUniq("limit")
 	qid := repInsert(t, h, `INSERT INTO named_queries (name, sql, description, params) VALUES ($1,'SELECT ''4''',NULL,NULL) RETURNING id`,
@@ -397,8 +393,7 @@ func TestIntegration_RecordsWrites_SaveResultsEvaluatesBounds(t *testing.T) {
 
 // A record whose serial_number is NULL (pre-sqlc: scanned into a plain string, 500).
 func TestIntegration_RecordsWrites_SaveResultsNullColumns(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	r := recRecord(t, h, f, nil, nil, "2026-07-01 10:00", "New Release", false, true, 2)
 	assertStatus(t, "SaveResults NULL serial", wPost(h.SaveResults, "/records/x/edit", url.Values{"record_type": {"X"}}, r), http.StatusSeeOther)
@@ -438,8 +433,7 @@ func wCleanupUnit(t *testing.T, h *Handler, partID int, serial string, recordIDs
 // record already linked to a unit (record.UnitID set) keeps reusing it untouched when resaved
 // with no provenance picked — the branch above the one #452 touches, unaffected by the fix.
 func TestIntegration_RecordsWrites_SaveResults_RetestReusesLinkedUnit_Characterization(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	partID, _ := noBOMSerialPart(t, h)
 	serial := smokeUniq("SN-452-RETEST")
@@ -467,8 +461,7 @@ func TestIntegration_RecordsWrites_SaveResults_RetestReusesLinkedUnit_Characteri
 // that a serial-tracked part WITH a BOM, saved with a real lot pick, still mints/links the unit
 // via UpsertTestUnit exactly as before — #452 only changes the no-provenance branch.
 func TestIntegration_RecordsWrites_SaveResults_LotTrackedProvenanceUnaffected_Characterization(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	asmID, _ := repPart(t, h, "ASM")
 	repExec(t, h, `UPDATE part SET tracking_mode='lot_serial' WHERE id=$1`, asmID)
@@ -506,8 +499,7 @@ func TestIntegration_RecordsWrites_SaveResults_LotTrackedProvenanceUnaffected_Ch
 // Fails today: the branch calls FindUnitIDBySerial (nil for a brand-new serial) instead of
 // find-or-creating.
 func TestIntegration_RecordsWrites_SaveResults_NoBOMSerialAutoMints(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	partID, _ := noBOMSerialPart(t, h)
 	serial := smokeUniq("SN-452-MINT")
@@ -541,8 +533,7 @@ func TestIntegration_RecordsWrites_SaveResults_NoBOMSerialAutoMints(t *testing.T
 // the same reason as the mint test above (record A never mints a unit, so there's nothing for B
 // to find either).
 func TestIntegration_RecordsWrites_SaveResults_NoBOMSerialRetestFindsExistingUnit(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	partID, _ := noBOMSerialPart(t, h)
 	serial := smokeUniq("SN-452-TWORECS")
@@ -571,8 +562,7 @@ func TestIntegration_RecordsWrites_SaveResults_NoBOMSerialRetestFindsExistingUni
 // ── ResyncRecord ────────────────────────────────────────────────────────────
 
 func TestIntegration_RecordsWrites_ResyncRecord(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	s4 := wStep(t, h, f.formID, 0, "Retired", map[string]any{"archived": true})
 	s5 := wStep(t, h, f.formID, 0, "Scope only", map[string]any{"instrument_types": "Scope"})
@@ -633,8 +623,7 @@ func TestIntegration_RecordsWrites_ResyncRecord(t *testing.T) {
 // ── DuplicateRecord ─────────────────────────────────────────────────────────
 
 func TestIntegration_RecordsWrites_DuplicateRecord(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	asmID, _ := repPart(t, h, "ASM")
 	unitID := repInsert(t, h, `INSERT INTO unit (part_id, serial_number) VALUES ($1,$2) RETURNING id`, []any{asmID, smokeUniq("U")},
@@ -694,8 +683,7 @@ func TestIntegration_RecordsWrites_DuplicateRecord(t *testing.T) {
 // ── Completion snapshot ─────────────────────────────────────────────────────
 
 func TestIntegration_RecordsWrites_CompletionSnapshotOrder(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	s9 := wStep(t, h, f.formID, 0, "Extra", nil)
 	r := recRecord(t, h, f, nil, "80", "2026-07-01 10:00", "New Release", false, true, 2)
@@ -724,8 +712,7 @@ func TestIntegration_RecordsWrites_CompletionSnapshotOrder(t *testing.T) {
 // ── Form lifecycle ──────────────────────────────────────────────────────────
 
 func TestIntegration_RecordsWrites_LockUnlockForm(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	wCleanupForm(t, h, f.formID, false)
 
@@ -799,8 +786,7 @@ func wCheckCopied(t *testing.T, h *Handler, newFormID int, src []int) {
 }
 
 func TestIntegration_RecordsWrites_CreateForm(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	src, order := wSourceForm(t, h)
 
 	p1, _ := repPart(t, h, "FORM")
@@ -847,8 +833,7 @@ func TestIntegration_RecordsWrites_CreateForm(t *testing.T) {
 }
 
 func TestIntegration_RecordsWrites_CreateDuplicate(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	src, order := wSourceForm(t, h)
 
 	p1, _ := repPart(t, h, "FORM")
@@ -878,8 +863,7 @@ func TestIntegration_RecordsWrites_CreateDuplicate(t *testing.T) {
 // ── SaveFormDef ─────────────────────────────────────────────────────────────
 
 func TestIntegration_RecordsWrites_SaveFormDef(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	wCleanupForm(t, h, f.formID, false)
 
@@ -936,8 +920,7 @@ func TestIntegration_RecordsWrites_SaveFormDef(t *testing.T) {
 // New steps are inserted in ascending numeric row index (#507), so ids follow the order the
 // rows were added; none are in step_order, so all go through the fallback append too.
 func TestIntegration_RecordsWrites_SaveFormDefNewRowOrder(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	wCleanupForm(t, h, f.formID, false)
 
@@ -970,8 +953,7 @@ func TestIntegration_RecordsWrites_SaveFormDefNewRowOrder(t *testing.T) {
 // ── Named-query CRUD (#250) ─────────────────────────────────────────────────
 
 func TestIntegration_RecordsWrites_NamedQueryCRUD(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	name := smokeUniq("ZZNQ-A")
 	save := func(vals url.Values) (int, map[string]any) {
 		rec := httptest.NewRecorder()
@@ -1046,8 +1028,7 @@ func TestIntegration_RecordsWrites_NamedQueryCRUD(t *testing.T) {
 
 // A record completed while a resync is running wins: the resync writes nothing.
 func TestIntegration_RecordsWrites_ResyncLockRaceWritesNothing(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	ctx := context.Background()
 	f := recForm(t, h)
 	r := recRecord(t, h, f, nil, "81", "2026-07-01 10:00", "New Release", false, true, 0)
@@ -1070,8 +1051,7 @@ func TestIntegration_RecordsWrites_ResyncLockRaceWritesNothing(t *testing.T) {
 
 // A reviewer approving while a non-reviewer's unlock is running wins: the approved record stays locked.
 func TestIntegration_RecordsWrites_UnlockApproveRaceKeepsApproval(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	ctx := context.Background()
 	f := recForm(t, h)
 	r := recRecord(t, h, f, nil, "82", "2026-07-01 10:00", "New Release", true, true, 0)
@@ -1093,8 +1073,7 @@ func TestIntegration_RecordsWrites_UnlockApproveRaceKeepsApproval(t *testing.T) 
 // A failed audit-event insert rolls back the state change it records. A username longer than the events'
 // VARCHAR(255) makes the insert fail.
 func TestIntegration_RecordsWrites_LifecycleEventFailureRollsBack(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	wCleanupForm(t, h, f.formID, false)
 	longUser := func(req *http.Request) *http.Request {
@@ -1139,8 +1118,7 @@ func TestIntegration_RecordsWrites_LifecycleEventFailureRollsBack(t *testing.T) 
 
 // A form-definition save that fails on the form-level update keeps none of its step changes.
 func TestIntegration_RecordsWrites_SaveFormDefIsAtomic(t *testing.T) {
-	h, cleanup := liveHandler(t)
-	t.Cleanup(cleanup)
+	h := liveHandler(t)
 	f := recForm(t, h)
 	wCleanupForm(t, h, f.formID, false)
 	s2 := strconv.Itoa(f.s2)

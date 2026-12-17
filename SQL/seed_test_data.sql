@@ -41,7 +41,7 @@ SET LOCAL TimeZone = 'UTC';  -- zoneless audit literals below mean UTC (#192)
 -- Guard (#286): abort before the first DELETE unless this is a test database.
 -- A name allowlist would break fresh loads (build_schema.sh, CI, containers), so:
 -- deny prod-named databases, and only wipe one that is empty or already seeded.
--- The sentinel (part 3005) must match integration_test.go's liveHandler check.
+-- The sentinel (part 3005) must match integration_testutil_test.go's liveHandler check.
 DO $$
 BEGIN
   IF current_database() ILIKE '%arxprod%' THEN
@@ -129,7 +129,7 @@ END $$;
 
     -- updated_at is pinned to a fixed sentinel (not CURRENT_TIMESTAMP) so an integration
     -- test can assert these rows go untouched by unrelated code paths — see
-    -- TestIntegration_UpdatedAtSentinel in integration_test.go.
+    -- TestIntegration_UpdatedAtSentinel in timestamps_integration_test.go.
     -- company_logo is intentionally NOT seeded here (it's a large base64 data URI that would
     -- swamp this file's diff) — run SQL/seed_company_logo.sql separately, after this script.
     INSERT INTO app_config (setting_key, setting_value, updated_at) VALUES
