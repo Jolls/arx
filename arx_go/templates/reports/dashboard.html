@@ -306,7 +306,7 @@
         <tr>
             <td><a href="/part/{{.PartID}}/{{if .OutputLotID}}lots/{{.OutputLotIDVal}}{{else}}build{{end}}" data-popout-url="/popout/build/{{.ID}}">Build #{{.ID}}</a></td>
             <td>{{.PartNumber}}</td>
-            <td class="text-end text-muted" style="white-space:nowrap;">{{.Date.Format "2006-01-02"}}</td>
+            <td class="text-end text-muted" style="white-space:nowrap;">{{.BuildDate.Format "2006-01-02"}}</td>
         </tr>
         {{end}}
     </tbody>

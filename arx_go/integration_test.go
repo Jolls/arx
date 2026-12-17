@@ -7165,8 +7165,8 @@ func TestIntegration_QueryPOCycleTime(t *testing.T) {
 		if rows[i].Stage != want.stage {
 			t.Errorf("rows[%d].Stage = %q, want %q", i, rows[i].Stage, want.stage)
 		}
-		if rows[i].POCount != want.count {
-			t.Errorf("%s POCount = %d, want %d", want.stage, rows[i].POCount, want.count)
+		if rows[i].PoCount != want.count {
+			t.Errorf("%s PoCount = %d, want %d", want.stage, rows[i].PoCount, want.count)
 		}
 		assertFloatEqual(t, want.stage+" AvgDays", rows[i].AvgDays, want.avg)
 	}

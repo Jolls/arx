@@ -14,6 +14,7 @@ import (
 	"arx/internal/inventory"
 	"arx/internal/parts"
 	"arx/internal/purchasing"
+	"arx/internal/reports"
 	"github.com/shopspring/decimal"
 )
 
@@ -392,4 +393,176 @@ func TestPopoutFragmentsExecute(t *testing.T) {
 			}
 		}
 	}
+}
+
+// executeKeyed executes the named template (a layout:<page> key, or a page's card fragment) with
+// data and returns the output, failing on any execution error, so a renamed or aliased row field
+// fails here rather than at render time (#518).
+func executeKeyed(t *testing.T, key, name string, data any) string {
+	t.Helper()
+	m, err := parseTemplates(templatesFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm := m[key]
+	if tm == nil {
+		t.Fatalf("template %s not parsed", key)
+	}
+	return renderToString(t, tm, name, data)
+}
+
+func requireContains(t *testing.T, label, out string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Errorf("%s: missing %q\n%s", label, w, out)
+		}
+	}
+}
+
+// TestReportsDashboardCardsRender executes every lazy-loaded dashboard card (#435) with the row
+// types the handlers pass (reports/inventory rows, and the handler-side view items), so a field
+// rename in any of them fails here.
+func TestReportsDashboardCardsRender(t *testing.T) {
+	lot, day := 8306, time.Date(2026, 5, 25, 0, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name, key string
+		items     any
+		want      []string
+	}{
+		{"dashboard_card_top_failures", "TopFailureModes",
+			[]reports.FailureMode{{FormID: 6001, PartNumberID: 3, PartNumber: "FORM-1001", Parameter: "Current Draw", FailureCount: 3}},
+			[]string{`href="/forms/6001/failure-modes"`, "FORM-1001", "Current Draw", ">3<"}},
+		{"dashboard_card_lowest_yield", "LowestYieldForms",
+			[]reports.FormYield{{FormID: 6001, PartNumber: "FORM-1001", Total: 14, Passed: 10}},
+			[]string{`href="/forms/6001/yield"`, "FORM-1001", "71.4%"}},
+		{"dashboard_card_stale_wip", "StaleWIPRecords",
+			[]dashboardStaleWIPItem{{RecordID: 7001, FormID: 6001, PartNumber: "FORM-1001", AgeDays: 20}},
+			[]string{`href="/records/7001"`, "FORM-1001", "20d"}},
+		{"dashboard_card_due_overdue", "DueItems",
+			[]dashboardDueItem{{UnitID: 8501, PartID: 3005, Serial: "SN-1", PartNumber: "ASM-1", FormPartNumber: "FORM-1", Due: day, Status: "overdue", Days: 4}},
+			[]string{`href="/part/3005/units/8501"`, "ASM-1 SN-1", "2026-05-25", "4d overdue"}},
+		{"dashboard_card_pending_approval", "PendingApprovalPOs",
+			[]dashboardPendingApprovalItem{{Number: "5009", AgeDays: 7}},
+			[]string{`href="/po/5009"`, "PO 5009", "7d"}},
+		{"dashboard_card_below_reorder", "BelowReorderParts",
+			[]reports.BelowReorder{{PartID: 3007, PartNumber: "RAW-7", StockOnHand: decimal.NewFromInt(16), ReorderMin: decimal.NewFromInt(25)}},
+			[]string{`href="/part/3007"`, "RAW-7", ">16<", ">25<"}},
+		{"dashboard_card_recent_lots", "RecentLots",
+			[]dashboardRecentLotItem{{ID: 8306, PartID: 3013, LotNumber: "L-6", PartNumber: "ASM-3", Created: "2026-05-24"}},
+			[]string{`href="/part/3013/lots/8306"`, "L-6", "ASM-3", "2026-05-24"}},
+		{"dashboard_card_recent_builds", "RecentBuilds",
+			[]inventory.BuildListRow{
+				{ID: 8203, PartID: 3013, PartNumber: "ASM-3", Qty: decimal.NewFromInt(2), BuildDate: day, OutputLotID: &lot, LotNumber: "L-6"},
+				{ID: 8201, PartID: 3005, PartNumber: "ASM-1", Qty: decimal.NewFromInt(1), BuildDate: day},
+			},
+			[]string{`href="/part/3013/lots/8306"`, `data-popout-url="/popout/build/8203"`, "Build #8203", `href="/part/3005/build"`, "2026-05-25"}},
+		{"dashboard_card_recent_activity", "RecentActivity",
+			[]dashboardActivityItem{{Label: "PO 5002", URL: "/po/5002", Detail: "→ open", When: "2026-05-25"}},
+			[]string{`href="/po/5002"`, "PO 5002", "→ open", "2026-05-25"}},
+	}
+	for _, c := range cases {
+		out := executeKeyed(t, "layout:reports/dashboard.html", c.name, map[string]any{c.key: c.items})
+		requireContains(t, c.name, out, c.want...)
+		// The empty card (no database / no rows) must execute too.
+		executeKeyed(t, "layout:reports/dashboard.html", c.name, map[string]any{})
+	}
+	requireContains(t, "card error", executeKeyed(t, "layout:reports/dashboard.html", "dashboard_card_error", map[string]any{"Error": "boom"}), "Failed to load")
+}
+
+// TestReportsPagesRender executes the report pages that take reports-domain rows: the three
+// date-range pages (spend, on-time, cycle time), the data-quality gaps and the two form pickers.
+func TestReportsPagesRender(t *testing.T) {
+	rng := reportDateRange{Preset: "custom", FromStr: "2026-05-01", ToStr: "2026-05-31"}
+	dq := func(pn string) []reports.DataQualityPart {
+		return []reports.DataQualityPart{{PartNumber: pn, Description: pn + " desc", Category: "BUY"}}
+	}
+	forms := []reports.FormOption{{ID: 6001, PartNumber: "FORM-1001", Description: "Burn-in"}}
+	cases := []struct {
+		page string
+		data map[string]any
+		want []string
+	}{
+		{"spend.html", map[string]any{"ActiveDetailTab": "spend", "Range": rng, "DateRangeAction": "/reports/spend",
+			"BySupplier": []reports.SupplierSpend{{SupplierName: "Acme Supply", TotalSpend: decimal.RequireFromString("72.8")}},
+			"ByPart":     []reports.PartSpend{{PartNumber: "RAW-1001", Description: "Raw stock", TotalSpend: decimal.RequireFromString("25")}}},
+			[]string{"Acme Supply", "72.80", "RAW-1001", "Raw stock", "25.00", "export-suppliers.csv?range=custom&amp;from=2026-05-01&amp;to=2026-05-31"}},
+		{"on_time.html", map[string]any{"ActiveDetailTab": "on-time", "Range": rng, "DateRangeAction": "/reports/on-time",
+			"Rows": []reports.OnTimeSupplier{{SupplierName: "Acme Supply", TotalLines: 4, OnTimeLines: 3, OnTimePct: 75, AvgDaysLate: 1.5}}},
+			[]string{"Acme Supply", ">4<", ">3<", "75.0%", "text-danger"}},
+		{"cycle_time.html", map[string]any{"ActiveDetailTab": "cycle-time", "Range": rng, "DateRangeAction": "/reports/cycle-time",
+			"Rows": []reports.CycleStage{{Stage: "draft", PoCount: 2, AvgDays: 3}}},
+			[]string{"draft", `<td class="text-end">2</td>`, "3.0"}},
+		{"data_quality.html", map[string]any{"ActiveDetailTab": "data-quality",
+			"NoAttachments": dq("NOATT-1"), "MissingDefaultSupplier": dq("NOSUP-1"), "StaleRollup": dq("STALE-1")},
+			[]string{"NOATT-1 desc", "NOSUP-1", "STALE-1 desc", "BUY"}},
+		{"yield_picker.html", map[string]any{"ActiveDetailTab": "yield", "Forms": forms},
+			[]string{`href="/forms/6001/yield"`, "FORM-1001", "Burn-in"}},
+		{"failure_modes_picker.html", map[string]any{"ActiveDetailTab": "failure-modes", "Forms": forms},
+			[]string{`href="/forms/6001/failure-modes"`, "FORM-1001", "Burn-in"}},
+	}
+	for _, c := range cases {
+		data := map[string]any{"ActiveTab": "reports", "TestMode": false}
+		maps.Copy(data, c.data)
+		requireContains(t, c.page, executeKeyed(t, "layout:reports/"+c.page, "layout", coreLayoutFakeData(data)), c.want...)
+		// Each page also renders with no rows (and, for the range pages, with no database).
+		empty := map[string]any{"ActiveTab": "reports", "ActiveDetailTab": c.data["ActiveDetailTab"], "Range": rng, "DateRangeAction": c.data["DateRangeAction"]}
+		executeKeyed(t, "layout:reports/"+c.page, "layout", coreLayoutFakeData(empty))
+	}
+}
+
+// TestInventoryRowTemplatesRender executes the pages that range over inventory row types
+// directly (the lots list, lot and unit traces and edit forms, the part dashboard's Lots and
+// Units cards), with the defined-type UnitRow's template methods and the alias LotRow.
+func TestInventoryRowTemplatesRender(t *testing.T) {
+	created := time.Date(2026, 5, 24, 12, 0, 0, 0, time.UTC)
+	lotID, buildID := 8306, 8203
+	lot := inventory.LotRow{ID: 8306, LotNumber: "L-6", VendorLot: "V-6", PartID: 3013, PartNumber: "ASM-3", PartDescription: "Assembly",
+		LotDescription: "Build #8203", Notes: "first note", CreatedAt: created, IsActive: true, PoNumber: "5002", TotalCount: 1}
+	unit := inventory.UnitRow{ID: 8501, SerialNumber: "SN-1", PartID: 3013, PartNumber: "ASM-3", PartDescription: "Assembly",
+		LotID: &lotID, LotNumber: "L-6", BuildID: &buildID, IsActive: true, CreatedAt: created, Source: "manual"}
+	trace := []inventory.TraceNode{
+		{NodeType: "lot", ID: 8302, Number: "L-2", VendorLot: "V-2", Notes: "n", PartID: 3012, PartNumber: "RAW-2", PartDescription: "Raw", IsVendorLot: true, Qty: decimal.NewFromInt(4), Depth: 0},
+		{NodeType: "unit", ID: 8503, Number: "SN-5", PartID: 3005, PartNumber: "ASM-5", Qty: decimal.NewFromInt(1), Depth: 1},
+	}
+	part := models.Part{ID: 3013, PartNumber: "ASM-3", Description: "Assembly"}
+	base := func(extra map[string]any) map[string]any {
+		data := map[string]any{"ActiveTab": "parts", "ActiveDetailTab": "lots", "UserLoc": time.UTC, "Part": part,
+			"TypeOptions": []string{"Acceptance"}, "TestMode": false}
+		maps.Copy(data, extra)
+		return coreLayoutFakeData(data)
+	}
+	cases := []struct {
+		page string
+		data map[string]any
+		want []string
+	}{
+		{"part_lots.html", map[string]any{"Lots": []inventory.LotRow{lot}, "HasSources": map[int]bool{8306: true}},
+			[]string{`href="/part/3013/lots/8306"`, "L-6", "V-6", "Build #8203", "first note", "2026-05-24", "Active", `data-lot-id="8306"`}},
+		{"part_lot_trace.html", map[string]any{"Lot": lot, "Ancestors": trace, "Descendants": trace, "Units": []inventory.UnitRow{unit}},
+			[]string{"Lot L-6", `href="/po/5002"`, "V-6", "ASM-3", "Assembly", `href="/part/3012/lots/8302"`, `href="/part/3005/units/8503"`, "SN-1", "Active"}},
+		{"part_lot_edit.html", map[string]any{"Lot": lot},
+			[]string{"L-6", "Build #8203", "V-6", "first note"}},
+		{"part_units.html", map[string]any{"ActiveDetailTab": "units", "Units": []inventory.UnitRow{unit}},
+			[]string{`href="/part/3013/units/8501"`, "SN-1", "L-6", "manual"}},
+		{"part_unit_trace.html", map[string]any{"ActiveDetailTab": "units", "Unit": unit, "Ancestors": trace, "Descendants": trace},
+			[]string{"SN-1", `href="/part/3013/lots/8306"`, "L-6", "2026-05-24", `href="/part/3012/lots/8302"`, "ASM-5"}},
+		{"part_unit_form.html", map[string]any{"ActiveDetailTab": "units", "Unit": unit},
+			[]string{"SN-1"}},
+		{"part_unit_form.html", map[string]any{"ActiveDetailTab": "units", "IsNew": true, "Unit": inventory.UnitRow{},
+			"Lots": []inventory.LotOption{{ID: 8306, Label: "L-6"}}, "Builds": []inventory.BuildOption{{ID: 8203, Label: "Build #8203"}}},
+			[]string{"L-6", "Build #8203"}},
+	}
+	for _, c := range cases {
+		requireContains(t, c.page, executeKeyed(t, "layout:parts/"+c.page, "layout", base(c.data)), c.want...)
+	}
+
+	// part_detail's Lots and Units cards range over RecentLots/RecentUnits.
+	detailPart := part
+	detailPart.IsLotTracked, detailPart.TrackingMode = true, "serial"
+	out := executeKeyed(t, "layout:parts/part_detail.html", "layout", base(map[string]any{
+		"ActiveDetailTab": "details", "Part": detailPart, "LotCount": 1, "UnitCount": 1,
+		"RecentLots": []inventory.LotRow{lot}, "RecentUnits": []inventory.UnitRow{unit},
+	}))
+	requireContains(t, "part_detail.html", out, `href="/part/3013/lots/8306"`, "L-6", `href="/part/3013/units/8501"`, "SN-1", "2026-05-24")
 }

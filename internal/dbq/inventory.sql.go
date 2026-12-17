@@ -261,7 +261,8 @@ func (q *Queries) CreateManualUnit(ctx context.Context, arg CreateManualUnitPara
 }
 
 const findTraceRecords = `-- name: FindTraceRecords :many
-SELECT r.kind, r.id, r.part_id, r.part_number, r.part_description, r.output_lot_id, r.name, r.po_number, r.matched_id, r.matched_name
+SELECT r.kind, r.id, r.part_id, r.part_number, r.part_description, COALESCE(r.output_lot_id, 0)::int AS output_lot_id,
+       r.name, r.po_number, r.matched_id, r.matched_name
 FROM (
     SELECT 'lot'::text AS kind, l.id, l.part_id, COALESCE(p.part_number, '')::text AS part_number,
            COALESCE(p.description, '')::text AS part_description, NULL::int AS output_lot_id, l.lot_number::text AS name,
@@ -333,7 +334,7 @@ type FindTraceRecordsRow struct {
 	PartID          int
 	PartNumber      string
 	PartDescription string
-	OutputLotID     *int
+	OutputLotID     int
 	Name            string
 	PoNumber        string
 	MatchedID       bool
@@ -351,7 +352,8 @@ type FindTraceRecordsRow struct {
 // mfg_part.id, supplier_part.id and po_line.id aren't matched since none is a value a user would
 // type or scan). id is NULL when the query isn't a usable int. mfg_part and supplier_part land
 // on the owning part's Sourcing tab, so their id/part_id are both that part's id. po_number is
-// the PO's number for a po or po_line match (empty otherwise). The flags say which field matched.
+// the PO's number for a po or po_line match (empty otherwise). output_lot_id is 0 unless the match is a
+// build that produced a lot. The flags say which field matched.
 func (q *Queries) FindTraceRecords(ctx context.Context, arg FindTraceRecordsParams) ([]FindTraceRecordsRow, error) {
 	rows, err := q.db.QueryContext(ctx, findTraceRecords, arg.ID, arg.Q)
 	if err != nil {

@@ -107,8 +107,8 @@ func TestUnitListRows(t *testing.T) {
 func TestBuildListRows(t *testing.T) {
 	lot := 9
 	builds := []inventory.BuildListRow{
-		{ID: 5, PartID: 2, PartNumber: "ASM-1", PartDescription: "d", Qty: decimal.NewFromInt(3), Date: time.Date(2026, 5, 25, 0, 0, 0, 0, time.UTC), OutputLotID: &lot, LotNumber: "L-9", Note: "n"},
-		{ID: 6, PartID: 2, PartNumber: "ASM-1", Qty: decimal.NewFromInt(1), Date: time.Date(2026, 5, 26, 0, 0, 0, 0, time.UTC)},
+		{ID: 5, PartID: 2, PartNumber: "ASM-1", PartDescription: "d", Qty: decimal.NewFromInt(3), BuildDate: time.Date(2026, 5, 25, 0, 0, 0, 0, time.UTC), OutputLotID: &lot, LotNumber: "L-9", Note: "n"},
+		{ID: 6, PartID: 2, PartNumber: "ASM-1", Qty: decimal.NewFromInt(1), BuildDate: time.Date(2026, 5, 26, 0, 0, 0, 0, time.UTC)},
 	}
 	got := buildListRows(builds)
 	if len(got) != 2 {

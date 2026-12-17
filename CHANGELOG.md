@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.136] - 2026-12-17
+### Changed
+- Reports and inventory use one type per entity: most domain types are now aliases of the sqlc rows, the rest convert through one generic `db.MapRows`, and the hand-written copy loops are gone. The nine dashboard cards share one handler, and the spend, on-time and cycle-time pages share one date-range helper. New render tests execute every touched report and inventory template ([#518](https://github.com/Jolls/arx/issues/518))
+
 ## [0.8.133] - 2026-12-16
 ### Changed
 - PO `is_active` is derived from `status` in the `CreatePO`/`SetPOStatus` SQL instead of in Go. The Utilities "Purchase order is_active drift" check now finds mismatches in SQL and stays until older rows are backfilled ([#520](https://github.com/Jolls/arx/issues/520))

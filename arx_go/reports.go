@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
@@ -106,62 +107,59 @@ func (h *Handler) renderDashboardCardError(w http.ResponseWriter, err error) {
 	h.renderDashboardCard(w, "dashboard_card_error", map[string]any{"Error": err.Error()})
 }
 
-// ReportsDashboardTopFailures renders the Top Failing Steps card fragment — GET
-// /api/reports/dashboard/top-failures (issue #435).
-func (h *Handler) ReportsDashboardTopFailures(w http.ResponseWriter, r *http.Request) {
+// dashboardCard serves one lazy-loaded card fragment (#435): the empty card when there is no
+// database, the shared failure fragment when load fails, else the card with load's result under key.
+func (h *Handler) dashboardCard(w http.ResponseWriter, r *http.Request, name, key string, load func(ctx context.Context) (any, error)) {
 	if h.database() == nil {
-		h.renderDashboardCard(w, "dashboard_card_top_failures", map[string]any{})
+		h.renderDashboardCard(w, name, map[string]any{})
 		return
 	}
-	items, err := h.dashboardTopFailureModes(r.Context(), 5)
+	items, err := load(r.Context())
 	if err != nil {
 		h.renderDashboardCardError(w, err)
 		return
 	}
-	h.renderDashboardCard(w, "dashboard_card_top_failures", map[string]any{"TopFailureModes": items})
+	h.renderDashboardCard(w, name, map[string]any{key: items})
+}
+
+// ReportsDashboardTopFailures renders the Top Failing Steps card fragment — GET
+// /api/reports/dashboard/top-failures (issue #435).
+func (h *Handler) ReportsDashboardTopFailures(w http.ResponseWriter, r *http.Request) {
+	h.dashboardCard(w, r, "dashboard_card_top_failures", "TopFailureModes", func(ctx context.Context) (any, error) {
+		return h.dashboardTopFailureModes(ctx, 5)
+	})
 }
 
 // ReportsDashboardLowestYield renders the Lowest Yield Forms card fragment — GET
 // /api/reports/dashboard/lowest-yield (issue #435).
 func (h *Handler) ReportsDashboardLowestYield(w http.ResponseWriter, r *http.Request) {
-	if h.database() == nil {
-		h.renderDashboardCard(w, "dashboard_card_lowest_yield", map[string]any{})
-		return
-	}
-	items, err := h.reports().LowestYieldForms(r.Context(), 5)
-	if err != nil {
-		h.renderDashboardCardError(w, err)
-		return
-	}
-	h.renderDashboardCard(w, "dashboard_card_lowest_yield", map[string]any{"LowestYieldForms": items})
+	h.dashboardCard(w, r, "dashboard_card_lowest_yield", "LowestYieldForms", func(ctx context.Context) (any, error) {
+		return h.reports().LowestYieldForms(ctx, 5)
+	})
 }
 
 // ReportsDashboardStaleWIP renders the Stale WIP Records card fragment — GET
 // /api/reports/dashboard/stale-wip (issue #435).
 func (h *Handler) ReportsDashboardStaleWIP(w http.ResponseWriter, r *http.Request) {
-	if h.database() == nil {
-		h.renderDashboardCard(w, "dashboard_card_stale_wip", map[string]any{})
-		return
-	}
-	items, err := h.dashboardStaleWIPRecords(r.Context(), 5)
-	if err != nil {
-		h.renderDashboardCardError(w, err)
-		return
-	}
-	h.renderDashboardCard(w, "dashboard_card_stale_wip", map[string]any{"StaleWIPRecords": items})
+	h.dashboardCard(w, r, "dashboard_card_stale_wip", "StaleWIPRecords", func(ctx context.Context) (any, error) {
+		return h.dashboardStaleWIPRecords(ctx, 5)
+	})
 }
 
 // ReportsDashboardDueOverdue renders the Due / Overdue card fragment — GET
 // /api/reports/dashboard/due-overdue (#447).
 func (h *Handler) ReportsDashboardDueOverdue(w http.ResponseWriter, r *http.Request) {
-	if h.database() == nil {
-		h.renderDashboardCard(w, "dashboard_card_due_overdue", map[string]any{})
-		return
-	}
-	rows, err := h.records().ListDueUnits(r.Context(), dashboardDueLimit)
+	h.dashboardCard(w, r, "dashboard_card_due_overdue", "DueItems", func(ctx context.Context) (any, error) {
+		return h.dashboardDueItems(ctx)
+	})
+}
+
+// dashboardDueItems lists the units whose latest locked record of a recurring form is overdue or
+// due soon (#447), capped at dashboardDueLimit.
+func (h *Handler) dashboardDueItems(ctx context.Context) ([]dashboardDueItem, error) {
+	rows, err := h.records().ListDueUnits(ctx, dashboardDueLimit)
 	if err != nil {
-		h.renderDashboardCardError(w, err)
-		return
+		return nil, err
 	}
 	today := records.Today()
 	var items []dashboardDueItem
@@ -176,82 +174,47 @@ func (h *Handler) ReportsDashboardDueOverdue(w http.ResponseWriter, r *http.Requ
 			Status: records.DueStatus(d.NextDueDate, today), Days: days,
 		})
 	}
-	h.renderDashboardCard(w, "dashboard_card_due_overdue", map[string]any{"DueItems": items})
+	return items, nil
 }
 
 // ReportsDashboardPendingApproval renders the POs Pending Approval card fragment — GET
 // /api/reports/dashboard/pending-approval (issue #435).
 func (h *Handler) ReportsDashboardPendingApproval(w http.ResponseWriter, r *http.Request) {
-	if h.database() == nil {
-		h.renderDashboardCard(w, "dashboard_card_pending_approval", map[string]any{})
-		return
-	}
-	items, err := h.dashboardPendingApprovalPOs(r.Context(), 5)
-	if err != nil {
-		h.renderDashboardCardError(w, err)
-		return
-	}
-	h.renderDashboardCard(w, "dashboard_card_pending_approval", map[string]any{"PendingApprovalPOs": items})
+	h.dashboardCard(w, r, "dashboard_card_pending_approval", "PendingApprovalPOs", func(ctx context.Context) (any, error) {
+		return h.dashboardPendingApprovalPOs(ctx, 5)
+	})
 }
 
 // ReportsDashboardBelowReorder renders the Below Reorder Point card fragment — GET
 // /api/reports/dashboard/below-reorder (issue #435).
 func (h *Handler) ReportsDashboardBelowReorder(w http.ResponseWriter, r *http.Request) {
-	if h.database() == nil {
-		h.renderDashboardCard(w, "dashboard_card_below_reorder", map[string]any{})
-		return
-	}
-	items, err := h.reports().BelowReorderParts(r.Context(), 5)
-	if err != nil {
-		h.renderDashboardCardError(w, err)
-		return
-	}
-	h.renderDashboardCard(w, "dashboard_card_below_reorder", map[string]any{"BelowReorderParts": items})
+	h.dashboardCard(w, r, "dashboard_card_below_reorder", "BelowReorderParts", func(ctx context.Context) (any, error) {
+		return h.reports().BelowReorderParts(ctx, 5)
+	})
 }
 
 // ReportsDashboardRecentLots renders the Recent Lots card fragment — GET
 // /api/reports/dashboard/recent-lots (issue #435).
 func (h *Handler) ReportsDashboardRecentLots(w http.ResponseWriter, r *http.Request) {
-	if h.database() == nil {
-		h.renderDashboardCard(w, "dashboard_card_recent_lots", map[string]any{})
-		return
-	}
-	items, err := h.dashboardRecentLots(r.Context(), 5)
-	if err != nil {
-		h.renderDashboardCardError(w, err)
-		return
-	}
-	h.renderDashboardCard(w, "dashboard_card_recent_lots", map[string]any{"RecentLots": items})
+	h.dashboardCard(w, r, "dashboard_card_recent_lots", "RecentLots", func(ctx context.Context) (any, error) {
+		return h.dashboardRecentLots(ctx, 5)
+	})
 }
 
 // ReportsDashboardRecentBuilds renders the Recent Builds card fragment — GET
 // /api/reports/dashboard/recent-builds (issue #435).
 func (h *Handler) ReportsDashboardRecentBuilds(w http.ResponseWriter, r *http.Request) {
-	if h.database() == nil {
-		h.renderDashboardCard(w, "dashboard_card_recent_builds", map[string]any{})
-		return
-	}
-	items, err := h.inventory().ListRecentBuilds(r.Context(), 5)
-	if err != nil {
-		h.renderDashboardCardError(w, err)
-		return
-	}
-	h.renderDashboardCard(w, "dashboard_card_recent_builds", map[string]any{"RecentBuilds": items})
+	h.dashboardCard(w, r, "dashboard_card_recent_builds", "RecentBuilds", func(ctx context.Context) (any, error) {
+		return h.inventory().ListRecentBuilds(ctx, 5)
+	})
 }
 
 // ReportsDashboardRecentActivity renders the Recent Activity card fragment — GET
 // /api/reports/dashboard/recent-activity (issue #435).
 func (h *Handler) ReportsDashboardRecentActivity(w http.ResponseWriter, r *http.Request) {
-	if h.database() == nil {
-		h.renderDashboardCard(w, "dashboard_card_recent_activity", map[string]any{})
-		return
-	}
-	items, err := h.dashboardRecentActivity(r.Context(), 10)
-	if err != nil {
-		h.renderDashboardCardError(w, err)
-		return
-	}
-	h.renderDashboardCard(w, "dashboard_card_recent_activity", map[string]any{"RecentActivity": items})
+	h.dashboardCard(w, r, "dashboard_card_recent_activity", "RecentActivity", func(ctx context.Context) (any, error) {
+		return h.dashboardRecentActivity(ctx, 10)
+	})
 }
 
 // dashboardPOsReceivedThisMonth counts distinct POs with at least one line
@@ -289,7 +252,7 @@ func (h *Handler) dashboardStaleWIPRecords(ctx context.Context, limit int) ([]da
 	var items []dashboardStaleWIPItem
 	for _, r := range rows {
 		items = append(items, dashboardStaleWIPItem{
-			RecordID: r.RecordID, FormID: r.FormID, PartNumber: r.PartNumber, AgeDays: ageDays(r.CreatedAt),
+			RecordID: r.ID, FormID: r.FormID, PartNumber: r.PartNumber, AgeDays: ageDays(r.CreatedAt),
 		})
 	}
 	return items, nil
@@ -306,8 +269,8 @@ func (h *Handler) dashboardPendingApprovalPOs(ctx context.Context, limit int) ([
 	var items []dashboardPendingApprovalItem
 	for _, r := range rows {
 		item := dashboardPendingApprovalItem{Number: r.Number}
-		if r.SubmittedAt != nil {
-			item.AgeDays = ageDays(*r.SubmittedAt)
+		if r.HasSubmitted {
+			item.AgeDays = ageDays(r.SubmittedAt)
 		}
 		items = append(items, item)
 	}
@@ -349,7 +312,7 @@ func (h *Handler) dashboardRecentActivity(ctx context.Context, limit int) ([]das
 	}
 	loc := h.userLocationCtx(ctx)
 	for _, p := range partRows {
-		modified := p.Modified
+		modified := p.ModifiedDate
 		label := p.PartNumber
 		if p.Description != "" {
 			label += " — " + p.Description
@@ -377,7 +340,7 @@ func (h *Handler) dashboardRecentActivity(ctx context.Context, limit int) ([]das
 		}
 		local := e.ChangedAt.In(loc)
 		items = append(items, dashboardActivityItem{
-			Label: "PO " + e.Number, URL: fmt.Sprintf("/po/%d", e.POID),
+			Label: "PO " + e.Number, URL: fmt.Sprintf("/po/%d", e.PoID),
 			Detail: detail, When: formatDate(&local), Timestamp: e.ChangedAt,
 		})
 	}
@@ -406,11 +369,11 @@ type reportDateRange struct {
 	ToStr   string
 }
 
-// resolveSpendDateRange resolves the query string's range selection into
+// resolveReportRange resolves the query string's range selection into
 // concrete date bounds relative to now. Missing/unrecognized presets default
 // to "this_month". Unparseable custom dates are dropped (no bound), not
 // silently replaced with the default preset's bounds.
-func resolveSpendDateRange(q url.Values, now time.Time) reportDateRange {
+func resolveReportRange(q url.Values, now time.Time) reportDateRange {
 	preset := q.Get("range")
 
 	var rng reportDateRange
@@ -455,106 +418,102 @@ func (rng reportDateRange) serviceRange() reports.DateRange {
 	return reports.DateRange{From: rng.From, To: rng.To}
 }
 
+// dateRangeReport serves a date-range report page (spend, on-time, cycle time): it resolves the
+// range from the query string, renders the page with only the range when there is no database,
+// and otherwise merges what load returns into the page data. load's error is shown as the page
+// error, so it carries its own message (see pageErr).
+func (h *Handler) dateRangeReport(w http.ResponseWriter, r *http.Request, tpl, tab string, load func(ctx context.Context, rng reports.DateRange) (map[string]any, error)) {
+	rng := resolveReportRange(r.URL.Query(), h.userNow(r))
+	data := map[string]any{"ActiveTab": "reports", "ActiveDetailTab": tab, "Range": rng, "DateRangeAction": "/reports/" + tab}
+	if h.database() != nil {
+		extra, err := load(r.Context(), rng.serviceRange())
+		if err != nil {
+			h.renderError(w, r, err.Error())
+			return
+		}
+		maps.Copy(data, extra)
+	}
+	h.render(w, r, "reports/"+tpl, data)
+}
+
+// rangeCSV streams a date-range report's table as CSV: it resolves the range, then writes header
+// followed by the rows load builds.
+func (h *Handler) rangeCSV(w http.ResponseWriter, r *http.Request, filename string, header []string, load func(ctx context.Context, rng reports.DateRange) ([][]string, error)) {
+	rows, err := load(r.Context(), resolveReportRange(r.URL.Query(), h.userNow(r)).serviceRange())
+	if err != nil {
+		serverError(w, "database error", err)
+		return
+	}
+	writeSpendCSV(w, filename, header, rows)
+}
+
 // ReportsSpend is the Spend Analysis report page — GET /reports/spend.
 func (h *Handler) ReportsSpend(w http.ResponseWriter, r *http.Request) {
-	rng := resolveSpendDateRange(r.URL.Query(), h.userNow(r))
-	data := map[string]any{"ActiveTab": "reports", "ActiveDetailTab": "spend", "Range": rng, "DateRangeAction": "/reports/spend"}
-	if h.database() == nil {
-		h.render(w, r, "reports/spend.html", data)
-		return
-	}
-
-	bySupplier, err := h.reports().SpendBySupplier(r.Context(), rng.serviceRange())
-	if err != nil {
-		h.renderError(w, r, "Error loading spend by supplier: "+err.Error())
-		return
-	}
-	byPart, err := h.reports().SpendByPart(r.Context(), rng.serviceRange())
-	if err != nil {
-		h.renderError(w, r, "Error loading spend by part: "+err.Error())
-		return
-	}
-	data["BySupplier"] = bySupplier
-	data["ByPart"] = byPart
-	h.render(w, r, "reports/spend.html", data)
+	h.dateRangeReport(w, r, "spend.html", "spend", func(ctx context.Context, rng reports.DateRange) (map[string]any, error) {
+		bySupplier, err := h.reports().SpendBySupplier(ctx, rng)
+		if err != nil {
+			return nil, pageErr("Error loading spend by supplier", err)
+		}
+		byPart, err := h.reports().SpendByPart(ctx, rng)
+		if err != nil {
+			return nil, pageErr("Error loading spend by part", err)
+		}
+		return map[string]any{"BySupplier": bySupplier, "ByPart": byPart}, nil
+	})
 }
 
 // ── Supplier On-Time Delivery (issue #659, RPT-8) ───────────────────────────
 
 // ReportsOnTime is the Supplier On-Time Delivery report page — GET /reports/on-time.
 func (h *Handler) ReportsOnTime(w http.ResponseWriter, r *http.Request) {
-	rng := resolveSpendDateRange(r.URL.Query(), h.userNow(r))
-	data := map[string]any{"ActiveTab": "reports", "ActiveDetailTab": "on-time", "Range": rng, "DateRangeAction": "/reports/on-time"}
-	if h.database() == nil {
-		h.render(w, r, "reports/on_time.html", data)
-		return
-	}
-
-	rows, err := h.reports().OnTimeDelivery(r.Context(), rng.serviceRange())
-	if err != nil {
-		h.renderError(w, r, "Error loading on-time delivery: "+err.Error())
-		return
-	}
-	data["Rows"] = rows
-	h.render(w, r, "reports/on_time.html", data)
+	h.dateRangeReport(w, r, "on_time.html", "on-time", func(ctx context.Context, rng reports.DateRange) (map[string]any, error) {
+		rows, err := h.reports().OnTimeDelivery(ctx, rng)
+		return map[string]any{"Rows": rows}, pageErr("Error loading on-time delivery", err)
+	})
 }
 
 // ReportsOnTimeExportCSV streams the Supplier On-Time Delivery table as CSV
 // — GET /reports/on-time/export.csv.
 func (h *Handler) ReportsOnTimeExportCSV(w http.ResponseWriter, r *http.Request) {
-	rng := resolveSpendDateRange(r.URL.Query(), h.userNow(r))
-	rows, err := h.reports().OnTimeDelivery(r.Context(), rng.serviceRange())
-	if err != nil {
-		serverError(w, "database error", err)
-		return
-	}
-	var csvRows [][]string
-	for _, row := range rows {
-		csvRows = append(csvRows, []string{
-			row.SupplierName,
-			fmt.Sprintf("%d", row.TotalLines),
-			fmt.Sprintf("%d", row.OnTimeLines),
-			fmt.Sprintf("%.1f", row.OnTimePct),
-			fmt.Sprintf("%.1f", row.AvgDaysLate),
+	h.rangeCSV(w, r, "on_time_delivery.csv", []string{"Supplier", "Total Lines", "On-Time Lines", "On-Time %", "Avg Days Late"},
+		func(ctx context.Context, rng reports.DateRange) ([][]string, error) {
+			rows, err := h.reports().OnTimeDelivery(ctx, rng)
+			var csvRows [][]string
+			for _, row := range rows {
+				csvRows = append(csvRows, []string{
+					row.SupplierName,
+					fmt.Sprintf("%d", row.TotalLines),
+					fmt.Sprintf("%d", row.OnTimeLines),
+					fmt.Sprintf("%.1f", row.OnTimePct),
+					fmt.Sprintf("%.1f", row.AvgDaysLate),
+				})
+			}
+			return csvRows, err
 		})
-	}
-	writeSpendCSV(w, "on_time_delivery.csv", []string{"Supplier", "Total Lines", "On-Time Lines", "On-Time %", "Avg Days Late"}, csvRows)
 }
 
 // ── PO Cycle Time (issue #659, RPT-8) ───────────────────────────────────────
 
 // ReportsCycleTime is the PO Cycle Time report page — GET /reports/cycle-time.
 func (h *Handler) ReportsCycleTime(w http.ResponseWriter, r *http.Request) {
-	rng := resolveSpendDateRange(r.URL.Query(), time.Now().In(h.userLocation(r)))
-	data := map[string]any{"ActiveTab": "reports", "ActiveDetailTab": "cycle-time", "Range": rng, "DateRangeAction": "/reports/cycle-time"}
-	if h.database() == nil {
-		h.render(w, r, "reports/cycle_time.html", data)
-		return
-	}
-
-	rows, err := h.reports().POCycleTime(r.Context(), rng.serviceRange())
-	if err != nil {
-		h.renderError(w, r, "Error loading PO cycle time: "+err.Error())
-		return
-	}
-	data["Rows"] = rows
-	h.render(w, r, "reports/cycle_time.html", data)
+	h.dateRangeReport(w, r, "cycle_time.html", "cycle-time", func(ctx context.Context, rng reports.DateRange) (map[string]any, error) {
+		rows, err := h.reports().POCycleTime(ctx, rng)
+		return map[string]any{"Rows": rows}, pageErr("Error loading PO cycle time", err)
+	})
 }
 
 // ReportsCycleTimeExportCSV streams the PO Cycle Time table as CSV — GET
 // /reports/cycle-time/export.csv.
 func (h *Handler) ReportsCycleTimeExportCSV(w http.ResponseWriter, r *http.Request) {
-	rng := resolveSpendDateRange(r.URL.Query(), time.Now().In(h.userLocation(r)))
-	rows, err := h.reports().POCycleTime(r.Context(), rng.serviceRange())
-	if err != nil {
-		serverError(w, "database error", err)
-		return
-	}
-	var csvRows [][]string
-	for _, row := range rows {
-		csvRows = append(csvRows, []string{row.Stage, fmt.Sprintf("%d", row.POCount), fmt.Sprintf("%.1f", row.AvgDays)})
-	}
-	writeSpendCSV(w, "po_cycle_time.csv", []string{"Stage", "PO Count", "Avg Days"}, csvRows)
+	h.rangeCSV(w, r, "po_cycle_time.csv", []string{"Stage", "PO Count", "Avg Days"},
+		func(ctx context.Context, rng reports.DateRange) ([][]string, error) {
+			rows, err := h.reports().POCycleTime(ctx, rng)
+			var csvRows [][]string
+			for _, row := range rows {
+				csvRows = append(csvRows, []string{row.Stage, fmt.Sprintf("%d", row.PoCount), fmt.Sprintf("%.1f", row.AvgDays)})
+			}
+			return csvRows, err
+		})
 }
 
 // ── Attachment / Data Quality Gaps (issue #659, RPT-8) ──────────────────────
@@ -685,31 +644,27 @@ func writeSpendCSV(w http.ResponseWriter, filename string, header []string, rows
 // ReportsSpendBySupplierExportCSV streams the spend-by-supplier table as CSV
 // — GET /reports/spend/export-suppliers.csv.
 func (h *Handler) ReportsSpendBySupplierExportCSV(w http.ResponseWriter, r *http.Request) {
-	rng := resolveSpendDateRange(r.URL.Query(), h.userNow(r))
-	rows, err := h.reports().SpendBySupplier(r.Context(), rng.serviceRange())
-	if err != nil {
-		serverError(w, "database error", err)
-		return
-	}
-	csvRows := make([][]string, len(rows))
-	for i, row := range rows {
-		csvRows[i] = []string{row.SupplierName, row.TotalSpend.StringFixed(2)}
-	}
-	writeSpendCSV(w, "spend-by-supplier.csv", []string{"Supplier", "Total Spend"}, csvRows)
+	h.rangeCSV(w, r, "spend-by-supplier.csv", []string{"Supplier", "Total Spend"},
+		func(ctx context.Context, rng reports.DateRange) ([][]string, error) {
+			rows, err := h.reports().SpendBySupplier(ctx, rng)
+			csvRows := make([][]string, len(rows))
+			for i, row := range rows {
+				csvRows[i] = []string{row.SupplierName, row.TotalSpend.StringFixed(2)}
+			}
+			return csvRows, err
+		})
 }
 
 // ReportsSpendByPartExportCSV streams the spend-by-part table as CSV — GET
 // /reports/spend/export-parts.csv.
 func (h *Handler) ReportsSpendByPartExportCSV(w http.ResponseWriter, r *http.Request) {
-	rng := resolveSpendDateRange(r.URL.Query(), h.userNow(r))
-	rows, err := h.reports().SpendByPart(r.Context(), rng.serviceRange())
-	if err != nil {
-		serverError(w, "database error", err)
-		return
-	}
-	csvRows := make([][]string, len(rows))
-	for i, row := range rows {
-		csvRows[i] = []string{row.PartNumber, row.Description, row.TotalSpend.StringFixed(2)}
-	}
-	writeSpendCSV(w, "spend-by-part.csv", []string{"Part Number", "Description", "Total Spend"}, csvRows)
+	h.rangeCSV(w, r, "spend-by-part.csv", []string{"Part Number", "Description", "Total Spend"},
+		func(ctx context.Context, rng reports.DateRange) ([][]string, error) {
+			rows, err := h.reports().SpendByPart(ctx, rng)
+			csvRows := make([][]string, len(rows))
+			for i, row := range rows {
+				csvRows[i] = []string{row.PartNumber, row.Description, row.TotalSpend.StringFixed(2)}
+			}
+			return csvRows, err
+		})
 }

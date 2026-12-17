@@ -49,8 +49,9 @@ WHERE trec.is_active = TRUE
 GROUP BY trec.id, trec.form_id, pn.part_number;
 
 -- name: ListStaleWIPRecords :many
--- Unlocked records at least stale_days old, oldest first.
-SELECT trec.id, trec.form_id, pn.part_number, trec.created_at
+-- Unlocked records at least stale_days old, oldest first. The created_at filter excludes NULL, so the
+-- cast makes the generated field a plain time.Time.
+SELECT trec.id, trec.form_id, pn.part_number, trec.created_at::timestamptz AS created_at
 FROM form_record trec
 JOIN form f ON trec.form_id = f.id
 JOIN part pn ON f.part_number_id = pn.id
@@ -77,7 +78,8 @@ WHERE reorder_min IS NOT NULL AND stock_on_hand < reorder_min
 ORDER BY (stock_on_hand - reorder_min) ASC LIMIT sqlc.arg(row_limit)::int;
 
 -- name: ListRecentModifiedParts :many
-SELECT id, part_number, COALESCE(description, '') AS description, modified_date
+-- The IS NOT NULL filter makes the ::date cast yield a plain time.Time.
+SELECT id, part_number, COALESCE(description, '') AS description, modified_date::date AS modified_date
 FROM part WHERE modified_date IS NOT NULL ORDER BY modified_date DESC LIMIT sqlc.arg(row_limit)::int;
 
 -- name: ListRecentPOEvents :many
@@ -114,10 +116,12 @@ GROUP BY COALESCE(CAST(pol.part_id AS VARCHAR(20)), CONCAT('snap:', pol.part_num
 ORDER BY total_spend DESC;
 
 -- name: OnTimeDeliveryBySupplier :many
--- Only lines with a quoted lead time and a receipt date on a dated PO are evaluated.
+-- Only lines with a quoted lead time and a receipt date on a dated PO are evaluated. on_time_pct is
+-- on_time_lines / total_lines * 100 (total_lines is a COUNT(*) under GROUP BY, so always >= 1).
 SELECT COALESCE(po.supplier_name, '') AS supplier_name,
        COUNT(*)::int AS total_lines,
        SUM(CASE WHEN pol.date_received <= po.date_ordered + pol.lead_time_days THEN 1 ELSE 0 END)::int AS on_time_lines,
+       (SUM(CASE WHEN pol.date_received <= po.date_ordered + pol.lead_time_days THEN 1 ELSE 0 END)::float8 / COUNT(*) * 100)::float8 AS on_time_pct,
        COALESCE(AVG(CAST(pol.date_received - (po.date_ordered + pol.lead_time_days) AS DOUBLE PRECISION)), 0)::float8 AS avg_days_late
 FROM po_line pol
 JOIN purchase_order po ON pol.po_id = po.id
