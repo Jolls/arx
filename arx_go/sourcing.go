@@ -14,6 +14,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"arx/internal/digikey"
 	"arx/internal/parts"
 )
 
@@ -209,7 +210,7 @@ func (h *Handler) prepareDigiKeyFiles(ctx context.Context, r *http.Request, part
 			}
 			part = &fetched
 		}
-		data, ferr := fetchDigiKeyFile(ctx, fileURL)
+		data, ferr := h.dk.FetchFile(ctx, fileURL)
 		if ferr != nil {
 			return nil, nil, fmt.Errorf("could not download DigiKey %s: %w", strings.ToLower(imp.category), ferr)
 		}
@@ -248,7 +249,7 @@ func (h *Handler) applyDigiKeyImportExtras(r *http.Request, tx *txLogger, partID
 	svc := parts.New(tx)
 
 	if r.FormValue("dk_import_prices") == "1" {
-		var breaks []digikeyPriceBreak
+		var breaks []digikey.PriceBreak
 		if raw := r.FormValue("dk_prices_json"); raw != "" {
 			if err := json.Unmarshal([]byte(raw), &breaks); err != nil {
 				return false, nil, fmt.Errorf("could not read imported prices: %w", err)

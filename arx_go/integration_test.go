@@ -6582,9 +6582,9 @@ func TestIntegration_SupplierPartCreate_DigiKeyImport(t *testing.T) {
 	}))
 	defer srv.Close()
 	// srv is on loopback, which the real download client refuses.
-	origFileClient := digikeyFileHTTPClient
-	digikeyFileHTTPClient = srv.Client()
-	defer func() { digikeyFileHTTPClient = origFileClient }()
+	origFileClient := h.dk.FileHTTP
+	h.dk.FileHTTP = srv.Client()
+	defer func() { h.dk.FileHTTP = origFileClient }()
 
 	docRoot := tempDocControlRoot(t, h)
 	partID, partNumber, cleanupPart := seedThrowawayPart(t, h, ctx, "62")
