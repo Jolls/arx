@@ -17,6 +17,7 @@
                 <label for="supplier_name" class="form-label">Supplier * {{template "search_help_btn"}}</label>
                 <div style="position:relative; flex:1;">
                     <input type="text" id="supplier_name" class="form-control"
+                           data-typeahead="supplier" data-typeahead-id="supplier_id"
                            value="{{.Price.SupplierName}}" placeholder="Required — type to search…" autocomplete="off">
                     <input type="hidden" id="supplier_id" name="supplier_id"
                            value="{{if .Price.SupplierID}}{{.Price.SupplierID}}{{end}}">
@@ -55,13 +56,8 @@
     </form>
 </div>
 
-<script src="/static/shared/supplier-typeahead.js?v={{.AppVersion}}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-    setupSupplierTypeahead(
-        document.getElementById('supplier_name'),
-        document.getElementById('supplier_id')
-    );
     const dateEl = document.getElementById('effective_date');
     if (!dateEl.value) {
         const d = new Date();

@@ -22,7 +22,8 @@ services:
       - bash
       - -c
       - >-
-        openssl req -new -x509 -days 1 -nodes -subj /CN=localhost -out /tmp/server.crt -keyout /tmp/server.key 2>/dev/null
+        rm -f /tmp/server.crt /tmp/server.key
+        && openssl req -new -x509 -days 1 -nodes -subj /CN=localhost -out /tmp/server.crt -keyout /tmp/server.key 2>/dev/null
         && chown postgres /tmp/server.* && chmod 600 /tmp/server.key
         && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key
         -c fsync=off -c synchronous_commit=off -c full_page_writes=off
