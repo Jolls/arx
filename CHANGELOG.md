@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.142] - 2026-12-17
+### Changed
+- The PO lifecycle rules live in `internal/purchasing/lifecycle.go`: the transition table, the send-requires-approval gate, `ResetApproval`, and `ChangeStatus`, which the status-change and receive handlers now share. The unused `LockPOStatus` query is gone ([#522](https://github.com/Jolls/arx/issues/522))
+### Fixed
+- Converting an RFQ checks that its base PO number is free inside the transaction, after the locks, so a clash shows "PO number is already in use" instead of a raw database error ([#522](https://github.com/Jolls/arx/issues/522))
+
 ## [0.8.141] - 2026-12-17
 ### Changed
 - Purchasing and contacts use one type per entity: `purchasing.PO`, `POLine`, `Supplier` and the other row types are aliases of the sqlc rows (sibling queries line up through per-query `AS` aliases), and about 20 copy loops are gone. `models.PurchaseOrder`, `models.PurchaseOrderLine`, `models.Supplier`, `models.SupplierPart` and the handler-side `ContactSummary` are deleted. `PO.SupplierID` is now a plain `int`, matching its `NOT NULL` column. New render tests execute the PO, supplier, contact and part-orders pages ([#521](https://github.com/Jolls/arx/issues/521))

@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -415,7 +414,7 @@ func (h *Handler) PODetail(w http.ResponseWriter, r *http.Request) {
 		"History":            history,
 		"Receipts":           receipts,
 		"Today":              h.userNow(r).Format("2006-01-02"),
-		"CanSend":            poApprovalAllowsSend(po.ApprovalStatus),
+		"CanSend":            purchasing.ApprovalAllowsSend(po.ApprovalStatus),
 		"BulkOrderDelimiter": bulkOrderDelimiter,
 		"BulkOrderPNSource":  bulkOrderPNSource,
 	}
@@ -764,7 +763,7 @@ func (h *Handler) POUpdate(w http.ResponseWriter, r *http.Request) {
 
 		// Reset approval if this edit invalidated a prior decision (#267).
 		if priorApproval == "approved" || priorApproval == "pending" {
-			if err := h.resetApproval(r, tx, poID, "PO edited after "+priorApproval); err != nil {
+			if err := pur.ResetApproval(r.Context(), poID, "PO edited after "+priorApproval, h.actorName(r)); err != nil {
 				abort = func() { h.renderError(w, r, "Error resetting approval: "+err.Error()) }
 				return errTxAbort
 			}
@@ -957,7 +956,7 @@ func (h *Handler) POPrint(w http.ResponseWriter, r *http.Request) {
 	}
 	// Approval gate (#267): a PO cannot be printed until it has been approved.
 	// RFQs (#270) print without approval — they are quote requests, not commitments.
-	if po.Status != "rfq" && !poApprovalAllowsSend(po.ApprovalStatus) {
+	if po.Status != "rfq" && !purchasing.ApprovalAllowsSend(po.ApprovalStatus) {
 		h.renderError(w, r, "This PO must be approved before it can be printed.")
 		return
 	}
@@ -1217,21 +1216,6 @@ var poStatusLabels = map[string]string{
 	"cancelled":          "Cancelled",
 }
 
-// poTransitions maps each status to the statuses it may move to.
-var poTransitions = map[string][]string{
-	"rfq":                {"cancelled"}, // decline (#270); awarding is a duplicate-to-PO via RFQConvert
-	"draft":              {"open", "cancelled"},
-	"open":               {"sent", "cancelled"},
-	"sent":               {"partially_received", "closed", "cancelled"},
-	"partially_received": {"closed", "cancelled"},
-	"closed":             {"open"},  // reopen
-	"cancelled":          {"draft"}, // reopen
-}
-
-func poCanTransition(from, to string) bool {
-	return slices.Contains(poTransitions[from], to)
-}
-
 // StatusAction is a transition button rendered on the PO detail page.
 type StatusAction struct {
 	Target  string
@@ -1242,7 +1226,7 @@ type StatusAction struct {
 
 func poStatusActions(current string) []StatusAction {
 	var out []StatusAction
-	for _, to := range poTransitions[current] {
+	for _, to := range purchasing.Transitions[current] {
 		out = append(out, StatusAction{
 			Target:  to,
 			Label:   poActionLabel(current, to),
@@ -1336,7 +1320,8 @@ func (h *Handler) POStatusTransition(w http.ResponseWriter, r *http.Request) {
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 
 		// #261: lock the PO row and check its state inside the tx.
-		st, err := purchasing.New(tx).LockPOState(r.Context(), num)
+		pur := purchasing.New(tx)
+		st, err := pur.LockPOState(r.Context(), num)
 		if err == sql.ErrNoRows {
 			abort = func() { h.renderError(w, r, "Purchase order not found") }
 			return errTxAbort
@@ -1345,31 +1330,17 @@ func (h *Handler) POStatusTransition(w http.ResponseWriter, r *http.Request) {
 			abort = func() { h.renderError(w, r, "Error loading PO: "+err.Error()) }
 			return errTxAbort
 		}
-		poID, current, approval := st.ID, st.Status, st.ApprovalStatus
-		if !poCanTransition(current, target) {
-			abort = func() { h.renderError(w, r, fmt.Sprintf("Cannot change status from %q to %q.", current, target)) }
+		switch err := pur.ChangeStatus(r.Context(), st, target, h.actorName(r), h.userNow(r)); {
+		case errors.Is(err, purchasing.ErrBadTransition):
+			abort = func() { h.renderError(w, r, fmt.Sprintf("Cannot change status from %q to %q.", st.Status, target)) }
 			return errTxAbort
-		}
-		// Approval gate (#267): a PO cannot be sent until it has been approved.
-		if target == "sent" && approval != "approved" {
+		case errors.Is(err, purchasing.ErrNotApproved):
 			abort = func() { h.renderError(w, r, "This PO must be approved before it can be marked Sent.") }
 			return errTxAbort
-		}
-
-		if err := h.recordPOStatusChange(r, tx, poID, current, target); err != nil {
+		case err != nil:
 			abort = func() { h.renderError(w, r, "Error updating PO status: "+err.Error()) }
 			return errTxAbort
 		}
-
-		// Cancelling a PO clears any approval (#267): a cancelled PO is not approved,
-		// and a later reopen must go through approval again.
-		if target == "cancelled" && approval != "not_submitted" {
-			if err := h.resetApproval(r, tx, poID, "PO cancelled"); err != nil {
-				abort = func() { h.renderError(w, r, "Error clearing approval: "+err.Error()) }
-				return errTxAbort
-			}
-		}
-
 		return nil
 	}); err != nil {
 		if abort != nil {
@@ -1380,20 +1351,6 @@ func (h *Handler) POStatusTransition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/po/"+num, http.StatusFound)
-}
-
-// recordPOStatusChange writes the PO_history status event and updates the PO's
-// status/date_closed (is_active follows status in SQL) inside the caller's tx. Shared by the manual status
-// transition handler (#271) and PO receiving (#269) so both audit identically.
-// The caller is responsible for validating the transition (poCanTransition) first.
-func (h *Handler) recordPOStatusChange(r *http.Request, tx *txLogger, poID int, from, to string) error {
-	pur := purchasing.New(tx)
-	if err := pur.CreatePOStatusEvent(r.Context(), poID, &from, to, h.actorName(r)); err != nil {
-		return err
-	}
-	// date_closed mirrors the closed state: set it when closing (if unset),
-	// clear it when reopening from closed.
-	return pur.SetPOStatus(r.Context(), poID, from, to, h.userNow(r))
 }
 
 // ── PO receiving / goods receipt (issue #269) ────────────────────────────────
@@ -1501,11 +1458,12 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 
 		// #191: lock the PO row and re-check its status inside the tx.
 		pur := purchasing.New(tx)
-		if status, err = pur.LockPOStatus(r.Context(), poID); err != nil {
+		st, err := pur.LockPOState(r.Context(), num)
+		if err != nil {
 			abort = func() { h.renderError(w, r, "Error loading PO: "+err.Error()) }
 			return errTxAbort
 		}
-		if status != "sent" && status != "partially_received" {
+		if st.Status != "sent" && st.Status != "partially_received" {
 			abort = func() { h.renderError(w, r, "Only a sent or partially-received PO can receive goods.") }
 			return errTxAbort
 		}
@@ -1551,9 +1509,9 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 			abort = func() { h.renderError(w, r, "Error reloading PO lines: "+err.Error()) }
 			return errTxAbort
 		}
-		if target := derivePOReceiptStatus(lines); target != "" && target != status &&
-			poCanTransition(status, target) {
-			if err := h.recordPOStatusChange(r, tx, poID, status, target); err != nil {
+		// From sent or partially_received, every derived target is an allowed transition.
+		if target := derivePOReceiptStatus(lines); target != "" && target != st.Status {
+			if err := pur.ChangeStatus(r.Context(), st, target, h.actorName(r), h.userNow(r)); err != nil {
 				abort = func() { h.renderError(w, r, "Error updating PO status: "+err.Error()) }
 				return errTxAbort
 			}
@@ -1598,21 +1556,6 @@ func poApprovalNext(action, current string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// poApprovalAllowsSend reports whether a PO in the given approval status may be
-// sent or printed.
-func poApprovalAllowsSend(approval string) bool { return approval == "approved" }
-
-// resetApproval clears a PO's approval back to not_submitted and logs a 'reset'
-// approval event with the given note. Used when an edit or a cancellation
-// invalidates a prior approval decision (#267). Runs inside the caller's tx.
-func (h *Handler) resetApproval(r *http.Request, tx *txLogger, poID int, note string) error {
-	pur := purchasing.New(tx)
-	if err := pur.SetPOApproval(r.Context(), poID, "not_submitted"); err != nil {
-		return err
-	}
-	return pur.CreatePOApprovalEvent(r.Context(), poID, "reset", &note, h.actorName(r))
 }
 
 // ApprovalAction is an approval button rendered on the PO detail page.
@@ -2123,16 +2066,8 @@ func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The new PO takes the bare base number (1050R2 -> 1050). Guard against the
-	// base already being in use before inserting it.
+	// The new PO takes the bare base number (1050R2 -> 1050).
 	base := rfqBaseNumber(num)
-	if _, err := h.purchasing().GetPOState(r.Context(), base); err == nil {
-		h.renderError(w, r, "Cannot convert: PO number "+base+" is already in use.")
-		return
-	} else if err != sql.ErrNoRows {
-		h.renderError(w, r, "Error checking PO number: "+err.Error())
-		return
-	}
 
 	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
@@ -2159,6 +2094,16 @@ func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 		}
 		if !awarded {
 			abort = func() { h.renderError(w, r, "Only an RFQ can be converted to a PO.") }
+			return errTxAbort
+		}
+
+		// #522: check the base number is free under the locks, so a clash rolls the award
+		// back with a clear message rather than a unique-constraint error from the insert.
+		if _, err := pur.GetPOState(r.Context(), base); err == nil {
+			abort = func() { h.renderError(w, r, "Cannot convert: PO number "+base+" is already in use.") }
+			return errTxAbort
+		} else if err != sql.ErrNoRows {
+			abort = func() { h.renderError(w, r, "Error checking PO number: "+err.Error()) }
 			return errTxAbort
 		}
 

@@ -1649,18 +1649,6 @@ func (q *Queries) LockPOState(ctx context.Context, number string) (LockPOStateRo
 	return i, err
 }
 
-const lockPOStatus = `-- name: LockPOStatus :one
-SELECT COALESCE(status, '') FROM purchase_order WHERE id = $1 FOR UPDATE
-`
-
-// #191: locks the PO row for the rest of the transaction.
-func (q *Queries) LockPOStatus(ctx context.Context, id int) (string, error) {
-	row := q.db.QueryRowContext(ctx, lockPOStatus, id)
-	var status string
-	err := row.Scan(&status)
-	return status, err
-}
-
 const lockRFQGroup = `-- name: LockRFQGroup :many
 SELECT id FROM purchase_order WHERE rfq_group_id = $1::int ORDER BY id FOR UPDATE
 `

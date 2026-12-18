@@ -382,10 +382,6 @@ UPDATE purchase_order SET approval_status = sqlc.arg(approval_status)::text WHER
 INSERT INTO purchase_order_history (po_id, event_type, action, note, changed_by)
 VALUES (sqlc.arg(po_id), 'approval', sqlc.arg(action)::text, sqlc.narg(note)::text, sqlc.arg(changed_by));
 
--- name: LockPOStatus :one
--- #191: locks the PO row for the rest of the transaction.
-SELECT COALESCE(status, '') FROM purchase_order WHERE id = $1 FOR UPDATE;
-
 -- name: ReceivePOLine :exec
 UPDATE po_line SET received_qty = received_qty + sqlc.arg(qty)::numeric, date_received = sqlc.arg(date_received)
 WHERE id = sqlc.arg(id);
