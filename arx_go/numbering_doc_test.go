@@ -18,7 +18,7 @@ func TestAttachmentLinkTemplate_ByKind(t *testing.T) {
 		"other":   {"LOCAL:a.step", `download="a.step"`},
 		"image":   {"LOCAL:a.png", "img-hover-wrap"},
 		"dir":     {"LOCAL:dir/", `href="/local-dir/`},
-		"abspath": {`C:\x\a.pdf`, "data-path="},
+		"abspath": {`C:\x\a.pdf`, `data-copy="C:\x\a.pdf"`},
 	} {
 		var sb strings.Builder
 		if err := m["layout:parts/part_attachments.html"].ExecuteTemplate(&sb, "attachment_link", c.file); err != nil {
