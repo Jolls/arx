@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.146] - 2026-12-17
+### Security
+- The DigiKey client's token and product URLs are fixed constants, no longer overridable fields, so API requests can only go to DigiKey; tests reach their fake server through the HTTP client's transport instead (clears CodeQL go/request-forgery alert #32)
+
 ## [0.8.145] - 2026-12-17
 ### Changed
 - The DigiKey API client moves from `arx_go/digikey.go` into `internal/digikey`: the OAuth2 token cache, the product lookup and the public-only datasheet/photo download, behind a `digikey.Client` whose zero value talks to DigiKey. The handler keeps only the "is DigiKey configured" check and the JSON response. New `httptest` tests cover token caching and early refresh, the request headers, and the 401, 404, 429 and 500 messages ([#523](https://github.com/Jolls/arx/issues/523))

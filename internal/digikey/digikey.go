@@ -32,9 +32,11 @@ import (
 // error on the Sourcing tab and never blocks the page or the Save button.
 
 const (
-	defaultTokenURL   = "https://api.digikey.com/v1/oauth2/token"
-	defaultProductURL = "https://api.digikey.com/products/v4/search/%s/productdetails"
-	apiTimeout        = 10 * time.Second
+	// Fixed, not configurable, so a request can only ever go to DigiKey (CodeQL
+	// go/request-forgery); tests reach their fake server through the HTTP client.
+	tokenURL   = "https://api.digikey.com/v1/oauth2/token"
+	productURL = "https://api.digikey.com/products/v4/search/%s/productdetails"
+	apiTimeout = 10 * time.Second
 
 	// fileTimeout budgets a datasheet/photo download (#62) — longer than
 	// apiTimeout since these are file downloads, not a JSON API round trip.
@@ -43,15 +45,13 @@ const (
 )
 
 // Client is the DigiKey API client. Its zero value is ready to use against DigiKey's
-// production endpoints; tests point the URLs and HTTP clients at an httptest server.
+// production endpoints; tests point the HTTP clients at an httptest server.
 // It holds the short-lived OAuth2 access token so a burst of lookups (e.g. several
 // parts edited in a row) doesn't re-authenticate every time; the cache is guarded
 // by its own mutex since it's shared across requests.
 type Client struct {
-	HTTP       *http.Client // API calls; nil means a client with apiTimeout
-	FileHTTP   *http.Client // FetchFile downloads; nil means the public-only client
-	TokenURL   string       // "" means defaultTokenURL
-	ProductURL string       // a fmt pattern taking the product number; "" means defaultProductURL
+	HTTP     *http.Client // API calls; nil means a client with apiTimeout
+	FileHTTP *http.Client // FetchFile downloads; nil means the public-only client
 
 	mu      sync.Mutex
 	token   string
@@ -190,7 +190,7 @@ func (c *Client) Product(ctx context.Context, clientID, clientSecret, productNum
 		return nil, err
 	}
 
-	reqURL := fmt.Sprintf(cmp.Or(c.ProductURL, defaultProductURL), url.PathEscape(productNumber))
+	reqURL := fmt.Sprintf(productURL, url.PathEscape(productNumber))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return nil, err
@@ -301,7 +301,7 @@ func (c *Client) accessToken(ctx context.Context, clientID, clientSecret string)
 		"client_id":     {clientID},
 		"client_secret": {clientSecret},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cmp.Or(c.TokenURL, defaultTokenURL), strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", err
 	}
