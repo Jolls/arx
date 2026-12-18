@@ -9,15 +9,7 @@
     <h3 class="mb-2">Where used</h3>
     <p class="font-monospace" style="font-size:0.9em; word-break:break-all;">
         {{$f := .FileLink}}
-        {{if isHTTPURL $f}}
-            <a href="{{$f}}" target="_blank" rel="noopener noreferrer">{{$f}}</a>
-        {{else if isLocalDir $f}}
-            <a href="{{localDirURL $f}}" title="Open folder">&#128193; {{fileBaseName $f}}</a>
-        {{else if isLocalFile $f}}
-            <a href="{{localFileURL $f}}" target="_blank" title="{{fileBaseName $f}}">{{fileBaseName $f}}</a>
-        {{else}}
-            {{$f}}
-        {{end}}
+        {{template "attachment_anchor" dict "File" $f "Scope" "part"}}
     </p>
 
     {{if .Usages}}

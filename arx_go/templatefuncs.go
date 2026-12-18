@@ -62,16 +62,13 @@ func coreTemplateFuncs() template.FuncMap {
 		"formatDate":           formatDate,
 		"fileIcon":             urlutil.FileIcon,
 		"isHTTPURL":            urlutil.IsHTTPURL,
-		"isAbsPath":            urlutil.IsAbsPath,
 		"isLocalDir":           urlutil.IsLocalDir,
 		"isLocalFile":          urlutil.IsLocalFile,
 		"localFileURL":         func(val string) string { return urlutil.LocalFileURL(val, "/local/") },
-		"localDirURL":          func(val string) string { return urlutil.LocalDirURL(val, "/local-dir/") },
-		"supplierLocalFileURL": func(val string) string { return urlutil.LocalFileURL(val, "/supplier-local/") },
-		"supplierLocalDirURL":  func(val string) string { return urlutil.LocalDirURL(val, "/supplier-local-dir/") },
 		"fileBaseName":         urlutil.FileBaseName,
 		"displayLink":          urlutil.StripLocalPrefix,
 		"attachLabel":          attachLabel,
+		"attachHref":           attachHref,
 		"isPDF":                urlutil.IsPDF,
 		"isImage":              urlutil.IsImage,
 		"deref": func(d *decimal.Decimal) decimal.Decimal {
@@ -264,4 +261,43 @@ func attachLabel(filename, category string) string {
 		return category
 	}
 	return urlutil.FileBaseName(filename)
+}
+
+// attachTarget is how one attachment file_name renders as a link (#517, F2#1).
+// Kind is http, dir, file, abs (absolute path, no link) or text (anything else).
+type attachTarget struct {
+	Kind     string
+	Href     string
+	Label    string // default visible text
+	Title    string
+	Download string // download= file name; empty opens in place
+	NewTab   bool
+}
+
+// attachHref picks the href and open mode for an attachment file_name. scope
+// "supplier" serves LOCAL: paths from the supplier mounts; anything else from the
+// part (doc control) mounts.
+func attachHref(file, scope string) attachTarget {
+	filePrefix, dirPrefix := "/local/", "/local-dir/"
+	if scope == "supplier" {
+		filePrefix, dirPrefix = "/supplier-local/", "/supplier-local-dir/"
+	}
+	switch {
+	case urlutil.IsHTTPURL(file):
+		return attachTarget{Kind: "http", Href: file, Label: file, Title: file, NewTab: true}
+	case urlutil.IsLocalDir(file):
+		return attachTarget{Kind: "dir", Href: urlutil.LocalDirURL(file, dirPrefix), Label: urlutil.StripLocalPrefix(file), Title: "Open folder"}
+	case urlutil.IsLocalFile(file):
+		name := urlutil.FileBaseName(file)
+		t := attachTarget{Kind: "file", Href: urlutil.LocalFileURL(file, filePrefix), Label: name, Title: name}
+		if urlutil.IsPDF(file) || urlutil.IsImage(name) {
+			t.NewTab = true
+		} else {
+			t.Download = name
+		}
+		return t
+	case urlutil.IsAbsPath(file):
+		return attachTarget{Kind: "abs", Label: file, Title: file}
+	}
+	return attachTarget{Kind: "text", Label: file, Title: file}
 }

@@ -203,7 +203,7 @@
 <div class="overflow-auto" style="max-height:50vh">
 <ul class="popout-list">
     {{range .}}
-    <li><span class="text-muted">{{.Category}}{{if .PartRevision}} rev {{.PartRevision}}{{end}}:</span> {{if isLocalDir .FileName}}<a href="{{localDirURL .FileName}}" target="_blank" title="Open folder">&#128193; {{displayLink .FileName}}</a>{{else if and (isLocalFile .FileName) (isImage (fileBaseName .FileName))}}<a href="{{localFileURL .FileName}}" target="_blank">{{fileBaseName .FileName}}</a>{{else}}{{template "attachment_link" .FileName}}{{end}}</li>
+    <li><span class="text-muted">{{.Category}}{{if .PartRevision}} rev {{.PartRevision}}{{end}}:</span> {{template "attachment_anchor" dict "File" .FileName "Scope" "part" "FolderNewTab" true "TextClass" "font-monospace"}}</li>
     {{end}}
 </ul>
 </div>
