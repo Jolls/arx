@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -28,7 +29,7 @@ func (f *fakeDigiKey) client(t *testing.T) *Client {
 		t.Fatalf("reading fixture: %v", err)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/oauth2/token", func(w http.ResponseWriter, r *http.Request) {
 		f.tokenCalls++
 		if r.FormValue("grant_type") != "client_credentials" || r.FormValue("client_id") != "id" || r.FormValue("client_secret") != "secret" {
 			t.Errorf("token form = %v", r.Form)
@@ -39,7 +40,7 @@ func (f *fakeDigiKey) client(t *testing.T) *Client {
 		}
 		fmt.Fprintf(w, `{"access_token":"tok-%d","expires_in":%d}`, f.tokenCalls, f.expiresIn)
 	})
-	mux.HandleFunc("GET /product/{pn}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /products/v4/search/{pn}/productdetails", func(w http.ResponseWriter, r *http.Request) {
 		if want := fmt.Sprintf("Bearer tok-%d", f.tokenCalls); r.Header.Get("Authorization") != want {
 			t.Errorf("Authorization = %q, want %q", r.Header.Get("Authorization"), want)
 		}
@@ -57,7 +58,21 @@ func (f *fakeDigiKey) client(t *testing.T) *Client {
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return &Client{HTTP: srv.Client(), TokenURL: srv.URL + "/token", ProductURL: srv.URL + "/product/%s"}
+	return &Client{HTTP: &http.Client{Transport: toServer{srv}}}
+}
+
+// toServer sends each request to srv, keeping its path, so the client's fixed
+// DigiKey URLs reach the fake.
+type toServer struct{ srv *httptest.Server }
+
+func (s toServer) RoundTrip(r *http.Request) (*http.Response, error) {
+	u, err := url.Parse(s.srv.URL)
+	if err != nil {
+		return nil, err
+	}
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = u.Scheme, u.Host
+	return s.srv.Client().Transport.RoundTrip(r)
 }
 
 func TestProductCachesToken(t *testing.T) {
