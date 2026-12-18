@@ -741,6 +741,7 @@
                 {{if .POSuppliers}}
                 <div style="position:relative; min-width:260px;">
                     <input type="text" id="po_default_receiver_name" class="form-control"
+                           data-typeahead="supplier" data-typeahead-id="po_default_receiver_id"
                            style="font-size:0.9em;" value="{{.PODefaultReceiverName}}"
                            placeholder="Type to search…" autocomplete="off">
                     <input type="hidden" name="po_default_receiver_id" id="po_default_receiver_id"
@@ -844,26 +845,23 @@
             </div>
         </div>
     </form>
-    <script src="/static/shared/supplier-typeahead.js?v={{.AppVersion}}"></script>
     <script>
     // Scope the Default Contact dropdown to the selected Default Receiver's contacts.
     (function() {
         const recNameEl = document.getElementById('po_default_receiver_name');
-        const recIdEl = document.getElementById('po_default_receiver_id');
         const conSel = document.querySelector('#tab-preferences select[name="po_default_contact_id"]');
-        if (!recNameEl || !recIdEl || !conSel) return;
-        setupSupplierTypeahead(recNameEl, recIdEl, {
-            onSelect: function(s) {
-                conSel.innerHTML = '';
-                conSel.add(new Option('— none —', '0'));
-                fetchJSON('/api/suppliers/' + encodeURIComponent(s.id) + '/contacts')
-                    .then(function(contacts) {
-                        (contacts || []).forEach(function(c) {
-                            conSel.add(new Option(c.name + ' (' + c.id + ')', c.id));
-                        });
-                    })
-                    .catch(function(err) { console.error('Supplier contacts failed:', err.message); });
-            }
+        if (!recNameEl || !conSel) return;
+        recNameEl.addEventListener('typeahead:select', function(e) {
+            const s = e.detail.item;
+            conSel.innerHTML = '';
+            conSel.add(new Option('— none —', '0'));
+            fetchJSON('/api/suppliers/' + encodeURIComponent(s.id) + '/contacts')
+                .then(function(contacts) {
+                    (contacts || []).forEach(function(c) {
+                        conSel.add(new Option(c.name + ' (' + c.id + ')', c.id));
+                    });
+                })
+                .catch(function(err) { console.error('Supplier contacts failed:', err.message); });
         });
     })();
     </script>
