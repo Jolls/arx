@@ -9,8 +9,8 @@
     <div class="d-flex justify-content-end gap-2 mb-2" data-col-table="bom-table">
         <a href="/part/{{.Part.ID}}/create-rfqs" class="btn btn-sm btn-outline-secondary"><i class="bi bi-envelope-paper"></i> Create RFQs</a>
         <a href="/part/{{.Part.ID}}/bom/export.csv" class="btn btn-sm btn-outline-secondary"><i class="bi bi-download"></i> Export CSV</a>
-        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="expandAllBOM()">Expand All</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="collapseAllBOM()">Collapse All</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-tree-expand-all="bom-table">Expand All</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-tree-collapse-all="bom-table">Collapse All</button>
         <div class="dropdown">
             <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                 Columns
@@ -33,7 +33,7 @@
         </div>
     </div>
     <div class="table-wrapper">
-        <table class="table table-bordered table-hover table-sm" id="bom-table">
+        <table class="table table-bordered table-hover table-sm" id="bom-table" data-tree="bom">
             <thead class="table-dark">
                 <tr>
                     <th data-col="col-item" class="sortable" onclick="sortTable(this)" style="width:50px;">Item</th>
@@ -53,7 +53,7 @@
                 {{range .BOMItems}}
                 <tr data-item="{{.LineNumber}}">
                     <td data-col="col-item">
-                        {{if .ChildHasBOM}}<button type="button" class="bom-expand-toggle" data-part-id="{{.ComponentPartID}}" data-item="{{.LineNumber}}" aria-expanded="false" onclick="toggleBOMRow(this)">&#9656;</button>{{end}}
+                        {{if .ChildHasBOM}}<button type="button" class="bom-expand-toggle" data-part-id="{{.ComponentPartID}}" data-item="{{.LineNumber}}" aria-expanded="false">&#9656;</button>{{end}}
                         {{.LineNumber}}
                     </td>
                     <td data-col="col-pn"><a href="/part/{{.ComponentPartID}}" class="part-number-link" data-popout-url="/popout/part/{{.ComponentPartID}}/bom-component">{{.PartNumber}}</a></td>
