@@ -30,7 +30,6 @@ function sortTable(th) {
 function copyTableTSV(tableId, btnId, header, cellFn) {
     var btn = document.getElementById(btnId);
     if (!btn) return;
-    var defaultLabel = btn.innerHTML;
     btn.addEventListener('click', function() {
         var lines = [header.join('\t')];
         var tbody = document.querySelector('#' + tableId + ' tbody');
@@ -45,13 +44,7 @@ function copyTableTSV(tableId, btnId, header, cellFn) {
                 lines.push(out.join('\t'));
             });
         }
-        navigator.clipboard.writeText(lines.join('\n')).then(function() {
-            btn.innerHTML = '<i class="bi bi-check-lg"></i> Copied!';
-            setTimeout(function() { btn.innerHTML = defaultLabel; }, 2000);
-        }).catch(function() {
-            btn.textContent = 'Copy failed';
-            setTimeout(function() { btn.innerHTML = defaultLabel; }, 2000);
-        });
+        Copy.copyText(lines.join('\n'), btn);
     });
 }
 
@@ -62,7 +55,6 @@ function copyTableTSV(tableId, btnId, header, cellFn) {
 function copyBulkOrderList(tableId, btnId, delimiter) {
     var btn = document.getElementById(btnId);
     if (!btn) return;
-    var defaultLabel = btn.innerHTML;
     var sep = delimiter === 'tab' ? '\t' : delimiter === 'newline' ? '\n' : ',';
     btn.addEventListener('click', function() {
         var lines = [];
@@ -75,12 +67,6 @@ function copyBulkOrderList(tableId, btnId, delimiter) {
                 lines.push(pn + sep + qty);
             });
         }
-        navigator.clipboard.writeText(lines.join('\n')).then(function() {
-            btn.innerHTML = '<i class="bi bi-check-lg"></i> Copied!';
-            setTimeout(function() { btn.innerHTML = defaultLabel; }, 2000);
-        }).catch(function() {
-            btn.textContent = 'Copy failed';
-            setTimeout(function() { btn.innerHTML = defaultLabel; }, 2000);
-        });
+        Copy.copyText(lines.join('\n'), btn);
     });
 }

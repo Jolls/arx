@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.148] - 2026-12-17
+### Changed
+- Every copy-to-clipboard button goes through one shared helper, `static/shared/copy.js`. Plain copy buttons bind by a `data-copy` attribute, with no inline handler. All copy buttons show the same "Copied!"/"Copy failed" feedback, and the file-path copy icon, which gave no feedback before, now flips to a check mark ([#517](https://github.com/Jolls/arx/issues/517))
+
 ## [0.8.147] - 2026-12-17
 ### Changed
 - HTTP-free filesystem code (path guards, attachment writers, naming, hashing) moves from `arx_go` into `internal/docfiles`; the `/local*` and `/supplier-local*` handler twins and the PO/supplier folder flows each share one implementation; `cmd/backfill_attachment_hash` drops its copies ([#519](https://github.com/Jolls/arx/issues/519))
