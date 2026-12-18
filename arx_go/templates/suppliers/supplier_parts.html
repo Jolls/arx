@@ -34,16 +34,16 @@
                     <td>{{.Description}}</td>
                     <td>{{.Revision}}</td>
                     <td>{{.Category}}</td>
-                    <td>{{.SupplierPN}}</td>
+                    <td>{{.SupplierPn}}</td>
                     <td>{{.SupplierDesc}}</td>
                     <td>{{.LeadTime}}</td>
                     <td style="text-align:right;">{{if .MinIncrement}}{{printf "%g" (deref .MinIncrement)}}{{end}}</td>
                     <td>
-                        {{if .PurchaseUnitAbbr}}
-                            {{if .PurchaseUnitIsExplicit}}
-                                {{.PurchaseUnitAbbr}}
+                        {{if .UnitAbbr}}
+                            {{if .UnitIsExplicit}}
+                                {{.UnitAbbr}}
                             {{else}}
-                                <span class="text-body-secondary" title="Base unit (inherited from part)">{{.PurchaseUnitAbbr}}</span>
+                                <span class="text-body-secondary" title="Base unit (inherited from part)">{{.UnitAbbr}}</span>
                             {{end}}
                         {{else}}—{{end}}
                     </td>

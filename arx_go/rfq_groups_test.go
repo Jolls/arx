@@ -6,12 +6,11 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"arx/arx_go/models"
 	"arx/internal/purchasing"
 )
 
 func rfqQuote(num, status string, group int, total string, date *time.Time) purchasing.RFQQuoteRow {
-	return purchasing.RFQQuoteRow{Number: num, Status: status, RFQGroupID: group, SupplierName: "V" + num,
+	return purchasing.RFQQuoteRow{Number: num, Status: status, RfqGroupID: group, SupplierName: "V" + num,
 		DateRequested: date, Total: decimal.RequireFromString(total)}
 }
 
@@ -95,12 +94,12 @@ func TestRFQGroupStatus(t *testing.T) {
 }
 
 func TestPOSectionTab(t *testing.T) {
-	// models.PurchaseOrder zero value has no RFQ group.
-	if got := poSectionTab(models.PurchaseOrder{}); got != "pos" {
+	// purchasing.PO zero value has no RFQ group.
+	if got := poSectionTab(purchasing.PO{}); got != "pos" {
 		t.Errorf("ordinary PO = %s, want pos", got)
 	}
 	g := 7
-	if got := poSectionTab(models.PurchaseOrder{RFQGroupID: &g}); got != "rfqs" {
+	if got := poSectionTab(purchasing.PO{RfqGroupID: &g}); got != "rfqs" {
 		t.Errorf("RFQ quote = %s, want rfqs", got)
 	}
 }

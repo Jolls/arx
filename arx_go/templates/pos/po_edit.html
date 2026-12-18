@@ -78,7 +78,7 @@
                                data-typeahead="supplier" data-typeahead-id="supplier_id"
                                value="{{.PO.SupplierName}}" placeholder="Required — type to search…" autocomplete="off">
                         <input type="hidden" id="supplier_id" name="supplier_id"
-                               value="{{if .PO.SupplierID}}{{derefInt .PO.SupplierID}}{{end}}">
+                               value="{{if .PO.SupplierID}}{{.PO.SupplierID}}{{end}}">
                     </div>
                 </div>
                 <div class="detail-row">
@@ -90,7 +90,7 @@
                         <option value="{{.DisplayName}}" data-cnid="{{.ID}}"
                                 data-address="{{.Address}}" data-city="{{.City}}" data-state="{{.State}}"
                                 data-zipcode="{{.Zipcode}}" data-country="{{.Country}}"
-                                data-phone="{{.Phone}}" data-fax="{{.Fax}}" data-email="{{.Email}}"
+                                data-phone="{{.Phone1}}" data-fax="{{.Fax}}" data-email="{{.Email}}"
                                 {{if eq $.PO.SupplierContact .DisplayName}}selected{{end}}>{{.DisplayName}}</option>
                         {{end}}
                     </select>
@@ -152,7 +152,7 @@
                         <option value="{{.DisplayName}}" data-cnid="{{.ID}}"
                                 data-address="{{.Address}}" data-city="{{.City}}" data-state="{{.State}}"
                                 data-zipcode="{{.Zipcode}}" data-country="{{.Country}}"
-                                data-phone="{{.Phone}}" data-fax="{{.Fax}}" data-email="{{.Email}}"
+                                data-phone="{{.Phone1}}" data-fax="{{.Fax}}" data-email="{{.Email}}"
                                 {{if eq $.PO.ReceiverContact .DisplayName}}selected{{end}}>{{.DisplayName}}</option>
                         {{end}}
                     </select>
@@ -292,7 +292,7 @@
                             <td><input type="text"   name="new_pol[dup{{$i}}][POLPNPartNumber]" value="{{$item.PartNumberSnapshot}}" class="form-control form-control-sm" data-typeahead="part"></td>
                             <td><input type="text"   name="new_pol[dup{{$i}}][POLRev]" value="{{$item.RevisionSnapshot}}" class="form-control form-control-sm" style="width:56px;"></td>
                             <td><input type="text"   name="new_pol[dup{{$i}}][POLDesc]" value="{{$item.Description}}" class="form-control form-control-sm" data-typeahead="part" data-typeahead-by="desc"></td>
-                            <td><input type="text"   name="new_pol[dup{{$i}}][VendorPN]" value="{{$item.VendorPN}}" class="form-control form-control-sm"></td>
+                            <td><input type="text"   name="new_pol[dup{{$i}}][VendorPN]" value="{{$item.VendorPartNumber}}" class="form-control form-control-sm"></td>
                             <td><input type="number" step="any" name="new_pol[dup{{$i}}][POLQty]" value="{{printf "%g" $item.Qty}}" class="form-control form-control-sm text-end"></td>
                             <td><input type="number" step="any" name="new_pol[dup{{$i}}][POLCost]" value="{{printf "%g" $item.UnitCost}}" class="form-control form-control-sm text-end"></td>
                             <td><input type="number" name="new_pol[dup{{$i}}][POLPNID]" value="{{if $item.PartID}}{{derefInt $item.PartID}}{{end}}" class="form-control form-control-sm"></td>
@@ -308,7 +308,7 @@
                             <td><input type="text"   name="pol[{{.ID}}][POLPNPartNumber]" value="{{.PartNumberSnapshot}}" class="form-control form-control-sm" data-typeahead="part"></td>
                             <td><input type="text"   name="pol[{{.ID}}][POLRev]" value="{{.RevisionSnapshot}}" class="form-control form-control-sm" style="width:56px;"></td>
                             <td><input type="text"   name="pol[{{.ID}}][POLDesc]" value="{{.Description}}" class="form-control form-control-sm" data-typeahead="part" data-typeahead-by="desc"></td>
-                            <td><input type="text"   name="pol[{{.ID}}][VendorPN]" value="{{.VendorPN}}" class="form-control form-control-sm"></td>
+                            <td><input type="text"   name="pol[{{.ID}}][VendorPN]" value="{{.VendorPartNumber}}" class="form-control form-control-sm"></td>
                             <td><input type="number" step="any" name="pol[{{.ID}}][POLQty]" value="{{printf "%g" .Qty}}" class="form-control form-control-sm text-end"></td>
                             <td><input type="number" step="any" name="pol[{{.ID}}][POLCost]" value="{{printf "%g" .UnitCost}}" class="form-control form-control-sm text-end"></td>
                             <td><input type="number" name="pol[{{.ID}}][POLPNID]" value="{{if .PartID}}{{derefInt .PartID}}{{end}}" class="form-control form-control-sm"></td>

@@ -1,10 +1,14 @@
 -- name: ListContacts :many
 SELECT cn.id, cn.company_id, cn.display_name,
-       COALESCE(cn.email, '') AS email, COALESCE(cn.phone_1, '') AS phone_1,
-       COALESCE(cn.city, '') AS city, COALESCE(cn.state, '') AS state,
-       COALESCE(cn.country, '') AS country, COALESCE(cn.website, '') AS website,
-       COALESCE(cn.is_active, FALSE) AS is_active, COALESCE(cn.notes, '') AS notes,
-       cn.updated_at, COALESCE(su.name, '') AS supplier_name
+       COALESCE(cn.email, '') AS email,
+       COALESCE(cn.phone_1, '') AS phone_1, COALESCE(cn.phone_2, '') AS phone_2,
+       COALESCE(cn.fax, '') AS fax,
+       COALESCE(cn.address, '') AS address, COALESCE(cn.city, '') AS city,
+       COALESCE(cn.state, '') AS state, COALESCE(cn.zipcode, '') AS zipcode,
+       COALESCE(cn.country, '') AS country,
+       COALESCE(cn.website, '') AS website, COALESCE(cn.is_active, FALSE) AS is_active,
+       COALESCE(cn.notes, '') AS notes, cn.updated_at,
+       COALESCE(su.name, '') AS supplier_name
 FROM contact cn
 LEFT JOIN company su ON cn.company_id = su.id
 ORDER BY su.name, cn.display_name ASC;
@@ -54,17 +58,24 @@ ORDER BY display_name;
 -- name: ListContactPOs :many
 SELECT number,
        CASE WHEN supplier_contact_id = sqlc.arg(contact_id)::int THEN 'Supplier' ELSE 'Receiver' END AS role,
-       COALESCE(supplier_name, '') AS supplier_name, COALESCE(status, '') AS status, date_ordered,
-       COALESCE(total_cost, 0)::numeric AS total_cost
+       COALESCE(supplier_name, '') AS counterparty, COALESCE(status, '') AS status, date_ordered,
+       COALESCE(total_cost, 0)::numeric AS total
 FROM purchase_order
 WHERE supplier_contact_id = sqlc.arg(contact_id)::int OR receiver_contact_id = sqlc.arg(contact_id)::int
 ORDER BY date_ordered DESC, id DESC;
 
 -- name: ListActiveCompanyContacts :many
-SELECT id, display_name,
-       COALESCE(address, '') AS address, COALESCE(city, '') AS city, COALESCE(state, '') AS state,
-       COALESCE(zipcode, '') AS zipcode, COALESCE(country, '') AS country,
-       COALESCE(phone_1, '') AS phone_1, COALESCE(fax, '') AS fax, COALESCE(email, '') AS email
-FROM contact
-WHERE company_id = sqlc.arg(company_id)::int AND is_active = TRUE
-ORDER BY display_name;
+SELECT cn.id, cn.company_id, cn.display_name,
+       COALESCE(cn.email, '') AS email,
+       COALESCE(cn.phone_1, '') AS phone_1, COALESCE(cn.phone_2, '') AS phone_2,
+       COALESCE(cn.fax, '') AS fax,
+       COALESCE(cn.address, '') AS address, COALESCE(cn.city, '') AS city,
+       COALESCE(cn.state, '') AS state, COALESCE(cn.zipcode, '') AS zipcode,
+       COALESCE(cn.country, '') AS country,
+       COALESCE(cn.website, '') AS website, COALESCE(cn.is_active, FALSE) AS is_active,
+       COALESCE(cn.notes, '') AS notes, cn.updated_at,
+       COALESCE(su.name, '') AS supplier_name
+FROM contact cn
+LEFT JOIN company su ON cn.company_id = su.id
+WHERE cn.company_id = sqlc.arg(company_id)::int AND cn.is_active = TRUE
+ORDER BY cn.display_name;

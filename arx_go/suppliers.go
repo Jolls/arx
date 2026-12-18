@@ -16,6 +16,7 @@ import (
 
 	"arx/arx_go/models"
 	"arx/internal/attachments"
+	"arx/internal/contacts"
 	"arx/internal/purchasing"
 	"arx/internal/urlutil"
 
@@ -65,7 +66,7 @@ func (h *Handler) SuppliersRows(w http.ResponseWriter, r *http.Request) {
 	out := make([]row, len(suppliers))
 	for i, s := range suppliers {
 		out[i] = row{ID: s.ID, Name: s.Name, Active: s.IsActive, Country: s.ContactCountry,
-			Links: s.SupplierPartCount, POs: s.POCount, Contact: s.ContactName, Code: s.SupplierCode}
+			Links: s.SupplierPartCount, POs: s.PoCount, Contact: s.ContactName, Code: s.SupplierCode}
 	}
 	log.Printf("[rows] suppliers: %d rows in %v", len(out), time.Since(start))
 	writeJSON(w, out)
@@ -91,7 +92,7 @@ func (h *Handler) SupplierDetail(w http.ResponseWriter, r *http.Request) {
 	topParts, _ := h.purchasing().ListTopSupplierParts(r.Context(), s.ID, 5)
 
 	// Active contacts for this vendor, excluding the default (shown in its own card).
-	var otherContacts []ContactSummary
+	var otherContacts []contacts.Contact
 	for _, c := range h.contactsForSupplier(r, s.ID) {
 		if s.DefaultContact != nil && c.ID == *s.DefaultContact {
 			continue
@@ -112,7 +113,7 @@ func (h *Handler) SupplierDetail(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) SuppliersNew(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-		"Supplier": models.Supplier{}, "IsNew": true, "Contacts": nil,
+		"Supplier": purchasing.Supplier{}, "IsNew": true, "Contacts": nil,
 		"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
 	})
 }
@@ -133,7 +134,7 @@ func (h *Handler) SuppliersCreate(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	newID, err := h.purchasing().CreateSupplier(r.Context(), purchasingSupplierFromForm(r))
+	newID, err := h.purchasing().CreateSupplier(r.Context(), supplierFromForm(r))
 	if err != nil {
 		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
 			"Supplier": supplierFromForm(r), "IsNew": true, "Contacts": nil,
@@ -186,7 +187,7 @@ func (h *Handler) SupplierUpdate(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if err := h.purchasing().UpdateSupplier(r.Context(), idInt, purchasingSupplierFromForm(r)); err != nil {
+	if err := h.purchasing().UpdateSupplier(r.Context(), idInt, supplierFromForm(r)); err != nil {
 		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
 			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": contacts,
 			"Error":     "Error saving supplier: " + err.Error(),
@@ -195,6 +196,15 @@ func (h *Handler) SupplierUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/supplier/%s", id), http.StatusFound)
+}
+
+// supplierPartLink is one row of the supplier's Parts tab: the link, its part's /parts-style
+// hover thumbnail URL (#63, "" when the part has none) and the PO numbers placed with this
+// vendor for the part.
+type supplierPartLink struct {
+	purchasing.LinkedPart
+	Thumb   string
+	POLinks []string
 }
 
 func (h *Handler) SupplierParts(w http.ResponseWriter, r *http.Request) {
@@ -215,15 +225,9 @@ func (h *Handler) SupplierParts(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error retrieving PO links: "+err.Error())
 		return
 	}
-	links := make([]models.SupplierPart, len(parts))
+	links := make([]supplierPartLink, len(parts))
 	for i, p := range parts {
-		links[i] = models.SupplierPart{
-			ID: p.ID, PartID: p.PartID, Preference: p.Preference, SupplierPN: p.SupplierPN,
-			SupplierDesc: p.SupplierDesc, LeadTime: p.LeadTime, MinIncrement: p.MinIncrement,
-			PartNumber: p.PartNumber, Description: p.Description, Revision: p.Revision, Category: p.Category,
-			UnitID: p.UnitID, PurchaseUnitAbbr: p.UnitAbbr, PurchaseUnitIsExplicit: p.UnitIsExplicit,
-			POLinks: poByPart[p.PartID],
-		}
+		links[i] = supplierPartLink{LinkedPart: p, POLinks: poByPart[p.PartID]}
 		if urlutil.IsLocalFile(p.ThumbFile) {
 			links[i].Thumb = urlutil.LocalFileURL(p.ThumbFile, "/local/")
 		}
@@ -582,22 +586,14 @@ func (h *Handler) SupplierAttachmentUpdate(w http.ResponseWriter, r *http.Reques
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
-func (h *Handler) fetchSupplier(w http.ResponseWriter, r *http.Request, id string) (models.Supplier, bool) {
+func (h *Handler) fetchSupplier(w http.ResponseWriter, r *http.Request, id string) (purchasing.Supplier, bool) {
 	n, _ := strconv.Atoi(id) // a non-numeric id reads as 0: not found
 	su, err := h.purchasing().GetSupplier(r.Context(), n)
 	if err != nil {
 		h.renderError(w, r, loadErr("supplier", err).Error())
-		return models.Supplier{}, false
+		return purchasing.Supplier{}, false
 	}
-	return models.Supplier{
-		ID: su.ID, Name: su.Name, SupplierCode: su.SupplierCode, Notes: su.Notes,
-		IsActive: su.IsActive, IsSupplier: su.IsSupplier, IsManufacturer: su.IsManufacturer,
-		DefaultContact: su.DefaultContact, DateModified: su.DateModified,
-		SupplierPartCount: su.SupplierPartCount, POCount: su.POCount,
-		PrimaryAttachmentID: su.PrimaryAttachmentID,
-		BulkOrderDelimiter:  su.BulkOrderDelimiter, BulkOrderPNSource: su.BulkOrderPNSource,
-		DisplayName: su.ContactName, Phone1: su.ContactPhone, Email: su.ContactEmail, City: su.ContactCity,
-	}, true
+	return su, true
 }
 
 func (h *Handler) SupplierSetPrimaryAttachment(w http.ResponseWriter, r *http.Request) {
@@ -617,7 +613,7 @@ func (h *Handler) SupplierSetPrimaryAttachment(w http.ResponseWriter, r *http.Re
 
 // ── Supplier folder ──────────────────────────────────────────────────────────
 
-func (h *Handler) renderSupplierFolder(w http.ResponseWriter, r *http.Request, s models.Supplier, subParts []string) {
+func (h *Handler) renderSupplierFolder(w http.ResponseWriter, r *http.Request, s purchasing.Supplier, subParts []string) {
 	root := h.cfg().SupplierFilesRoot
 	if root == "" {
 		root = h.cfg().DocControlRoot
@@ -764,7 +760,7 @@ func (h *Handler) SupplierFile(w http.ResponseWriter, r *http.Request) {
 
 // serveSupplierFile holds SupplierFile's logic once the supplier row is in
 // hand, split out so it can be exercised in tests without a DB (#863).
-func (h *Handler) serveSupplierFile(w http.ResponseWriter, r *http.Request, s models.Supplier, id string) {
+func (h *Handler) serveSupplierFile(w http.ResponseWriter, r *http.Request, s purchasing.Supplier, id string) {
 	root := h.cfg().SupplierFilesRoot
 	if root == "" {
 		root = h.cfg().DocControlRoot
@@ -794,22 +790,8 @@ func (h *Handler) serveSupplierFile(w http.ResponseWriter, r *http.Request, s mo
 	h.serveLocalizedFile(w, r, fileServingParams{Root: base, Splat: splat})
 }
 
-func supplierFromForm(r *http.Request) models.Supplier {
-	s := models.Supplier{
-		Name: fv(r, "name"), SupplierCode: fv(r, "supplier_code"),
-		Notes:              fv(r, "notes"),
-		IsActive:           r.FormValue("is_active") == "1",
-		IsSupplier:         r.FormValue("is_supplier") == "1",
-		IsManufacturer:     r.FormValue("is_manufacturer") == "1",
-		BulkOrderDelimiter: bulkOrderDelimiterOrDefault(fv(r, "bulk_order_delimiter")),
-		BulkOrderPNSource:  bulkOrderPNSourceOrDefault(fv(r, "bulk_order_pn_source")),
-	}
-	s.DefaultContact = intPtrOrNil(fv(r, "default_contact"))
-	return s
-}
-
-// purchasingSupplierFromForm reads the supplier edit form's editable fields.
-func purchasingSupplierFromForm(r *http.Request) purchasing.Supplier {
+// supplierFromForm reads the supplier edit form's editable fields.
+func supplierFromForm(r *http.Request) purchasing.Supplier {
 	return purchasing.Supplier{
 		Name: fv(r, "name"), SupplierCode: fv(r, "supplier_code"),
 		DefaultContact:     intPtrOrNil(fv(r, "default_contact")),
@@ -818,7 +800,7 @@ func purchasingSupplierFromForm(r *http.Request) purchasing.Supplier {
 		IsManufacturer:     r.FormValue("is_manufacturer") == "1",
 		Notes:              fv(r, "notes"),
 		BulkOrderDelimiter: bulkOrderDelimiterOrDefault(fv(r, "bulk_order_delimiter")),
-		BulkOrderPNSource:  bulkOrderPNSourceOrDefault(fv(r, "bulk_order_pn_source")),
+		BulkOrderPnSource:  bulkOrderPNSourceOrDefault(fv(r, "bulk_order_pn_source")),
 	}
 }
 
@@ -840,6 +822,12 @@ func bulkOrderPNSourceOrDefault(v string) string {
 	default:
 		return "internal"
 	}
+}
+
+// atoiOrZero parses s as an int: 0 for empty or invalid input.
+func atoiOrZero(s string) int {
+	n, _ := strconv.Atoi(s)
+	return n
 }
 
 // intPtrOrNil parses s as an int for a nullable sqlc param: nil for empty or invalid input.

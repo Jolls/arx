@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"arx/arx_go/models"
+	"arx/internal/contacts"
+	"arx/internal/purchasing"
 )
 
 // poFixture is a throwaway company with two contacts, two parts, a supplier_part link, two prices,
@@ -210,9 +211,9 @@ func TestIntegration_POReads_FetchPO(t *testing.T) {
 	}
 	got.DateOrdered, got.DateRequested, got.DateClosed, got.DatePrinted, got.DateModified = nil, nil, nil, nil, nil
 	in := func(v int) *int { return &v }
-	want := models.PurchaseOrder{ID: f.FullID, Number: f.Full, Status: "partially_received", ApprovalStatus: "approved",
+	want := purchasing.PO{ID: f.FullID, Number: f.Full, Status: "partially_received", ApprovalStatus: "approved",
 		IsActive: true, Orderer: "Olive Orderer", AccountID: "ACCT-9",
-		SupplierID: in(f.Co), SupplierName: f.CoName, SupplierContact: "Sam Sup", SupplierContactID: in(f.ConO),
+		SupplierID: f.Co, SupplierName: f.CoName, SupplierContact: "Sam Sup", SupplierContactID: in(f.ConO),
 		SupplierEmail: "s@example.com", SupplierAddress: "3 Sup St", SupplierCity: "Supton", SupplierState: "SS",
 		SupplierZipcode: "33333", SupplierCountry: "Freedonia", SupplierPhoneNumber: "555-0501", SupplierFaxNumber: "555-0502",
 		ReceiverID: in(f.Co), ReceiverName: "Recv Co", ReceiverContact: "Rae Recv", ReceiverContactID: in(f.ConD),
@@ -228,7 +229,7 @@ func TestIntegration_POReads_FetchPO(t *testing.T) {
 	if !ok {
 		t.Fatalf("fetchPO(%s) not found", f.Bare)
 	}
-	if want := (models.PurchaseOrder{ID: f.BareID, Number: f.Bare, SupplierID: in(f.Co)}); !reflect.DeepEqual(bare, want) {
+	if want := (purchasing.PO{ID: f.BareID, Number: f.Bare, SupplierID: f.Co}); !reflect.DeepEqual(bare, want) {
 		t.Errorf("bare PO = %+v, want %+v", bare, want)
 	}
 
@@ -256,17 +257,17 @@ func TestIntegration_POReads_FetchPOItems(t *testing.T) {
 	}
 	items[0].DateReceived = nil
 	in := func(v int) *int { return &v }
-	att := &models.Attachment{ID: f.Att, FileName: `LOCAL:itest\pr-dwg.pdf`, Category: "Drawing"}
-	want := []models.PurchaseOrderLine{
+	attID, attFile, attCat := in(f.Att), `LOCAL:itest\pr-dwg.pdf`, "Drawing"
+	want := []purchasing.POLine{
 		{ID: f.Lines[0], LineNumber: 1, PartNumberSnapshot: f.PN1, RevisionSnapshot: "C", Description: "first", Qty: d(10), UnitCost: d(2.5),
-			VendorPN: "SPN-1", PartID: in(f.P1), LeadTimeDays: in(7), ReceivedQty: d(4), IsLotTracked: true, PrimaryAtt: att},
+			VendorPartNumber: "SPN-1", PartID: in(f.P1), LeadTimeDays: in(7), ReceivedQty: d(4), TrackingMode: "lot", AttID: attID, AttFileName: attFile, AttCategory: attCat},
 		{ID: f.Lines[1], LineNumber: 2, PartNumberSnapshot: f.PN1, RevisionSnapshot: "C", Description: "second", Qty: d(5), UnitCost: d(2.5),
-			VendorPN: "SPN-NEW", PartID: in(f.P1), IsLotTracked: true, PrimaryAtt: att},
-		{ID: f.Lines[2], LineNumber: 3, PartNumberSnapshot: f.PN2, Qty: d(1), UnitCost: d(4), PartID: in(f.P2)},
-		{ID: f.Lines[3], LineNumber: 4, Description: "freeform", Qty: d(2), UnitCost: d(9), VendorPN: "FREE-V"},
-		{ID: f.Lines[4], LineNumber: 5, PartNumberSnapshot: f.PN2, Description: "zero", Qty: d(3), PartID: in(f.P2)},
+			VendorPartNumber: "SPN-NEW", PartID: in(f.P1), TrackingMode: "lot", AttID: attID, AttFileName: attFile, AttCategory: attCat},
+		{ID: f.Lines[2], LineNumber: 3, PartNumberSnapshot: f.PN2, Qty: d(1), UnitCost: d(4), PartID: in(f.P2), TrackingMode: "none"},
+		{ID: f.Lines[3], LineNumber: 4, Description: "freeform", Qty: d(2), UnitCost: d(9), VendorPartNumber: "FREE-V"},
+		{ID: f.Lines[4], LineNumber: 5, PartNumberSnapshot: f.PN2, Description: "zero", Qty: d(3), PartID: in(f.P2), TrackingMode: "none"},
 		{ID: f.Lines[5], LineNumber: 6, PartNumberSnapshot: f.PN1, RevisionSnapshot: "C", Description: "dup", Qty: d(5), UnitCost: d(2.5),
-			PartID: in(f.P1), IsLotTracked: true, PrimaryAtt: att},
+			PartID: in(f.P1), TrackingMode: "lot", AttID: attID, AttFileName: attFile, AttCategory: attCat},
 	}
 	for i := range want {
 		if !deepEqualDec(items[i], want[i]) {
@@ -480,15 +481,15 @@ func TestIntegration_POReads_ApplyPODefaults(t *testing.T) {
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
 
-	run := func(receiver, contact int) (models.PurchaseOrder, []ContactSummary, bool) {
+	run := func(receiver, contact int) (purchasing.PO, []contacts.Contact, bool) {
 		req := getReq("/pos/new")
 		req = req.WithContext(context.WithValue(req.Context(), ctxUserKey, &User{ID: 8001, DefaultPOReceiverID: receiver, DefaultPOContactID: contact}))
-		var po models.PurchaseOrder
+		var po purchasing.PO
 		recv, noDefault := h.applyPODefaults(req, &po)
 		return po, recv, noDefault
 	}
 	co := f.Co
-	dock := models.PurchaseOrder{ReceiverID: &co, ReceiverName: f.CoName, ReceiverContact: f.ConDName, ReceiverEmail: "d@example.com",
+	dock := purchasing.PO{ReceiverID: &co, ReceiverName: f.CoName, ReceiverContact: f.ConDName, ReceiverEmail: "d@example.com",
 		ReceiverAddress: "1 Dock Rd", ReceiverCity: "Dockton", ReceiverState: "DS", ReceiverZipcode: "11111",
 		ReceiverCountry: "Freedonia", ReceiverPhone: "555-0301", ReceiverFax: "555-0302"}
 

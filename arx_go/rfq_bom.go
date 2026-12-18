@@ -256,7 +256,7 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 
 	// #432: read before inTx — nothing this transaction writes affects the current
 	// user's PO defaults or the receiver company's contacts.
-	po := models.PurchaseOrder{}
+	po := purchasing.PO{}
 	if u := h.currentUser(r); u != nil {
 		po.Orderer = u.DisplayName
 	}
@@ -296,7 +296,7 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 
 // insertBOMRFQ inserts one RFQ (status 'rfq', its own sequence number, group =
 // itself) for supplier group g, with its lines and status-history row.
-func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup, lines []rfqLine, root models.Part, po models.PurchaseOrder) (string, error) {
+func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup, lines []rfqLine, root models.Part, po purchasing.PO) (string, error) {
 	ctx := r.Context()
 	// #432: pur/contactsSvc are tx-backed so these reads don't need a second pool
 	// connection while this handler's own save transaction is open.
@@ -309,7 +309,7 @@ func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup
 	number := base + "R1"
 
 	_, defaultContact, _ := pur.GetSupplierContactDefault(ctx, g.SupplierID)
-	var sc ContactSummary
+	var sc contacts.Contact
 	if defaultContact != nil {
 		for _, c := range contactSummariesForSupplier(ctx, contactsSvc, g.SupplierID) {
 			if c.ID == *defaultContact {
@@ -322,9 +322,9 @@ func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup
 	now := h.userNow(r)
 	zero := decimal.Zero
 	rfq := purchasing.PO{Number: number, Status: "rfq", Orderer: po.Orderer,
-		SupplierID: &g.SupplierID, SupplierName: g.SupplierName, SupplierContact: sc.DisplayName, SupplierEmail: sc.Email,
+		SupplierID: g.SupplierID, SupplierName: g.SupplierName, SupplierContact: sc.DisplayName, SupplierEmail: sc.Email,
 		SupplierAddress: sc.Address, SupplierCity: sc.City, SupplierState: sc.State, SupplierZipcode: sc.Zipcode,
-		SupplierCountry: sc.Country, SupplierPhoneNumber: sc.Phone, SupplierFaxNumber: sc.Fax,
+		SupplierCountry: sc.Country, SupplierPhoneNumber: sc.Phone1, SupplierFaxNumber: sc.Fax,
 		ReceiverID: po.ReceiverID, ReceiverName: po.ReceiverName, ReceiverContact: po.ReceiverContact,
 		ReceiverEmail: po.ReceiverEmail, ReceiverAddress: po.ReceiverAddress, ReceiverCity: po.ReceiverCity,
 		ReceiverState: po.ReceiverState, ReceiverZipcode: po.ReceiverZipcode, ReceiverCountry: po.ReceiverCountry,
