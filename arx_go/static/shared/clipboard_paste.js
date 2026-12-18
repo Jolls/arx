@@ -2,6 +2,25 @@
 // flow (static/parts/paste_attachment.js) and the test-record result paste flow
 // (static/records/paste_result_image.js).
 
+// firstClipboardFile returns the first file in a paste event's clipboard whose
+// MIME type starts with one of types, or null. The caller calls preventDefault.
+function firstClipboardFile(e, types) {
+    var items = (e.clipboardData || {}).items || [];
+    for (var i = 0; i < items.length; i++) {
+        for (var j = 0; j < types.length; j++) {
+            if (items[i].type.indexOf(types[j]) === 0) { return items[i].getAsFile(); }
+        }
+    }
+    return null;
+}
+
+// showError shows msg in el, or hides and empties el when msg is empty.
+function showError(el, msg) {
+    if (!el) { return; }
+    el.textContent = msg || '';
+    el.classList.toggle('d-none', !msg);
+}
+
 // readImageFromClipboard reads the system clipboard and calls onBlob with the
 // first image found, or onError(message) if there's no image / access fails.
 function readImageFromClipboard(onBlob, onError) {

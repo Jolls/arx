@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.150] - 2026-12-18
+### Changed
+- The clipboard-paste scripts share `firstClipboardFile` (the Ctrl+V scan) and `showError` from `static/shared/clipboard_paste.js`, moved there from `static/`; the part attachment "Grab from clipboard" buttons bind by a `data-paste-attachment` attribute, with no inline handler ([#517](https://github.com/Jolls/arx/issues/517))
+
 ## [0.8.149] - 2026-12-17
 ### Security
 - Pasting or uploading a test-record result image for a part number of `.`, `..`, blank, or (on Windows) a trailing-dot name like `...` is now refused (400) instead of writing outside IMAGE_ROOT or into its top folder; "Link to existing file" in Doc Control no longer accepts such a name or one that leads outside the root through a symlink ([#554](https://github.com/Jolls/arx/issues/554))
