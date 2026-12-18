@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.153] - 2026-12-18
+### Changed
+- The PO and test-record print pages share their common CSS through `static/shared/print.css`, and the PO print page uses the same `.doc-*` class names as the record print page ([#517](https://github.com/Jolls/arx/issues/517))
+- The supplier, PO, part and reports detail tabs render through shared `detail_back_link` and `detail_tab_link` partials instead of repeating the back-link block and the active-tab expression; the PO tab row's inline style became Bootstrap utilities ([#517](https://github.com/Jolls/arx/issues/517))
+
 ## [0.8.152] - 2026-12-18
 ### Changed
 - The 15 client-rendered list pages share one `list_pager` partial for the pagination bar and "Total matching" footer; the Previous/Next buttons bind by a `data-page-nav` attribute, with no inline handler, and the footer's inline style became Bootstrap utilities ([#517](https://github.com/Jolls/arx/issues/517))
