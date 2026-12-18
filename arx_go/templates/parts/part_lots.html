@@ -11,11 +11,11 @@
 
     {{if .Lots}}
     <div class="d-flex justify-content-end gap-2 mb-2">
-        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="expandAllLots()">Expand All</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="collapseAllLots()">Collapse All</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-tree-expand-all="lots-table">Expand All</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-tree-collapse-all="lots-table">Collapse All</button>
     </div>
     <div class="table-wrapper">
-        <table class="table table-bordered table-hover table-sm" id="lots-table" data-part-id="{{.Part.ID}}">
+        <table class="table table-bordered table-hover table-sm" id="lots-table" data-tree="lots" data-part-id="{{.Part.ID}}">
             <thead class="table-dark">
                 <tr>
                     <th class="sortable" onclick="sortTable(this)" style="width:140px;">Lot #</th>
@@ -30,7 +30,7 @@
                 {{range .Lots}}
                 <tr data-path="{{.ID}}">
                     <td>
-                        {{if index $.HasSources .ID}}<button type="button" class="bom-expand-toggle" data-lot-id="{{.ID}}" aria-expanded="false" aria-label="Show source lots" onclick="toggleLotRow(this)">&#9656;</button>{{end}}
+                        {{if index $.HasSources .ID}}<button type="button" class="bom-expand-toggle" data-lot-id="{{.ID}}" aria-expanded="false" aria-label="Show source lots">&#9656;</button>{{end}}
                         <a href="/part/{{$.Part.ID}}/lots/{{.ID}}" class="part-number-link" data-popout-url="/popout/part/{{$.Part.ID}}/lots/{{.ID}}/consumers">{{.LotNumber}}</a>
                     </td>
                     <td>{{if .VendorLot}}{{.VendorLot}}{{else}}<span class="text-muted">&mdash;</span>{{end}}</td>

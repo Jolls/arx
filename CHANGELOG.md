@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.151] - 2026-12-18
+### Changed
+- The BOM, Lots and RFQ expand/collapse trees share one engine in `static/shared/tree.js`, moved out of `shared/app.js`; carets and Expand All/Collapse All bind by `data-tree` attributes, with no inline handlers, and Expand All's 25-level circular-reference guard now covers every tree ([#517](https://github.com/Jolls/arx/issues/517))
+
 ## [0.8.150] - 2026-12-18
 ### Changed
 - The clipboard-paste scripts share `firstClipboardFile` (the Ctrl+V scan) and `showError` from `static/shared/clipboard_paste.js`, moved there from `static/`; the part attachment "Grab from clipboard" buttons bind by a `data-paste-attachment` attribute, with no inline handler ([#517](https://github.com/Jolls/arx/issues/517))

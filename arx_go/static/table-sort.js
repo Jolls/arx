@@ -1,8 +1,8 @@
 // Shared client-side column sort for server-rendered tables.
 // Headers wire up via onclick="sortTable(this)" (PM and TR templates).
 function sortTable(th) {
-    if (typeof collapseAllBOM === 'function') collapseAllBOM();
-    if (typeof collapseAllLots === 'function') collapseAllLots();
+    var sortedTable = th.closest('table');
+    if (sortedTable.dataset.tree && window.Tree) Tree.collapseAll(sortedTable);
     var tr = th.closest('tr');
     var table = th.closest('table');
     var tbody = table.querySelector('tbody');

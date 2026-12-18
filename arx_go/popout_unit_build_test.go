@@ -115,12 +115,12 @@ func TestPopoutJS_ThumbMechanismRemoved(t *testing.T) {
 }
 
 func TestPopoutJS_LotSubRowUnitTrigger(t *testing.T) {
-	src := readAppJS(t)
+	src := readStatic(t, "static/shared/tree.js")
 	if !strings.Contains(src, "'/popout/unit/' + node.ID") {
-		t.Error("app.js buildLotSubRow: unit nodes should use /popout/unit/<id>")
+		t.Error("tree.js buildLotSubRow: unit nodes should use /popout/unit/<id>")
 	}
 	if strings.Contains(src, "'/units/' : '/lots/') + node.ID + '/consumers'") {
-		t.Error("app.js buildLotSubRow: still builds the removed unit consumers URL")
+		t.Error("tree.js buildLotSubRow: still builds the removed unit consumers URL")
 	}
 }
 

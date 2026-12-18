@@ -59,7 +59,7 @@ func runStaticJS(t *testing.T, prelude string, files []string, body string, out 
 	js := prelude
 	for _, f := range files {
 		if b, err := fs.ReadFile(staticFS, f); err == nil {
-			js += string(b) + "\n"
+			js += string(b) + "\n;\n" // files run as separate scripts in the browser; keep ASI from joining them
 		}
 	}
 	js += "(async function () {\n" + body + "\n})().catch(function (e) { console.error(e); process.exit(1); });"
