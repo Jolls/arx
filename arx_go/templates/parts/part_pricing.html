@@ -93,6 +93,7 @@
                     <label for="add_price_supplier_name" class="form-label">Supplier * {{template "search_help_btn"}}</label>
                     <div style="position:relative; flex:1;">
                         <input type="text" id="add_price_supplier_name" class="form-control"
+                               data-typeahead="supplier" data-typeahead-id="add_price_supplier_id"
                                placeholder="Required — type to search…" autocomplete="off">
                         <input type="hidden" id="add_price_supplier_id" name="supplier_id">
                     </div>
@@ -123,13 +124,8 @@
     </details>
 </div>
 
-<script src="/static/shared/supplier-typeahead.js?v={{.AppVersion}}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-    setupSupplierTypeahead(
-        document.getElementById('add_price_supplier_name'),
-        document.getElementById('add_price_supplier_id')
-    );
     const dateEl = document.getElementById('effective_date');
     const d = new Date();
     dateEl.value = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
