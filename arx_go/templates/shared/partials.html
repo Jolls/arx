@@ -183,6 +183,19 @@
 {{if .}}<span class="text-truncate d-inline-block" style="max-width:280px;" title="{{.}}">{{.}}</span>{{else}}<span class="text-muted">&mdash;</span>{{end}}
 {{end}}
 
+{{/* Pager + "Total matching" footer for client-rendered list pages. shared/app.js
+     renderRows fills .pagination-info/.record-count and toggles .page-nav.prev/.next. */}}
+{{define "list_pager"}}
+<nav aria-label="Pagination" class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
+    <span class="pagination-info text-body-secondary"></span>
+    <ul class="pagination mb-0">
+        <li class="page-item"><button type="button" class="page-link page-nav prev" data-page-nav="prev">&#8592; Previous</button></li>
+        <li class="page-item"><button type="button" class="page-link page-nav next" data-page-nav="next">Next &#8594;</button></li>
+    </ul>
+</nav>
+<p class="text-body-secondary text-end mt-3">Total matching: <strong><span class="record-count">0</span></strong></p>
+{{end}}
+
 {{define "inv_txn_badge"}}
 {{if eq . "receipt"}}<span class="badge bg-success">Receipt</span>
 {{else if eq . "issue"}}<span class="badge bg-warning text-dark">Issue</span>

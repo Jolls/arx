@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.152] - 2026-12-18
+### Changed
+- The 15 client-rendered list pages share one `list_pager` partial for the pagination bar and "Total matching" footer; the Previous/Next buttons bind by a `data-page-nav` attribute, with no inline handler, and the footer's inline style became Bootstrap utilities ([#517](https://github.com/Jolls/arx/issues/517))
+
 ## [0.8.151] - 2026-12-18
 ### Changed
 - The BOM, Lots and RFQ expand/collapse trees share one engine in `static/shared/tree.js`, moved out of `shared/app.js`; carets and Expand All/Collapse All bind by `data-tree` attributes, with no inline handlers, and Expand All's 25-level circular-reference guard now covers every tree ([#517](https://github.com/Jolls/arx/issues/517))
