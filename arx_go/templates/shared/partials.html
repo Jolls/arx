@@ -89,45 +89,50 @@
 {{define "reports_detail_tabs"}}
 {{/* No "Back to" link here (unlike supplier_detail_tabs/po_detail_tabs) — Reports has no parent list page. */}}
 <div class="detail-tabs">
-    <a href="/reports"       class="detail-tab{{if eq .ActiveDetailTab "dashboard"}} active{{end}}">Dashboard</a>
-    <a href="/reports/spend" class="detail-tab{{if eq .ActiveDetailTab "spend"}} active{{end}}">Spend Analysis</a>
-    <a href="/reports/yield" class="detail-tab{{if eq .ActiveDetailTab "yield"}} active{{end}}">Yield Summary</a>
-    <a href="/reports/failure-modes" class="detail-tab{{if eq .ActiveDetailTab "failure-modes"}} active{{end}}">Failure Modes</a>
-    <a href="/reports/on-time" class="detail-tab{{if eq .ActiveDetailTab "on-time"}} active{{end}}">On-Time Delivery</a>
-    <a href="/reports/cycle-time" class="detail-tab{{if eq .ActiveDetailTab "cycle-time"}} active{{end}}">PO Cycle Time</a>
-    <a href="/reports/data-quality" class="detail-tab{{if eq .ActiveDetailTab "data-quality"}} active{{end}}">Data Quality Gaps</a>
+    {{template "detail_tab_link" dict "Href" "/reports" "Label" "Dashboard" "Key" "dashboard" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" "/reports/spend" "Label" "Spend Analysis" "Key" "spend" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" "/reports/yield" "Label" "Yield Summary" "Key" "yield" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" "/reports/failure-modes" "Label" "Failure Modes" "Key" "failure-modes" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" "/reports/on-time" "Label" "On-Time Delivery" "Key" "on-time" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" "/reports/cycle-time" "Label" "PO Cycle Time" "Key" "cycle-time" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" "/reports/data-quality" "Label" "Data Quality Gaps" "Key" "data-quality" "Active" .ActiveDetailTab}}
 </div>
 {{end}}
 
-{{define "supplier_detail_tabs"}}
-{{if .NavBackURL}}
-<a href="{{.NavBackURL}}" class="btn btn-sm btn-secondary mb-2"><i class="bi bi-arrow-left"></i> Back to {{.NavBackLabel}}</a>
-{{else}}
-<a href="/suppliers" class="btn btn-sm btn-secondary mb-2"><i class="bi bi-arrow-left"></i> Back to Vendors List</a>
+{{/* detail_back_link — the "Back to …" button above a detail-tab row. Pipeline: dict
+     "Nav" (the page data; its NavBackURL/NavBackLabel win when set), "Default" and
+     "DefaultLabel" (the list page to go back to otherwise), optional "Class". */}}
+{{define "detail_back_link"}}
+{{$href := .Default}}{{$label := .DefaultLabel}}
+{{if .Nav.NavBackURL}}{{$href = .Nav.NavBackURL}}{{$label = .Nav.NavBackLabel}}{{end}}
+<a href="{{$href}}" class="btn btn-sm btn-secondary{{with .Class}} {{.}}{{end}}"><i class="bi bi-arrow-left"></i> Back to {{$label}}</a>
 {{end}}
+
+{{/* detail_tab_link — one detail tab. Pipeline: dict "Href", "Label", "Key" (this tab's
+     ActiveDetailTab value), "Active" (the page's ActiveDetailTab), optional "Class". */}}
+{{define "detail_tab_link"}}<a href="{{.Href}}" class="detail-tab{{with .Class}} {{.}}{{end}}{{if eq .Active .Key}} active{{end}}">{{.Label}}</a>{{end}}
+
+{{define "supplier_detail_tabs"}}
+{{template "detail_back_link" dict "Nav" . "Default" "/suppliers" "DefaultLabel" "Vendors List" "Class" "mb-2"}}
 <div class="detail-tabs">
-    <a href="/supplier/{{.Supplier.ID}}"       class="detail-tab{{if eq .ActiveDetailTab "details"}} active{{end}}">Details</a>
-    <a href="/supplier/{{.Supplier.ID}}/parts"       class="detail-tab{{if eq .ActiveDetailTab "parts"}} active{{end}}">Linked Parts</a>
-    <a href="/supplier/{{.Supplier.ID}}/pos"         class="detail-tab{{if eq .ActiveDetailTab "pos"}} active{{end}}">Order History</a>
-    <a href="/supplier/{{.Supplier.ID}}/parts-ordered" class="detail-tab{{if eq .ActiveDetailTab "parts-ordered"}} active{{end}}">Parts Ordered</a>
-    <a href="/supplier/{{.Supplier.ID}}/attachments" class="detail-tab{{if eq .ActiveDetailTab "attachments"}} active{{end}}">Attachments</a>
-    <a href="/supplier/{{.Supplier.ID}}/folder"      class="detail-tab{{if eq .ActiveDetailTab "folder"}} active{{end}}">Folder</a>
-    <a href="/supplier/{{.Supplier.ID}}/edit"        class="detail-tab detail-tab-edit{{if eq .ActiveDetailTab "edit"}} active{{end}}">Edit</a>
+    {{template "detail_tab_link" dict "Href" (printf "/supplier/%d" .Supplier.ID) "Label" "Details" "Key" "details" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" (printf "/supplier/%d/parts" .Supplier.ID) "Label" "Linked Parts" "Key" "parts" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" (printf "/supplier/%d/pos" .Supplier.ID) "Label" "Order History" "Key" "pos" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" (printf "/supplier/%d/parts-ordered" .Supplier.ID) "Label" "Parts Ordered" "Key" "parts-ordered" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" (printf "/supplier/%d/attachments" .Supplier.ID) "Label" "Attachments" "Key" "attachments" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" (printf "/supplier/%d/folder" .Supplier.ID) "Label" "Folder" "Key" "folder" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" (printf "/supplier/%d/edit" .Supplier.ID) "Label" "Edit" "Key" "edit" "Active" .ActiveDetailTab "Class" "detail-tab-edit"}}
 </div>
 {{end}}
 
 {{define "po_detail_tabs"}}
-{{if .NavBackURL}}
-<a href="{{.NavBackURL}}" class="btn btn-sm btn-secondary mb-2"><i class="bi bi-arrow-left"></i> Back to {{.NavBackLabel}}</a>
-{{else}}
-<a href="/pos" class="btn btn-sm btn-secondary mb-2"><i class="bi bi-arrow-left"></i> Back to POs List</a>
-{{end}}
-<div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:16px;">
-    <div class="detail-tabs" style="margin-bottom:0;">
-        <a href="/po/{{.PO.Number}}"        class="detail-tab{{if eq .ActiveDetailTab "details"}} active{{end}}">Details</a>
-        <a href="/po/{{.PO.Number}}/edit"   class="detail-tab{{if eq .ActiveDetailTab "edit"}} active{{end}}">Edit</a>
-        <a href="/po/{{.PO.Number}}/print"  class="detail-tab{{if eq .ActiveDetailTab "print"}} active{{end}}">Print / PDF</a>
-        <a href="/po/{{.PO.Number}}/folder" class="detail-tab{{if eq .ActiveDetailTab "folder"}} active{{end}}">Folder</a>
+{{template "detail_back_link" dict "Nav" . "Default" "/pos" "DefaultLabel" "POs List" "Class" "mb-2"}}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <div class="detail-tabs mb-0">
+        {{template "detail_tab_link" dict "Href" (printf "/po/%s" .PO.Number) "Label" "Details" "Key" "details" "Active" .ActiveDetailTab}}
+        {{template "detail_tab_link" dict "Href" (printf "/po/%s/edit" .PO.Number) "Label" "Edit" "Key" "edit" "Active" .ActiveDetailTab}}
+        {{template "detail_tab_link" dict "Href" (printf "/po/%s/print" .PO.Number) "Label" "Print / PDF" "Key" "print" "Active" .ActiveDetailTab}}
+        {{template "detail_tab_link" dict "Href" (printf "/po/%s/folder" .PO.Number) "Label" "Folder" "Key" "folder" "Active" .ActiveDetailTab}}
     </div>
     {{if eq .PO.Status "rfq"}}
     <div class="d-flex gap-2">
@@ -261,11 +266,7 @@ function continueNewPart() {
 
 {{define "part_detail_tabs"}}
 <div class="d-flex justify-content-between align-items-center mb-2">
-{{if .NavBackURL}}
-<a href="{{.NavBackURL}}" class="btn btn-sm btn-secondary"><i class="bi bi-arrow-left"></i> Back to {{.NavBackLabel}}</a>
-{{else}}
-<a href="/parts" class="btn btn-sm btn-secondary"><i class="bi bi-arrow-left"></i> Back to Parts List</a>
-{{end}}
+{{template "detail_back_link" dict "Nav" . "Default" "/parts" "DefaultLabel" "Parts List"}}
 <button type="button" class="btn btn-sm btn-primary" onclick="openNewPartModal()"><i class="bi bi-plus-circle"></i> New Part</button>
 </div>
 
@@ -274,50 +275,50 @@ function continueNewPart() {
 {{$part := .Part}}
 {{$hasBOM := $part.ShowBOM}}
 <div class="detail-tabs">
-    <a href="/part/{{$id}}/summary"     class="detail-tab{{if eq $sub "summary"}} active{{end}}">Summary</a>
-    <a href="/part/{{$id}}/details"     class="detail-tab{{if eq $sub "details"}} active{{end}}">Details</a>
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/summary" $id) "Label" "Summary" "Key" "summary" "Active" $sub}}
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/details" $id) "Label" "Details" "Key" "details" "Active" $sub}}
     {{if $hasBOM}}
-    <a href="/part/{{$id}}/bom"         class="detail-tab{{if eq $sub "bom"}} active{{end}}">BOM</a>
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/bom" $id) "Label" "BOM" "Key" "bom" "Active" $sub}}
     {{else}}
     <span class="detail-tab disabled" title="This part does not have a BOM">BOM</span>
     {{end}}
     {{if $part.ShowBuild}}
-    <a href="/part/{{$id}}/build"       class="detail-tab{{if eq $sub "build"}} active{{end}}">Build</a>
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/build" $id) "Label" "Build" "Key" "build" "Active" $sub}}
     {{else}}
     <span class="detail-tab disabled" title="Add BOM lines before this part can be built">Build</span>
     {{end}}
-    <a href="/part/{{$id}}/where-used"  class="detail-tab{{if eq $sub "where-used"}} active{{end}}">Where Used</a>
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/where-used" $id) "Label" "Where Used" "Key" "where-used" "Active" $sub}}
     {{if $part.ShowOrders}}
-    <a href="/part/{{$id}}/orders"      class="detail-tab{{if eq $sub "orders"}} active{{end}}">Order History</a>
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/orders" $id) "Label" "Order History" "Key" "orders" "Active" $sub}}
     {{else}}
     <span class="detail-tab disabled" title="Order history does not apply to {{$part.Category}} parts">Order History</span>
     {{end}}
     {{if $part.ShowInventory}}
-    <a href="/part/{{$id}}/transactions" class="detail-tab{{if eq $sub "transactions"}} active{{end}}">Transactions</a>
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/transactions" $id) "Label" "Transactions" "Key" "transactions" "Active" $sub}}
     {{else}}
     <span class="detail-tab disabled" title="Inventory does not apply to {{$part.Category}} parts">Transactions</span>
     {{end}}
     {{if $part.ShowLots}}
-    <a href="/part/{{$id}}/lots" class="detail-tab{{if eq $sub "lots"}} active{{end}}">Lots</a>
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/lots" $id) "Label" "Lots" "Key" "lots" "Active" $sub}}
     {{end}}
     {{if $part.ShowUnits}}
-    <a href="/part/{{$id}}/units" class="detail-tab{{if eq $sub "units"}} active{{end}}">Units</a>
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/units" $id) "Label" "Units" "Key" "units" "Active" $sub}}
     {{end}}
-    <a href="/part/{{$id}}/attachments" class="detail-tab{{if eq $sub "attachments"}} active{{end}}">Attachments</a>
-    <a href="/part/{{$id}}/records" class="detail-tab{{if eq $sub "records"}} active{{end}}">Records</a>
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/attachments" $id) "Label" "Attachments" "Key" "attachments" "Active" $sub}}
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/records" $id) "Label" "Records" "Key" "records" "Active" $sub}}
     {{if $part.ShowPricing}}
-    <a href="/part/{{$id}}/pricing"     class="detail-tab{{if eq $sub "pricing"}} active{{end}}">Pricing</a>
-    <a href="/part/{{$id}}/price-history" class="detail-tab{{if eq $sub "price-history"}} active{{end}}">Price History</a>
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/pricing" $id) "Label" "Pricing" "Key" "pricing" "Active" $sub}}
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/price-history" $id) "Label" "Price History" "Key" "price-history" "Active" $sub}}
     {{else}}
     <span class="detail-tab disabled" title="Pricing does not apply to {{$part.Category}} parts">Pricing</span>
     {{end}}
     {{if $part.ShowMfgParts}}
-    <a href="/part/{{$id}}/mfg-parts"   class="detail-tab{{if eq $sub "mfg-parts"}} active{{end}}">Mfg Parts</a>
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/mfg-parts" $id) "Label" "Mfg Parts" "Key" "mfg-parts" "Active" $sub}}
     {{else}}
     <span class="detail-tab disabled" title="Mfg parts do not apply to {{$part.Category}} parts">Mfg Parts</span>
     {{end}}
     {{if $part.ShowSuppliers}}
-    <a href="/part/{{$id}}/suppliers"   class="detail-tab{{if eq $sub "suppliers"}} active{{end}}">Suppliers</a>
+    {{template "detail_tab_link" dict "Href" (printf "/part/%d/suppliers" $id) "Label" "Suppliers" "Key" "suppliers" "Active" $sub}}
     {{else}}
     <span class="detail-tab disabled" title="Suppliers do not apply to {{$part.Category}} parts">Suppliers</span>
     {{end}}
