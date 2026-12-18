@@ -2,7 +2,7 @@
 <span class="d-inline-flex align-items-center gap-1">
     <span class="font-monospace text-truncate" style="font-size:0.9em; max-width:280px;" title="{{.}}">{{fileBaseName .}}</span>
     <button type="button" class="btn btn-sm btn-secondary py-0 px-1" title="Copy path: {{.}}"
-            data-path="{{.}}" onclick="navigator.clipboard.writeText(this.getAttribute('data-path'))">
+            data-copy="{{.}}">
         <i class="bi bi-clipboard"></i>
     </button>
 </span>

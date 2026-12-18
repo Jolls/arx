@@ -60,14 +60,7 @@
       (window.currentFilteredRows || []).forEach(function(r) {
         lines.push([r.sn, r.snPN, r.date, r.resultDate, r.result, r.pf, r.comment].join('\t'));
       });
-      var original = btn.innerHTML;
-      navigator.clipboard.writeText(lines.join('\n')).then(function() {
-        btn.textContent = 'Copied!';
-      }, function() {
-        btn.textContent = 'Copy failed';
-      }).then(function() {
-        setTimeout(function() { btn.innerHTML = original; }, 2000);
-      });
+      Copy.copyText(lines.join('\n'), btn);
     });
   });
 })();
