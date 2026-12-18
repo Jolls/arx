@@ -200,13 +200,13 @@
                                onchange="updateBrowsePreview('edit')"
                                {{if not $.DocControlConfigured}}disabled title="DOC_CONTROL_ROOT is not configured"{{end}}>
                         <button type="button" id="edit_paste-clipboard-btn" class="btn btn-sm btn-secondary" disabled
-                                onclick="pasteAttachmentFromClipboard(this, 'edit', {{.EditingAtt.ID}})">Grab from clipboard</button>
+                                data-paste-attachment="edit" data-att-id="{{.EditingAtt.ID}}">Grab from clipboard</button>
                         <a href="#" id="edit_browse-clear" onclick="clearBrowse(event, 'edit')" style="display:none;">clear</a>
                     </div>
                     <div id="edit_browse-note" class="form-text" style="display:none;">
                         Will be copied to Doc Control as <code id="edit_browse-preview"></code>
                     </div>
-                    <div id="edit_paste-error" class="form-text text-danger" style="display:none;"></div>
+                    <div id="edit_paste-error" class="form-text text-danger d-none"></div>
                 </div>
             </div>
             <div class="detail-row">
@@ -253,14 +253,14 @@
                                    onchange="updateBrowsePreview()"
                                    {{if not .DocControlConfigured}}disabled title="DOC_CONTROL_ROOT is not configured"{{end}}>
                             <button type="button" id="paste-clipboard-btn" class="btn btn-sm btn-secondary" disabled
-                                    onclick="pasteAttachmentFromClipboard(this)">Grab from clipboard</button>
+                                    data-paste-attachment="add">Grab from clipboard</button>
                             <a href="#" id="browse-clear" onclick="clearBrowse(event)" style="display:none;">clear</a>
                         </div>
                         <div id="browse-note" class="form-text" style="display:none;">
                             Will be copied to Doc Control as <code id="browse-preview"></code>
                         </div>
                         <div id="browse-multi-list" style="display:none;"></div>
-                        <div id="paste-error" class="form-text text-danger" style="display:none;"></div>
+                        <div id="paste-error" class="form-text text-danger d-none"></div>
                     </div>
                 </div>
                 <div class="detail-row">
@@ -459,6 +459,6 @@ function generateThumbnail(btn, attID) {
 var PASTE_ATTACHMENT_PART_ID = {{.Part.ID}};
 var PASTE_ATTACHMENT_CSRF_TOKEN = {{.CSRFToken}};
 </script>
-<script src="/static/clipboard_paste.js?v={{.AppVersion}}"></script>
+<script src="/static/shared/clipboard_paste.js?v={{.AppVersion}}"></script>
 <script src="/static/parts/paste_attachment.js?v={{.AppVersion}}"></script>
 {{end}}

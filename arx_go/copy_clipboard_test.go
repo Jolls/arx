@@ -42,15 +42,21 @@ function flush() { return new Promise(function (r) { setImmediate(r); }); }
 function runTimers() { timers.splice(0).forEach(function (t) { t.fn(); }); }
 `
 
-// runCopyJS runs prelude + the given static files + body in node and decodes the JSON the body
-// writes to stdout into out. Skips when node isn't installed.
+// runCopyJS runs runStaticJS with the copy-script prelude.
 func runCopyJS(t *testing.T, files []string, body string, out any) {
+	t.Helper()
+	runStaticJS(t, copyJSPrelude, files, body, out)
+}
+
+// runStaticJS runs prelude + the given static files (missing ones are skipped) + body in node
+// and decodes the JSON the body writes to stdout into out. Skips when node isn't installed.
+func runStaticJS(t *testing.T, prelude string, files []string, body string, out any) {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node not on PATH")
 	}
-	js := copyJSPrelude
+	js := prelude
 	for _, f := range files {
 		if b, err := fs.ReadFile(staticFS, f); err == nil {
 			js += string(b) + "\n"

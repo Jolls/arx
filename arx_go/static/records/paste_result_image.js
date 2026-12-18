@@ -1,8 +1,9 @@
 // Clipboard-paste and file-browse attachments for test-record result steps
 // (pf_type = "attach"). One button/input per qualifying step (record_edit.html),
 // unlike the parts version which has a single page-global button. Uses the
-// shared readImageFromClipboard/postImageDataURL helpers in
-// static/clipboard_paste.js and wireImgHoverPreview in static/shared/app.js.
+// shared readImageFromClipboard/postImageDataURL/firstClipboardFile/showError
+// helpers in static/shared/clipboard_paste.js and wireImgHoverPreview in
+// static/shared/app.js.
 // Clipboard paste stays image-only (browsers only sanction image types for
 // navigator.clipboard.read(), which readImageFromClipboard uses); PDFs come
 // in via the file-browse input (uploadBrowsedResultFile) or the raw Ctrl+V
@@ -11,7 +12,7 @@
 function uploadPastedResultImage(cell, blob) {
     var btn = cell.querySelector('[data-attach-btn]');
     var errEl = cell.querySelector('[data-attach-error]');
-    if (errEl) { errEl.classList.add('d-none'); errEl.textContent = ''; }
+    showError(errEl, '');
     var recordId = cell.dataset.recordId;
     var testId = cell.dataset.testId;
     var url = '/api/record/' + recordId + '/step/' + testId + '/paste-image?csrf_token=' + encodeURIComponent(PASTE_RESULT_CSRF_TOKEN);
@@ -22,7 +23,7 @@ function uploadPastedResultImage(cell, blob) {
         applyPastedResultImage(cell, data.filename);
         if (btn) { btn.disabled = false; }
     }, function (msg) {
-        if (errEl) { errEl.textContent = msg; errEl.classList.remove('d-none'); }
+        showError(errEl, msg);
         if (btn) { btn.disabled = false; }
     });
 }
@@ -31,7 +32,7 @@ function uploadPastedResultImage(cell, blob) {
 // used for PDFs and as an alternative to clipboard paste for images.
 function uploadBrowsedResultFile(cell, file) {
     var errEl = cell.querySelector('[data-attach-error]');
-    if (errEl) { errEl.classList.add('d-none'); errEl.textContent = ''; }
+    showError(errEl, '');
     var recordId = cell.dataset.recordId;
     var testId = cell.dataset.testId;
     var url = '/api/record/' + recordId + '/step/' + testId + '/upload-result-file?csrf_token=' + encodeURIComponent(PASTE_RESULT_CSRF_TOKEN);
@@ -40,7 +41,7 @@ function uploadBrowsedResultFile(cell, file) {
     postRequestJSON(url, { method: 'POST', body: fd }, function (data) {
         applyPastedResultImage(cell, data.filename);
     }, function (msg) {
-        if (errEl) { errEl.textContent = msg; errEl.classList.remove('d-none'); }
+        showError(errEl, msg);
     });
 }
 
@@ -91,9 +92,9 @@ function pasteResultImageFromClipboard(btn) {
     var cell = btn.closest('[data-attach-cell]');
     if (!cell) return;
     var errEl = cell.querySelector('[data-attach-error]');
-    if (errEl) { errEl.classList.add('d-none'); errEl.textContent = ''; }
+    showError(errEl, '');
     readImageFromClipboard(function (blob) { uploadPastedResultImage(cell, blob); }, function (msg) {
-        if (errEl) { errEl.textContent = msg; errEl.classList.remove('d-none'); }
+        showError(errEl, msg);
     });
 }
 
@@ -119,12 +120,9 @@ document.addEventListener('paste', function (e) {
     var active = document.activeElement;
     var cell = active && active.closest ? active.closest('[data-attach-cell]') : null;
     if (!cell) return;
-    var items = (e.clipboardData || {}).items || [];
-    for (var i = 0; i < items.length; i++) {
-        if (items[i].type.indexOf('image/') === 0 || items[i].type === 'application/pdf') {
-            uploadPastedResultImage(cell, items[i].getAsFile());
-            e.preventDefault();
-            return;
-        }
+    var file = firstClipboardFile(e, ['image/', 'application/pdf']);
+    if (file) {
+        uploadPastedResultImage(cell, file);
+        e.preventDefault();
     }
 });
