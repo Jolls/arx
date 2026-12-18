@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.154] - 2026-12-18
+### Changed
+- Attachment links on every page (part detail and status bar, part attachments, where-used, PO lines, vendor detail and attachments, part popouts) render through one `attachHref` template func and `attachment_anchor` partial instead of seven hand-written copies, with one rule: PDFs and images open in a new tab, other files download, folder links show the folder icon and path without the `LOCAL:` prefix, and absolute paths get the copy-path button (except on PO lines, which keep showing the vendor part number) ([#517](https://github.com/Jolls/arx/issues/517))
+
 ## [0.8.153] - 2026-12-18
 ### Changed
 - The PO and test-record print pages share their common CSS through `static/shared/print.css`, and the PO print page uses the same `.doc-*` class names as the record print page ([#517](https://github.com/Jolls/arx/issues/517))

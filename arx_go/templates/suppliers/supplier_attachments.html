@@ -54,21 +54,7 @@
                     <td class="text-center text-muted">{{if .SortOrder}}{{derefInt .SortOrder}}{{end}}</td>
                     <td class="text-truncate" style="max-width:400px;">
                         {{if $isPrimary}}<span style="color:#f5a623; font-size:1.1em;" title="Default attachment">&#9733;</span> {{end}}
-                        {{if isHTTPURL $f}}
-                            <a href="{{$f}}" target="_blank" rel="noopener noreferrer" title="{{$f}}">{{$f}}</a>
-                        {{else if isLocalDir $f}}
-                            <a href="{{supplierLocalDirURL $f}}" title="Open folder">&#128193; {{displayLink $f}}</a>
-                        {{else if isLocalFile $f}}
-                            {{if isPDF $f}}
-                                <a href="{{supplierLocalFileURL $f}}" target="_blank" title="{{fileBaseName $f}}">{{fileBaseName $f}}</a>
-                            {{else}}
-                                <a href="{{supplierLocalFileURL $f}}" download="{{fileBaseName $f}}" title="{{fileBaseName $f}}">{{fileBaseName $f}}</a>
-                            {{end}}
-                        {{else if isAbsPath $f}}
-                            {{template "abspath_link" $f}}
-                        {{else}}
-                            <span class="font-monospace" style="font-size:0.9em;" title="{{$f}}">{{$f}}</span>
-                        {{end}}
+                        {{template "attachment_anchor" dict "File" $f "Scope" "supplier" "TextClass" "font-monospace"}}
                     </td>
                     <td>{{.Notes}}</td>
                     <td class="text-center">

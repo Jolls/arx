@@ -236,18 +236,7 @@
                         <td>{{.Description}}</td>
                         <td>
                             {{if .AttID}}
-                                {{$f := .AttFileName}}
-                                {{if isHTTPURL $f}}
-                                    <a href="{{$f}}" target="_blank" rel="noopener noreferrer">{{.VendorPartNumber}}</a>
-                                {{else if isLocalDir $f}}
-                                    <a href="{{localDirURL $f}}">{{.VendorPartNumber}}</a>
-                                {{else if isLocalFile $f}}
-                                    {{if isPDF $f}}
-                                        <a href="{{localFileURL $f}}" target="_blank">{{.VendorPartNumber}}</a>
-                                    {{else}}
-                                        <a href="{{localFileURL $f}}" download="{{fileBaseName $f}}">{{.VendorPartNumber}}</a>
-                                    {{end}}
-                                {{else}}{{.VendorPartNumber}}{{end}}
+                                {{template "attachment_anchor" dict "File" .AttFileName "Scope" "part" "Label" .VendorPartNumber "TextOnly" true}}
                             {{else}}{{.VendorPartNumber}}{{end}}
                         </td>
                         <td class="text-end">{{printf "%.2f" .Qty}}</td>
