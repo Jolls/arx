@@ -16,6 +16,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"arx/arx_go/models"
+	"arx/internal/docfiles"
 	"arx/internal/inventory"
 	"arx/internal/parts"
 	"arx/internal/records"
@@ -849,21 +850,21 @@ func (h *Handler) loadAttachStepRecord(ctx context.Context, recordID int) (seria
 // message ("image" for the paste path, "file" for the browse path). Shared
 // by APIRecordPasteResultImage and APIRecordUploadResultFile.
 func (h *Handler) saveAttachResultFile(partNumber, serial string, recordID, testID int, ext string, data []byte, saveNoun string) (filename string, status int, msg string) {
-	// sanitizeFileNamePart here must match the folder name the "imageURL" and
+	// docfiles.SanitizeFileNamePart here must match the folder name the "imageURL" and
 	// "sanitizedPartNumber" template funcs build for display (render_tr.go), so
 	// both sides of the write/read path use the same folder.
-	dir := filepath.Join(h.cfg().ImageRoot, sanitizeFileNamePart(partNumber))
+	dir := filepath.Join(h.cfg().ImageRoot, docfiles.SanitizeFileNamePart(partNumber))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", http.StatusInternalServerError, "Error creating image folder: " + err.Error()
 	}
 
-	name := buildResultImageName(serial, recordID, testID, ext)
-	existed, err := writeIntoDocControl(dir, name, data)
+	name := docfiles.BuildResultImageName(serial, recordID, testID, ext)
+	existed, err := docfiles.WriteInto(dir, name, data)
 	if err != nil {
 		return "", http.StatusInternalServerError, "Error saving " + saveNoun + ": " + err.Error()
 	}
 	if existed {
-		// buildResultImageName's uniqueness comes from a 1-second-resolution
+		// BuildResultImageName's uniqueness comes from a 1-second-resolution
 		// timestamp; on the rare collision (e.g. a double-click), fail loudly
 		// instead of silently keeping the old file but reporting success.
 		return "", http.StatusConflict, "A file with this name was just created; please try again."

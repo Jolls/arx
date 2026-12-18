@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"arx/internal/docfiles"
 	"arx/internal/urlutil"
 )
 
@@ -308,7 +309,7 @@ func TestIntegration_SupplierAttachments_ListUpdateDelete(t *testing.T) {
 	attID := createCompanyAttachment(t, h, ctx, supplierID, url.Values{
 		"file_path": {link}, "notes": {" note-220 "}, "sort_order": {"2"}})
 	a := loadCompanyAttachment(t, h, ctx, attID)
-	if a.FilePath != link || a.Notes.String != "note-220" || a.SortOrder.Int64 != 2 || a.Hash.String != hashLinkString(link) || !a.IsActive {
+	if a.FilePath != link || a.Notes.String != "note-220" || a.SortOrder.Int64 != 2 || a.Hash.String != docfiles.HashLinkString(link) || !a.IsActive {
 		t.Errorf("created row = %+v, want link, trimmed notes, sort 2, link hash, active", a)
 	}
 
@@ -329,7 +330,7 @@ func TestIntegration_SupplierAttachments_ListUpdateDelete(t *testing.T) {
 	link2 := "http://example.test/220-sup2-" + smokeUniq("x")
 	updateCompanyAttachment(t, h, supplierID, attID, url.Values{"file_path": {link2}, "notes": {"note-3"}, "sort_order": {"5"}})
 	u = loadCompanyAttachment(t, h, ctx, attID)
-	if u.FilePath != link2 || u.Hash.String != hashLinkString(link2) || u.Notes.String != "note-3" || u.SortOrder.Int64 != 5 {
+	if u.FilePath != link2 || u.Hash.String != docfiles.HashLinkString(link2) || u.Notes.String != "note-3" || u.SortOrder.Int64 != 5 {
 		t.Errorf("after file change = %+v, want link2, its hash, notes note-3, sort 5", u)
 	}
 
@@ -514,7 +515,7 @@ func TestIntegration_ResolveAttachmentFileInput(t *testing.T) {
 
 	partID, partNumber, partCleanup := seedThrowawayPart(t, h, ctx, "809")
 	defer partCleanup()
-	wantName := buildAttachmentFileName(partNumber, "A", "Integration Test Part", "Datasheet", ".txt")
+	wantName := docfiles.BuildAttachmentFileName(partNumber, "A", "Integration Test Part", "Datasheet", ".txt")
 
 	t.Run("manual_filfilename_no_import", func(t *testing.T) {
 		req := postForm("/x", url.Values{"FILFileName": {"http://example.com/foo.pdf"}})
@@ -838,7 +839,7 @@ func TestIntegration_AttachmentDuplicateHash(t *testing.T) {
 	).Scan(&hashDAfter); err != nil {
 		t.Fatalf("select hash after in-place replace: %v", err)
 	}
-	wantHash := hashBytes([]byte("replaced bytes"))
+	wantHash := docfiles.HashBytes([]byte("replaced bytes"))
 	if hashDAfter.String != wantHash {
 		t.Errorf("hash after in-place replace = %q, want %q (sha256 of new content, not %q)", hashDAfter.String, wantHash, hashDBefore.String)
 	}
@@ -1233,7 +1234,7 @@ func TestIntegration_UpsertGeneratedAttachment(t *testing.T) {
 		partID, cleanupPart := seedPart(t)
 		defer cleanupPart()
 		const oldName = "old-thumb.png"
-		if _, err := writeIntoDocControl(docRoot, oldName, []byte("old")); err != nil {
+		if _, err := docfiles.WriteInto(docRoot, oldName, []byte("old")); err != nil {
 			t.Fatalf("seed old file: %v", err)
 		}
 		attID := seedAttachment(t, partID, "LOCAL:"+oldName, thumbnailCategory)
@@ -1264,7 +1265,7 @@ func TestIntegration_UpsertGeneratedAttachment(t *testing.T) {
 		partID, cleanupPart := seedPart(t)
 		defer cleanupPart()
 		const sharedName = "shared-thumb.png"
-		if _, err := writeIntoDocControl(docRoot, sharedName, []byte("shared")); err != nil {
+		if _, err := docfiles.WriteInto(docRoot, sharedName, []byte("shared")); err != nil {
 			t.Fatalf("seed shared file: %v", err)
 		}
 		seedAttachment(t, partID, "LOCAL:"+sharedName, thumbnailCategory)

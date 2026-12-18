@@ -17,6 +17,7 @@ import (
 	"arx/arx_go/models"
 	"arx/internal/attachments"
 	"arx/internal/contacts"
+	"arx/internal/docfiles"
 	"arx/internal/purchasing"
 	"arx/internal/urlutil"
 
@@ -383,7 +384,7 @@ func (h *Handler) saveSupplierUpload(hdr *multipart.FileHeader) (filePath string
 		return "", fmt.Errorf("Supplier Files Root is not configured; cannot import files")
 	}
 	ext := filepath.Ext(hdr.Filename)
-	base := sanitizeFileNamePart(strings.TrimSuffix(filepath.Base(hdr.Filename), ext))
+	base := docfiles.SanitizeFileNamePart(strings.TrimSuffix(filepath.Base(hdr.Filename), ext))
 	if base == "" {
 		base = "file"
 	}
@@ -392,7 +393,7 @@ func (h *Handler) saveSupplierUpload(hdr *multipart.FileHeader) (filePath string
 		return "", fmt.Errorf("error reading upload: %w", err)
 	}
 	defer f.Close()
-	name, err := copyReaderIntoDocControlUnique(h.cfg().SupplierFilesRoot, base+ext, ext, f)
+	name, err := docfiles.CopyIntoUnique(h.cfg().SupplierFilesRoot, base+ext, ext, f)
 	if err != nil {
 		return "", fmt.Errorf("error copying file: %w", err)
 	}
@@ -441,7 +442,7 @@ func (h *Handler) SupplierAttachmentCreate(w http.ResponseWriter, r *http.Reques
 
 	sortOrderVal := intPtrOrNil(sortOrderStr)
 
-	hash := computeAttachmentHash(h.companyAttachmentRoot(), filePath)
+	hash := docfiles.ComputeAttachmentHash(h.companyAttachmentRoot(), filePath)
 	if h.companyAttachmentDuplicateWarning(w, r, id, "", hash, 0, imported, filePath, notes, sortOrderStr) {
 		return
 	}
@@ -557,7 +558,7 @@ func (h *Handler) SupplierAttachmentUpdate(w http.ResponseWriter, r *http.Reques
 	fileChanged := newFilePath != "" && newFilePath != oldFilePath
 	var hash string
 	if fileChanged {
-		hash = computeAttachmentHash(h.companyAttachmentRoot(), newFilePath)
+		hash = docfiles.ComputeAttachmentHash(h.companyAttachmentRoot(), newFilePath)
 		if h.companyAttachmentDuplicateWarning(w, r, id, attID, hash, attIDInt, imported, newFilePath, notes, sortOrderStr) {
 			return
 		}
@@ -613,61 +614,41 @@ func (h *Handler) SupplierSetPrimaryAttachment(w http.ResponseWriter, r *http.Re
 
 // ── Supplier folder ──────────────────────────────────────────────────────────
 
-func (h *Handler) renderSupplierFolder(w http.ResponseWriter, r *http.Request, s purchasing.Supplier, subParts []string) {
-	root := h.cfg().SupplierFilesRoot
-	if root == "" {
-		root = h.cfg().DocControlRoot
-	}
+// supplierFolderBase resolves the supplier's folder under the supplier root,
+// or writes the error response and returns false.
+func (h *Handler) supplierFolderBase(w http.ResponseWriter, s purchasing.Supplier) (string, bool) {
+	root := h.companyAttachmentRoot()
 	if root == "" {
 		http.Error(w, "SUPPLIER_FILES_ROOT is not configured", http.StatusServiceUnavailable)
-		return
+		return "", false
 	}
 	if s.SupplierCode == "" {
 		http.Error(w, "Supplier has no supplier code — cannot determine folder name", http.StatusBadRequest)
-		return
+		return "", false
 	}
+	return filepath.Join(root, s.SupplierCode), true
+}
 
-	base := filepath.Join(root, s.SupplierCode)
-	path, ok := safePath(base, strings.Join(subParts, "/"))
+func (h *Handler) renderSupplierFolder(w http.ResponseWriter, r *http.Request, s purchasing.Supplier, subParts []string) {
+	base, ok := h.supplierFolderBase(w, s)
 	if !ok {
-		http.Error(w, "Invalid path", http.StatusBadRequest)
 		return
 	}
-
-	info, err := os.Stat(path)
-	if os.IsNotExist(err) {
-		h.renderError(w, r, "Vendor folder not found: "+path)
-		return
-	}
-	if err == nil && !info.IsDir() {
-		h.renderError(w, r, "Vendor folder not found: "+path+" is not a directory")
-		return
-	}
-	if err != nil {
-		h.renderError(w, r, "Error accessing vendor folder "+path+": "+err.Error())
-		return
-	}
-
-	dirName := s.SupplierCode
-	if len(subParts) > 0 {
-		dirName = subParts[len(subParts)-1]
-	}
-
-	folderURL := fmt.Sprintf("/supplier/%d/folder", s.ID)
-	parentURL := dirParentURL(folderURL, folderURL, subParts)
-
-	sess := h.session(r)
-	backURL, backLabel := navBack(sess)
-	h.renderDirListing(w, r, dirListingParams{
-		Path: path, RelParts: subParts,
-		DirURLPrefix:  folderURL,
-		FileURLPrefix: fmt.Sprintf("/supplier/%d/file", s.ID),
-		DirName:       dirName,
-		ParentURL:     parentURL,
-		Supplier:      &s,
-		ActiveTab:     "suppliers", ActiveDetailTab: "folder",
-		NavBackURL: backURL, NavBackLabel: backLabel,
-		UploadURLPrefix: fmt.Sprintf("/supplier/%d/folder-upload", s.ID),
+	h.renderEntityFolder(w, r, base, subParts, entityFolder{
+		urlBase:  fmt.Sprintf("/supplier/%d", s.ID),
+		rootName: s.SupplierCode,
+		chrome:   dirListingParams{Supplier: &s, ActiveTab: "suppliers", ActiveDetailTab: "folder"},
+		missingDir: func(w http.ResponseWriter, r *http.Request, path string, _ os.FileInfo, err error) bool {
+			switch {
+			case os.IsNotExist(err):
+				h.renderError(w, r, "Vendor folder not found: "+path)
+			case err == nil:
+				h.renderError(w, r, "Vendor folder not found: "+path+" is not a directory")
+			default:
+				h.renderError(w, r, "Error accessing vendor folder "+path+": "+err.Error())
+			}
+			return true
+		},
 	})
 }
 
@@ -680,14 +661,7 @@ func (h *Handler) SupplierFolderUpload(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) SupplierFolderUploadSub(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	splat := strings.TrimPrefix(r.URL.Path, fmt.Sprintf("/supplier/%s/folder-upload/", id))
-	var subParts []string
-	for seg := range strings.SplitSeq(splat, "/") {
-		b := filepath.Base(seg)
-		if b != "" && b != "." && b != ".." {
-			subParts = append(subParts, b)
-		}
-	}
-	h.supplierFolderUpload(w, r, subParts)
+	h.supplierFolderUpload(w, r, docfiles.SplatParts(splat))
 }
 
 func (h *Handler) supplierFolderUpload(w http.ResponseWriter, r *http.Request, subParts []string) {
@@ -696,29 +670,11 @@ func (h *Handler) supplierFolderUpload(w http.ResponseWriter, r *http.Request, s
 	if !ok {
 		return
 	}
-	root := h.cfg().SupplierFilesRoot
-	if root == "" {
-		root = h.cfg().DocControlRoot
-	}
-	if root == "" {
-		http.Error(w, "SUPPLIER_FILES_ROOT is not configured", http.StatusServiceUnavailable)
-		return
-	}
-	if s.SupplierCode == "" {
-		http.Error(w, "Supplier has no supplier code — cannot determine folder name", http.StatusBadRequest)
-		return
-	}
-	base := filepath.Join(root, s.SupplierCode)
-	dir, ok := resolveUploadDir(base, strings.Join(subParts, "/"))
+	base, ok := h.supplierFolderBase(w, s)
 	if !ok {
-		http.NotFound(w, r)
 		return
 	}
-	redirectURL := fmt.Sprintf("/supplier/%d/folder", s.ID)
-	if len(subParts) > 0 {
-		redirectURL += "/" + strings.Join(subParts, "/")
-	}
-	h.handleDirUpload(w, r, dir, redirectURL)
+	h.entityFolderUpload(w, r, base, fmt.Sprintf("/supplier/%d", s.ID), subParts)
 }
 
 func (h *Handler) SupplierFolder(w http.ResponseWriter, r *http.Request) {
@@ -739,14 +695,7 @@ func (h *Handler) SupplierFolderSub(w http.ResponseWriter, r *http.Request) {
 	}
 	h.setNavContext(w, r, fmt.Sprintf("/supplier/%d", s.ID), s.Name)
 	splat := strings.TrimPrefix(r.URL.Path, fmt.Sprintf("/supplier/%s/folder/", id))
-	var subParts []string
-	for seg := range strings.SplitSeq(splat, "/") {
-		b := filepath.Base(seg)
-		if b != "" && b != "." && b != ".." {
-			subParts = append(subParts, b)
-		}
-	}
-	h.renderSupplierFolder(w, r, s, subParts)
+	h.renderSupplierFolder(w, r, s, docfiles.SplatParts(splat))
 }
 
 func (h *Handler) SupplierFile(w http.ResponseWriter, r *http.Request) {
@@ -761,10 +710,7 @@ func (h *Handler) SupplierFile(w http.ResponseWriter, r *http.Request) {
 // serveSupplierFile holds SupplierFile's logic once the supplier row is in
 // hand, split out so it can be exercised in tests without a DB (#863).
 func (h *Handler) serveSupplierFile(w http.ResponseWriter, r *http.Request, s purchasing.Supplier, id string) {
-	root := h.cfg().SupplierFilesRoot
-	if root == "" {
-		root = h.cfg().DocControlRoot
-	}
+	root := h.companyAttachmentRoot()
 	if root == "" {
 		http.Error(w, "SUPPLIER_FILES_ROOT is not configured", http.StatusServiceUnavailable)
 		return

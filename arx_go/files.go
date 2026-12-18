@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"arx/internal/docfiles"
 	"arx/internal/purchasing"
 	"arx/internal/urlutil"
 )
@@ -25,84 +26,6 @@ type DirEntry struct {
 	Ext   string // uppercase, no dot — e.g. "PDF"
 }
 
-// safePath sanitises a URL splat and resolves it under root.
-// Returns the absolute path and true, or ("", false) if the result
-// would escape root (path traversal attempt).
-func safePath(root, splat string) (string, bool) {
-	var clean []string
-	for seg := range strings.SplitSeq(splat, "/") {
-		seg = strings.TrimSpace(seg)
-		if seg == "" || seg == "." || seg == ".." {
-			continue
-		}
-		base := filepath.Base(seg)
-		if base != "" && base != "." && base != ".." {
-			clean = append(clean, base)
-		}
-	}
-
-	result := root
-	if len(clean) > 0 {
-		result = filepath.Join(root, filepath.Join(clean...))
-	}
-
-	absRoot, err1 := filepath.Abs(root)
-	absResult, err2 := filepath.Abs(result)
-	if err1 != nil || err2 != nil {
-		return "", false
-	}
-	// Ensure result is actually inside root
-	if !strings.HasPrefix(absResult+string(filepath.Separator), absRoot+string(filepath.Separator)) &&
-		absResult != absRoot {
-		return "", false
-	}
-	// The check above is lexical; a symlink inside root could still point
-	// outside it. Compare fully-resolved paths (#117).
-	if !resolvedInside(absRoot, absResult) {
-		return "", false
-	}
-	return result, true
-}
-
-// resolvedInside reports whether absPath, with symlinks resolved, is root or
-// inside root (also resolved). Both arguments must be absolute.
-func resolvedInside(absRoot, absPath string) bool {
-	realRoot, err1 := resolveExisting(absRoot)
-	realResult, err2 := resolveExisting(absPath)
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	return realResult == realRoot ||
-		strings.HasPrefix(realResult, realRoot+string(filepath.Separator))
-}
-
-// resolveExisting resolves symlinks in p. Missing trailing components (e.g. an
-// upload target not yet created) are re-appended to the resolved deepest
-// existing ancestor, since EvalSymlinks errors on a nonexistent path.
-func resolveExisting(p string) (string, error) {
-	var tail []string
-	for {
-		real, err := filepath.EvalSymlinks(p)
-		if err == nil {
-			for i := len(tail) - 1; i >= 0; i-- {
-				real = filepath.Join(real, tail[i])
-			}
-			return real, nil
-		}
-		parent := filepath.Dir(p)
-		if !os.IsNotExist(err) || parent == p {
-			return "", err
-		}
-		// A dangling symlink also reports not-exist; it is not a missing
-		// component, so refuse rather than strip it and check its parent.
-		if _, lerr := os.Lstat(p); lerr == nil {
-			return "", err
-		}
-		tail = append(tail, filepath.Base(p))
-		p = parent
-	}
-}
-
 // fileServingParams parameterizes serveLocalizedFile by root and URL splat —
 // the only real variation across the file-serving handlers (#864).
 type fileServingParams struct {
@@ -113,7 +36,7 @@ type fileServingParams struct {
 // serveLocalizedFile serves a single file from p.Root, resolving p.Splat
 // safely under it. PDFs and images open inline; everything else downloads.
 func (h *Handler) serveLocalizedFile(w http.ResponseWriter, r *http.Request, p fileServingParams) {
-	path, ok := safePath(p.Root, p.Splat)
+	path, ok := docfiles.SafePath(p.Root, p.Splat)
 	if !ok {
 		http.Error(w, "Invalid path", http.StatusBadRequest)
 		return
@@ -144,31 +67,42 @@ func (h *Handler) serveLocalizedFile(w http.ResponseWriter, r *http.Request, p f
 	http.ServeFile(w, r, path)
 }
 
-// ServeLocalFile — GET /local/*
-// Serves a single file from DOC_CONTROL_ROOT.
-func (h *Handler) ServeLocalFile(w http.ResponseWriter, r *http.Request) {
-	root := h.cfg().DocControlRoot
-	if root == "" {
-		http.Error(w, "DOC_CONTROL_ROOT is not configured", http.StatusServiceUnavailable)
-		return
-	}
-	splat := strings.TrimPrefix(r.URL.Path, "/local/")
-	h.serveLocalizedFile(w, r, fileServingParams{Root: root, Splat: splat})
+// fileRoot is one root-parameterized file tree behind the /local* and
+// /supplier-local* route families (#519). root is read per request so a
+// Settings save takes effect without a restart.
+type fileRoot struct {
+	root         func(h *Handler) string // "" = not configured
+	envName      string                  // named in the 503 body
+	filePrefix   string                  // no trailing slash
+	dirPrefix    string                  // no trailing slash
+	uploadPrefix string                  // no trailing slash
 }
 
-// ServeSupplierFile — GET /supplier-local/*
-// Serves a single file from SUPPLIER_FILES_ROOT (falls back to DOC_CONTROL_ROOT).
-func (h *Handler) ServeSupplierFile(w http.ResponseWriter, r *http.Request) {
-	root := h.cfg().SupplierFilesRoot
-	if root == "" {
-		root = h.cfg().DocControlRoot
+var (
+	localFiles = fileRoot{
+		root:       func(h *Handler) string { return h.cfg().DocControlRoot },
+		envName:    "DOC_CONTROL_ROOT",
+		filePrefix: "/local", dirPrefix: "/local-dir", uploadPrefix: "/local-dir-upload",
 	}
-	if root == "" {
-		http.Error(w, "SUPPLIER_FILES_ROOT is not configured", http.StatusServiceUnavailable)
-		return
+	supplierFiles = fileRoot{
+		root:       (*Handler).companyAttachmentRoot,
+		envName:    "SUPPLIER_FILES_ROOT",
+		filePrefix: "/supplier-local", dirPrefix: "/supplier-local-dir", uploadPrefix: "/supplier-local-dir-upload",
 	}
-	splat := strings.TrimPrefix(r.URL.Path, "/supplier-local/")
-	h.serveLocalizedFile(w, r, fileServingParams{Root: root, Splat: splat})
+)
+
+// serveRootFile — GET <filePrefix>/*
+// Serves a single file from fr's root.
+func (h *Handler) serveRootFile(fr fileRoot) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		root := fr.root(h)
+		if root == "" {
+			http.Error(w, fr.envName+" is not configured", http.StatusServiceUnavailable)
+			return
+		}
+		splat := strings.TrimPrefix(r.URL.Path, fr.filePrefix+"/")
+		h.serveLocalizedFile(w, r, fileServingParams{Root: root, Splat: splat})
+	}
 }
 
 // dirListingParams parameterizes renderDirListing by root resolution and URL
@@ -283,7 +217,7 @@ func (h *Handler) renderDirListing(w http.ResponseWriter, r *http.Request, p dir
 
 // relSegments returns path's segments relative to root, split on the OS
 // path separator with empties dropped. Used by handlers whose root/path pair
-// come from safePath rather than a splat already split into subParts (#864).
+// come from docfiles.SafePath rather than a splat already split into subParts (#864).
 func relSegments(root, path string) []string {
 	absRoot, _ := filepath.Abs(root)
 	absPath, _ := filepath.Abs(path)
@@ -304,7 +238,7 @@ func relSegments(root, path string) []string {
 // GET listing handler's path resolution so the destination can't diverge
 // from what's actually being browsed (#36).
 func resolveUploadDir(base, splat string) (string, bool) {
-	path, ok := safePath(base, splat)
+	path, ok := docfiles.SafePath(base, splat)
 	if !ok {
 		return "", false
 	}
@@ -338,19 +272,19 @@ func (h *Handler) handleDirUpload(w http.ResponseWriter, r *http.Request, dir, r
 
 // saveDirUpload writes src into dir under the sanitized base of filename. On failure it
 // writes the error response and returns false. A failed copy leaves no partial file
-// (copyReaderIntoDocControl), so a retry is not refused as "already exists".
+// (docfiles.CopyInto), so a retry is not refused as "already exists".
 func saveDirUpload(w http.ResponseWriter, dir, filename string, src io.Reader) bool {
-	name := sanitizeFileNamePart(filepath.Base(filename))
-	dst, ok := safePath(dir, name)
+	name := docfiles.SanitizeFileNamePart(filepath.Base(filename))
+	dst, ok := docfiles.SafePath(dir, name)
 	// filepath.IsLocal also rejects Windows device names (NUL, CON, ...), which
-	// copyReaderIntoDocControl would otherwise refuse as a server error.
+	// docfiles.CopyInto would otherwise refuse as a server error.
 	if !ok || name == "" || !filepath.IsLocal(name) {
 		http.Error(w, "Invalid filename", http.StatusBadRequest)
 		return false
 	}
-	// copyReaderIntoDocControl creates with O_EXCL, so two concurrent uploads of the
+	// docfiles.CopyInto creates with O_EXCL, so two concurrent uploads of the
 	// same name can't race past a separate existence check and clobber each other.
-	existed, err := copyReaderIntoDocControl(dir, name, src)
+	existed, err := docfiles.CopyInto(dir, name, src)
 	if existed {
 		http.Error(w, "A file named \""+filepath.Base(dst)+"\" already exists in this folder", http.StatusConflict)
 		return false
@@ -362,124 +296,122 @@ func saveDirUpload(w http.ResponseWriter, dir, filename string, src io.Reader) b
 	return true
 }
 
-// ServeLocalDirUpload — POST /local-dir-upload/*
-func (h *Handler) ServeLocalDirUpload(w http.ResponseWriter, r *http.Request) {
-	root := h.cfg().DocControlRoot
-	if root == "" {
-		http.Error(w, "DOC_CONTROL_ROOT is not configured", http.StatusServiceUnavailable)
-		return
-	}
-	splat := strings.TrimPrefix(r.URL.Path, "/local-dir-upload/")
-	dir, ok := resolveUploadDir(root, splat)
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	h.handleDirUpload(w, r, dir, "/local-dir/"+splat)
+// entityFolder is the per-entity part of the PO and supplier folder pages (#519).
+type entityFolder struct {
+	urlBase  string           // "/po/<number>" or "/supplier/<id>"; /folder, /file, /folder-upload hang off it
+	rootName string           // DirName at the folder root
+	chrome   dirListingParams // only PO/Supplier, ActiveTab, SectionTab, ActiveDetailTab set
+	// missingDir is called when os.Stat(path) errs or path is not a dir. It writes
+	// the entity's response and returns true, or returns false to fall through to the listing.
+	missingDir func(w http.ResponseWriter, r *http.Request, path string, info os.FileInfo, err error) bool
 }
 
-// ServeSupplierDirUpload — POST /supplier-local-dir-upload/*
-func (h *Handler) ServeSupplierDirUpload(w http.ResponseWriter, r *http.Request) {
-	root := h.cfg().SupplierFilesRoot
-	if root == "" {
-		root = h.cfg().DocControlRoot
-	}
-	if root == "" {
-		http.Error(w, "SUPPLIER_FILES_ROOT is not configured", http.StatusServiceUnavailable)
-		return
-	}
-	splat := strings.TrimPrefix(r.URL.Path, "/supplier-local-dir-upload/")
-	dir, ok := resolveUploadDir(root, splat)
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	h.handleDirUpload(w, r, dir, "/supplier-local-dir/"+splat)
-}
-
-// ServeSupplierDir — GET /supplier-local-dir/*
-// Renders a directory listing from SUPPLIER_FILES_ROOT (falls back to DOC_CONTROL_ROOT).
-func (h *Handler) ServeSupplierDir(w http.ResponseWriter, r *http.Request) {
-	root := h.cfg().SupplierFilesRoot
-	if root == "" {
-		root = h.cfg().DocControlRoot
-	}
-	if root == "" {
-		http.Error(w, "SUPPLIER_FILES_ROOT is not configured", http.StatusServiceUnavailable)
-		return
-	}
-
-	splat := strings.TrimPrefix(r.URL.Path, "/supplier-local-dir/")
-	path, ok := safePath(root, splat)
+// renderEntityFolder lists base/subParts as a PO or supplier folder page.
+func (h *Handler) renderEntityFolder(w http.ResponseWriter, r *http.Request, base string, subParts []string, f entityFolder) {
+	path, ok := docfiles.SafePath(base, strings.Join(subParts, "/"))
 	if !ok {
 		http.Error(w, "Invalid path", http.StatusBadRequest)
 		return
 	}
 
 	info, err := os.Stat(path)
-	if os.IsNotExist(err) || (err == nil && !info.IsDir()) {
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		http.Error(w, "Error accessing directory", http.StatusInternalServerError)
+	if (err != nil || !info.IsDir()) && f.missingDir(w, r, path, info, err) {
 		return
 	}
 
-	relParts := relSegments(root, path)
-	parentURL := dirParentURL("/supplier-local-dir", "/supplier-local-dir/", relParts)
-
-	dirName := filepath.Base(path)
-	if dirName == "." || dirName == "" {
-		dirName = filepath.Base(root)
+	dirName := f.rootName
+	if len(subParts) > 0 {
+		dirName = subParts[len(subParts)-1]
 	}
 
-	h.renderDirListing(w, r, dirListingParams{
-		Path: path, RelParts: relParts,
-		DirURLPrefix: "/supplier-local-dir", FileURLPrefix: "/supplier-local",
-		DirName: dirName, ParentURL: parentURL,
-		UploadURLPrefix: "/supplier-local-dir-upload",
-	})
+	folderURL := f.urlBase + "/folder"
+	p := f.chrome
+	p.Path = path
+	p.RelParts = subParts
+	p.DirURLPrefix = folderURL
+	p.FileURLPrefix = f.urlBase + "/file"
+	p.DirName = dirName
+	p.ParentURL = dirParentURL(folderURL, folderURL, subParts)
+	p.NavBackURL, p.NavBackLabel = navBack(h.session(r))
+	p.UploadURLPrefix = f.urlBase + "/folder-upload"
+	h.renderDirListing(w, r, p)
 }
 
-// ServeLocalDir — GET /local-dir/*
-// Renders a directory listing from DOC_CONTROL_ROOT.
-func (h *Handler) ServeLocalDir(w http.ResponseWriter, r *http.Request) {
-	root := h.cfg().DocControlRoot
-	if root == "" {
-		http.Error(w, "DOC_CONTROL_ROOT is not configured", http.StatusServiceUnavailable)
-		return
-	}
-
-	splat := strings.TrimPrefix(r.URL.Path, "/local-dir/")
-	path, ok := safePath(root, splat)
+// entityFolderUpload saves an upload into base/subParts and redirects back to
+// that folder page under urlBase.
+func (h *Handler) entityFolderUpload(w http.ResponseWriter, r *http.Request, base, urlBase string, subParts []string) {
+	dir, ok := resolveUploadDir(base, strings.Join(subParts, "/"))
 	if !ok {
-		http.Error(w, "Invalid path", http.StatusBadRequest)
-		return
-	}
-
-	info, err := os.Stat(path)
-	if os.IsNotExist(err) || (err == nil && !info.IsDir()) {
 		http.NotFound(w, r)
 		return
 	}
-	if err != nil {
-		http.Error(w, "Error accessing directory", http.StatusInternalServerError)
-		return
+	redirectURL := urlBase + "/folder"
+	if len(subParts) > 0 {
+		redirectURL += "/" + strings.Join(subParts, "/")
 	}
+	h.handleDirUpload(w, r, dir, redirectURL)
+}
 
-	relParts := relSegments(root, path)
-	parentURL := dirParentURL("/local-dir", "/local-dir/", relParts)
-
-	dirName := filepath.Base(path)
-	if dirName == "." || dirName == "" {
-		dirName = filepath.Base(root)
+// serveRootDirUpload — POST <uploadPrefix>/*
+func (h *Handler) serveRootDirUpload(fr fileRoot) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		root := fr.root(h)
+		if root == "" {
+			http.Error(w, fr.envName+" is not configured", http.StatusServiceUnavailable)
+			return
+		}
+		splat := strings.TrimPrefix(r.URL.Path, fr.uploadPrefix+"/")
+		dir, ok := resolveUploadDir(root, splat)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		// Redirect via the cleaned segments: the raw splat's ".." would let
+		// http.Redirect's path.Clean climb out of dirPrefix.
+		h.handleDirUpload(w, r, dir, fr.dirPrefix+"/"+strings.Join(docfiles.SplatParts(splat), "/"))
 	}
+}
 
-	h.renderDirListing(w, r, dirListingParams{
-		Path: path, RelParts: relParts,
-		DirURLPrefix: "/local-dir", FileURLPrefix: "/local",
-		DirName: dirName, ParentURL: parentURL,
-		UploadURLPrefix: "/local-dir-upload",
-	})
+// serveRootDir — GET <dirPrefix>/*
+// Renders a directory listing from fr's root.
+func (h *Handler) serveRootDir(fr fileRoot) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		root := fr.root(h)
+		if root == "" {
+			http.Error(w, fr.envName+" is not configured", http.StatusServiceUnavailable)
+			return
+		}
+
+		splat := strings.TrimPrefix(r.URL.Path, fr.dirPrefix+"/")
+		path, ok := docfiles.SafePath(root, splat)
+		if !ok {
+			http.Error(w, "Invalid path", http.StatusBadRequest)
+			return
+		}
+
+		info, err := os.Stat(path)
+		if os.IsNotExist(err) || (err == nil && !info.IsDir()) {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			http.Error(w, "Error accessing directory", http.StatusInternalServerError)
+			return
+		}
+
+		relParts := relSegments(root, path)
+		parentURL := dirParentURL(fr.dirPrefix, fr.dirPrefix+"/", relParts)
+
+		dirName := filepath.Base(path)
+		if dirName == "." || dirName == "" {
+			dirName = filepath.Base(root)
+		}
+
+		h.renderDirListing(w, r, dirListingParams{
+			Path: path, RelParts: relParts,
+			DirURLPrefix: fr.dirPrefix, FileURLPrefix: fr.filePrefix,
+			DirName: dirName, ParentURL: parentURL,
+			UploadURLPrefix: fr.uploadPrefix,
+		})
+	}
 }

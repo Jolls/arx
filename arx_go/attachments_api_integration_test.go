@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"arx/internal/docfiles"
 )
 
 // TestIntegration_APIPartAttachmentName exercises the attachment-name preview
@@ -40,7 +42,7 @@ func TestIntegration_APIPartAttachmentName(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 			t.Fatalf("decode response: %v", err)
 		}
-		want := buildAttachmentFileName(partNumber, "B", "Integration Test Part", "Drawing", ".pdf")
+		want := docfiles.BuildAttachmentFileName(partNumber, "B", "Integration Test Part", "Drawing", ".pdf")
 		if body.Name != want {
 			t.Errorf("name = %q, want %q", body.Name, want)
 		}
@@ -102,7 +104,7 @@ func TestIntegration_APIPartPasteAttachment(t *testing.T) {
 			t.Fatalf("response = %s, want ok:true", rec.Body.String())
 		}
 
-		wantName := buildAttachmentFileName(partNumber, "B", "Integration Test Part", "Photo", ".png")
+		wantName := docfiles.BuildAttachmentFileName(partNumber, "B", "Integration Test Part", "Photo", ".png")
 		if _, err := os.Stat(filepath.Join(h.cfg().DocControlRoot, wantName)); err != nil {
 			t.Fatalf("expected file at %s, stat err = %v", wantName, err)
 		}
@@ -213,7 +215,7 @@ func TestIntegration_APIPartPasteAttachmentReplace(t *testing.T) {
 		partID, cleanupPart := seedPart(t)
 		defer cleanupPart()
 		const oldName = "old-file.png"
-		if _, err := writeIntoDocControl(docRoot, oldName, []byte("old bytes")); err != nil {
+		if _, err := docfiles.WriteInto(docRoot, oldName, []byte("old bytes")); err != nil {
 			t.Fatalf("seed old file: %v", err)
 		}
 		attID := seedAttachment(t, partID, "LOCAL:"+oldName)
@@ -258,7 +260,7 @@ func TestIntegration_APIPartPasteAttachmentReplace(t *testing.T) {
 		partID, cleanupPart := seedPart(t)
 		defer cleanupPart()
 		const sharedName = "shared-file.png"
-		if _, err := writeIntoDocControl(docRoot, sharedName, []byte("shared bytes")); err != nil {
+		if _, err := docfiles.WriteInto(docRoot, sharedName, []byte("shared bytes")); err != nil {
 			t.Fatalf("seed shared file: %v", err)
 		}
 		attID := seedAttachment(t, partID, "LOCAL:"+sharedName)
@@ -418,7 +420,7 @@ func TestIntegration_APIPartGenerateThumbnail(t *testing.T) {
 		partID, cleanupPart := seedPart(t)
 		defer cleanupPart()
 		const pdfName = "source.pdf"
-		if _, err := writeIntoDocControl(docRoot, pdfName, minimalPDF); err != nil {
+		if _, err := docfiles.WriteInto(docRoot, pdfName, minimalPDF); err != nil {
 			t.Fatalf("seed pdf file: %v", err)
 		}
 		attID := seedAttachment(t, partID, "LOCAL:"+pdfName, "Drawing")

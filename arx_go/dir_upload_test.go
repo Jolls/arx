@@ -17,6 +17,12 @@ import (
 
 func dirUploadRequest(t *testing.T, name, content string) *http.Request {
 	t.Helper()
+	return dirUploadRequestTo(t, "/upload", name, content)
+}
+
+// dirUploadRequestTo builds a multipart POST to target carrying one "upload" file.
+func dirUploadRequestTo(t *testing.T, target, name, content string) *http.Request {
+	t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	fw, err := mw.CreateFormFile("upload", name)
@@ -25,7 +31,7 @@ func dirUploadRequest(t *testing.T, name, content string) *http.Request {
 	}
 	io.WriteString(fw, content)
 	mw.Close()
-	req := httptest.NewRequest(http.MethodPost, "/upload", &body)
+	req := httptest.NewRequest(http.MethodPost, target, &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	return req
 }

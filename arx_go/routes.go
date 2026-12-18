@@ -98,12 +98,12 @@ func buildRouter(h *Handler) (http.Handler, []registeredRoute) {
 	authed.post("/settings/timezone", h.SettingsTimezoneSave)
 
 	// Local file serving (Parts Master)
-	b.handleWildcard(http.MethodGet, "/local/", withAuth, h.ServeLocalFile, h.NotFound)
-	b.handleWildcard(http.MethodGet, "/local-dir/", withAuth, h.ServeLocalDir, h.NotFound)
-	b.handleWildcard(http.MethodPost, "/local-dir-upload/", withAuth, h.ServeLocalDirUpload, h.NotFound)
-	b.handleWildcard(http.MethodGet, "/supplier-local/", withAuth, h.ServeSupplierFile, h.NotFound)
-	b.handleWildcard(http.MethodGet, "/supplier-local-dir/", withAuth, h.ServeSupplierDir, h.NotFound)
-	b.handleWildcard(http.MethodPost, "/supplier-local-dir-upload/", withAuth, h.ServeSupplierDirUpload, h.NotFound)
+	b.handleWildcard(http.MethodGet, localFiles.filePrefix+"/", withAuth, h.serveRootFile(localFiles), h.NotFound)
+	b.handleWildcard(http.MethodGet, localFiles.dirPrefix+"/", withAuth, h.serveRootDir(localFiles), h.NotFound)
+	b.handleWildcard(http.MethodPost, localFiles.uploadPrefix+"/", withAuth, h.serveRootDirUpload(localFiles), h.NotFound)
+	b.handleWildcard(http.MethodGet, supplierFiles.filePrefix+"/", withAuth, h.serveRootFile(supplierFiles), h.NotFound)
+	b.handleWildcard(http.MethodGet, supplierFiles.dirPrefix+"/", withAuth, h.serveRootDir(supplierFiles), h.NotFound)
+	b.handleWildcard(http.MethodPost, supplierFiles.uploadPrefix+"/", withAuth, h.serveRootDirUpload(supplierFiles), h.NotFound)
 
 	// Test Records image serving
 	b.handleWildcard(http.MethodGet, "/images/", withAuth, h.ServeImage, h.NotFound)

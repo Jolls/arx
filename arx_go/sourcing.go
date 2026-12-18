@@ -15,6 +15,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"arx/internal/digikey"
+	"arx/internal/docfiles"
 	"arx/internal/parts"
 )
 
@@ -186,7 +187,7 @@ type digikeyPreparedFile struct {
 // Runs before SupplierPartCreate opens its DB transaction: each download can
 // block for up to digikeyFileTimeout, and the file writes aren't part of the
 // SQL transaction anyway, so there's no reason to hold a transaction open
-// across them. Returns the part it had to look up (for buildAttachmentFileName),
+// across them. Returns the part it had to look up (for docfiles.BuildAttachmentFileName),
 // or nil if neither dk_import_datasheet nor dk_import_photo was requested.
 func (h *Handler) prepareDigiKeyFiles(ctx context.Context, r *http.Request, partID int) (files []digikeyPreparedFile, part *parts.Part, err error) {
 	for _, imp := range []struct{ flag, urlField, category, defaultExt string }{
@@ -220,12 +221,12 @@ func (h *Handler) prepareDigiKeyFiles(ctx context.Context, r *http.Request, part
 				ext = e
 			}
 		}
-		name := buildAttachmentFileName(part.PartNumber, "", part.Description, imp.category, ext)
-		finalName, werr := writeIntoDocControlUnique(h.cfg().DocControlRoot, name, ext, data)
+		name := docfiles.BuildAttachmentFileName(part.PartNumber, "", part.Description, imp.category, ext)
+		finalName, werr := docfiles.WriteIntoUnique(h.cfg().DocControlRoot, name, ext, data)
 		if werr != nil {
 			return nil, nil, fmt.Errorf("could not save imported %s: %w", strings.ToLower(imp.category), werr)
 		}
-		pf := digikeyPreparedFile{category: imp.category, fileName: "LOCAL:" + finalName, hash: hashBytes(data)}
+		pf := digikeyPreparedFile{category: imp.category, fileName: "LOCAL:" + finalName, hash: docfiles.HashBytes(data)}
 		if imp.category == "Photo" {
 			pf.data = data
 		}

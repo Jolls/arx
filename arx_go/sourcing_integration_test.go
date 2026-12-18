@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"arx/internal/docfiles"
 )
 
 // seedSupplierPart creates a supplier_part row via SupplierPartCreate and
@@ -667,9 +669,9 @@ func TestIntegration_SupplierPartCreate_DigiKeyImport(t *testing.T) {
 	rows.Close()
 
 	const partDesc = "Integration Test Part"
-	wantDatasheet := "LOCAL:" + buildAttachmentFileName(partNumber, "", partDesc, "Datasheet", ".pdf")
-	wantPhoto := "LOCAL:" + buildAttachmentFileName(partNumber, "", partDesc, "Photo", ".jpg")
-	wantThumb := "LOCAL:" + buildAttachmentFileName(partNumber, "", partDesc, thumbnailCategory, ".png")
+	wantDatasheet := "LOCAL:" + docfiles.BuildAttachmentFileName(partNumber, "", partDesc, "Datasheet", ".pdf")
+	wantPhoto := "LOCAL:" + docfiles.BuildAttachmentFileName(partNumber, "", partDesc, "Photo", ".jpg")
+	wantThumb := "LOCAL:" + docfiles.BuildAttachmentFileName(partNumber, "", partDesc, thumbnailCategory, ".png")
 
 	if got["Datasheet"] != wantDatasheet {
 		t.Errorf("Datasheet file_name = %q, want %q", got["Datasheet"], wantDatasheet)

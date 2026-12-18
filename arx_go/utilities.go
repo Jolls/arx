@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"arx/internal/docfiles"
 	"arx/internal/reports"
 	"arx/internal/urlutil"
 )
@@ -58,13 +59,13 @@ func (h *Handler) UtilitiesReport(w http.ResponseWriter, r *http.Request) {
 // and true when the target is dead. http links, absolute paths, and empty values
 // are not checked (dead == false). A type mismatch (file link → folder, or vice
 // versa) is flagged because it fails to serve at runtime the same way a missing
-// file does (see ServeLocalFile / ServeLocalDir in files.go).
+// file does (see serveRootFile / serveRootDir in files.go).
 func deadLocalTarget(root, link string) (reason string, dead bool) {
 	if root == "" || !urlutil.IsLocalFile(link) {
 		return "", false
 	}
 	rel := strings.ReplaceAll(urlutil.StripLocalPrefix(link), "\\", "/")
-	path, ok := safePath(root, rel)
+	path, ok := docfiles.SafePath(root, rel)
 	if !ok {
 		return "unresolvable path: " + link, true
 	}
@@ -86,7 +87,7 @@ func deadLocalTarget(root, link string) (reason string, dead bool) {
 // checkDeadLinks flags active attachments whose LOCAL: file/folder is missing.
 // Part attachments resolve against DOC_CONTROL_ROOT; company attachments against
 // SUPPLIER_FILES_ROOT (falling back to DOC_CONTROL_ROOT), mirroring how the app
-// serves each (see ServeLocalFile vs ServeSupplierFile).
+// serves each (see serveRootFile(localFiles) vs serveRootFile(supplierFiles)).
 func (h *Handler) checkDeadLinks(ctx context.Context) (utilCheck, error) {
 	check := utilCheck{
 		Title: "Dead attachment file links",
@@ -114,10 +115,7 @@ func (h *Handler) checkDeadLinks(ctx context.Context) (utilCheck, error) {
 	scan(partLinks, h.cfg().DocControlRoot, "/part/")
 
 	// Company attachments resolve against SUPPLIER_FILES_ROOT (fallback DOC_CONTROL_ROOT).
-	supplierRoot := h.cfg().SupplierFilesRoot
-	if supplierRoot == "" {
-		supplierRoot = h.cfg().DocControlRoot
-	}
+	supplierRoot := h.companyAttachmentRoot()
 	compLinks, err := h.reports().CompanyAttachmentLinks(ctx)
 	if err != nil {
 		return check, err

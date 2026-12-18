@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"arx/internal/docfiles"
 )
 
 // TestIntegration_AttachStepPassFail exercises the pf_type = "attach" pass/fail
@@ -250,7 +252,7 @@ func TestIntegration_PasteResultImageWrite(t *testing.T) {
 		if !re.MatchString(resp.Filename) {
 			t.Errorf("filename = %q, want to match %s", resp.Filename, re.String())
 		}
-		gotBytes, err := os.ReadFile(filepath.Join(h.cfg().ImageRoot, sanitizeFileNamePart(partNumber), resp.Filename))
+		gotBytes, err := os.ReadFile(filepath.Join(h.cfg().ImageRoot, docfiles.SanitizeFileNamePart(partNumber), resp.Filename))
 		if err != nil {
 			t.Fatalf("read written image: %v", err)
 		}
@@ -370,7 +372,7 @@ func TestIntegration_UploadResultFile_PDF(t *testing.T) {
 	if !re.MatchString(resp.Filename) {
 		t.Errorf("filename = %q, want to match %s", resp.Filename, re.String())
 	}
-	gotBytes, err := os.ReadFile(filepath.Join(h.cfg().ImageRoot, sanitizeFileNamePart(partNumber), resp.Filename))
+	gotBytes, err := os.ReadFile(filepath.Join(h.cfg().ImageRoot, docfiles.SanitizeFileNamePart(partNumber), resp.Filename))
 	if err != nil {
 		t.Fatalf("read written file: %v", err)
 	}

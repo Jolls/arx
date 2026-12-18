@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.147] - 2026-12-17
+### Changed
+- HTTP-free filesystem code (path guards, attachment writers, naming, hashing) moves from `arx_go` into `internal/docfiles`; the `/local*` and `/supplier-local*` handler twins and the PO/supplier folder flows each share one implementation; `cmd/backfill_attachment_hash` drops its copies ([#519](https://github.com/Jolls/arx/issues/519))
+### Security
+- After an upload on a Doc Control or supplier folder listing, the redirect back is built from the cleaned path, so a `..` in the upload URL can no longer send the browser outside the listing or, on Windows, to another host ([#519](https://github.com/Jolls/arx/issues/519))
+
 ## [0.8.146] - 2026-12-17
 ### Security
 - The DigiKey client's token and product URLs are fixed constants, no longer overridable fields, so API requests can only go to DigiKey; tests reach their fake server through the HTTP client's transport instead (clears CodeQL go/request-forgery alert #32)

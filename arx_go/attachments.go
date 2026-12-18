@@ -1,11 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"maps"
@@ -16,168 +13,16 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"arx/internal/attachments"
+	"arx/internal/docfiles"
 	"arx/internal/parts"
 	"arx/internal/urlutil"
 )
 
-// illegalFileNameChars are characters not permitted in a Windows filename.
-const illegalFileNameChars = `<>:"/\|?*`
-
-// descriptionMaxLen caps the part description portion of a generated attachment filename.
-const descriptionMaxLen = 20
-
-// buildAttachmentFileName produces the base filename for an imported attachment:
-// "<PartNumber> <Rev> <Description> <Category><ext>". Blank (or whitespace-only) parts
-// are skipped so separators never double up, and the description is truncated to
-// descriptionMaxLen. Each part is sanitised of filesystem-illegal characters, and the
-// result is always a bare base name (no directory component), so it cannot
-// escape the target folder.
-//
-// This is the sole implementation of the naming convention; the Browse live
-// preview in templates/parts/part_attachments.html calls it via
-// GET /api/part/{id}/attachment-name rather than duplicating the rule (#558).
-func buildAttachmentFileName(partNumber, rev, description, category, ext string) string {
-	description = truncateRunes(strings.TrimSpace(description), descriptionMaxLen)
-	var parts []string
-	for _, p := range []string{partNumber, rev, description, category} {
-		if s := sanitizeFileNamePart(p); s != "" {
-			parts = append(parts, s)
-		}
-	}
-	return strings.Join(parts, " ") + ext
-}
-
-// buildResultImageName produces the base filename for a pasted test-record
-// result image: "SN<serial>_rID<recordID>_tID<testID>_<timestamp><ext>".
-// Keeps the legacy SN/rID/tID field order but drops the dashes VBA used
-// between labels and values, so the write-time timestamp (the only source of
-// uniqueness — repeat pastes are not de-duped/suffixed) doesn't visually blend
-// with sanitizeFileNamePart's dash-for-illegal-char substitution.
-func buildResultImageName(serial string, recordID, testID int, ext string) string {
-	serial = sanitizeFileNamePart(serial)
-	timestamp := time.Now().Format("20060102_150405")
-	return fmt.Sprintf("SN%s_rID%d_tID%d_%s%s", serial, recordID, testID, timestamp, ext)
-}
-
-// truncateRunes returns s truncated to at most n runes.
-func truncateRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n])
-}
-
-// sanitizeFileNamePart trims a name part and replaces any filesystem-illegal
-// character with '-'.
-func sanitizeFileNamePart(s string) string {
-	s = strings.TrimSpace(s)
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || strings.ContainsRune(illegalFileNameChars, r) {
-			return '-'
-		}
-		return r
-	}, s)
-}
-
 // errLocalLinkEscapes is the form error shown when a LOCAL: link would point
 // outside the Doc Control root (absolute path or "..").
 const errLocalLinkEscapes = "A LOCAL: link must be a relative path inside the Doc Control folder (no leading \\ or / and no \"..\")."
-
-// docControlTarget returns <root>/<name> after checking name is a plain relative
-// path that names something inside root: not empty, rooted, containing "..", or
-// resolving to root itself (e.g. "a/.."), and not reaching outside root through
-// a symlink (#117, via resolvedInside).
-func docControlTarget(root, name string) (string, error) {
-	if !filepath.IsLocal(name) || filepath.Clean(name) == "." {
-		return "", fmt.Errorf("invalid file name %q", name)
-	}
-	target := filepath.Join(root, name)
-	absRoot, err1 := filepath.Abs(root)
-	absTarget, err2 := filepath.Abs(target)
-	if err1 != nil || err2 != nil || !resolvedInside(absRoot, absTarget) {
-		return "", fmt.Errorf("invalid file name %q", name)
-	}
-	return target, nil
-}
-
-// copyReaderIntoDocControl streams src into <root>/<name> without overwriting.
-// If the target already exists it returns (true, nil) and writes nothing.
-// A failure leaves no orphan target behind. name must stay inside root.
-func copyReaderIntoDocControl(root, name string, src io.Reader) (existed bool, err error) {
-	target, err := docControlTarget(root, name)
-	if err != nil {
-		return false, err
-	}
-	dst, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
-	if err != nil {
-		if os.IsExist(err) {
-			return true, nil
-		}
-		return false, err
-	}
-
-	// Close dst before any cleanup so os.Remove isn't blocked by an open handle
-	// (Windows sharing violation).
-	_, copyErr := io.Copy(dst, src)
-	closeErr := dst.Close()
-	if copyErr != nil || closeErr != nil {
-		os.Remove(target)
-		if copyErr != nil {
-			return false, copyErr
-		}
-		return false, closeErr
-	}
-	return false, nil
-}
-
-// writeIntoDocControl writes data to <root>/<name> without overwriting.
-// If the target already exists it returns (true, nil) and does not write.
-// A write failure leaves no orphan target behind.
-func writeIntoDocControl(root, name string, data []byte) (existed bool, err error) {
-	return copyReaderIntoDocControl(root, name, bytes.NewReader(data))
-}
-
-// writeIntoDocControlUnique calls writeIntoDocControl, retrying with " (2)",
-// " (3)", ... appended before ext on collision. name must already include ext.
-func writeIntoDocControlUnique(root, name, ext string, data []byte) (finalName string, err error) {
-	base := strings.TrimSuffix(name, ext)
-	candidate := name
-	for attempt := 1; attempt <= 20; attempt++ {
-		existed, err := writeIntoDocControl(root, candidate, data)
-		if err != nil {
-			return "", err
-		}
-		if !existed {
-			return candidate, nil
-		}
-		candidate = fmt.Sprintf("%s (%d)%s", base, attempt+1, ext)
-	}
-	return "", fmt.Errorf("could not find a unique name for %q after 20 attempts", name)
-}
-
-// copyReaderIntoDocControlUnique calls copyReaderIntoDocControl, retrying with
-// " (2)", " (3)", ... appended before ext on collision. name must already
-// include ext. Safe to retry against the same src: a collision is detected
-// before src is read, so no bytes are consumed on a failed attempt.
-func copyReaderIntoDocControlUnique(root, name, ext string, src io.Reader) (finalName string, err error) {
-	base := strings.TrimSuffix(name, ext)
-	candidate := name
-	for attempt := 1; attempt <= 20; attempt++ {
-		existed, err := copyReaderIntoDocControl(root, candidate, src)
-		if err != nil {
-			return "", err
-		}
-		if !existed {
-			return candidate, nil
-		}
-		candidate = fmt.Sprintf("%s (%d)%s", base, attempt+1, ext)
-	}
-	return "", fmt.Errorf("could not find a unique name for %q after 20 attempts", name)
-}
 
 // attachmentFileInput carries the outcome of resolveAttachmentFileInput: the
 // file_name value to store, or a reason (error / import collision) the
@@ -233,8 +78,8 @@ func stagedUploadSource(path string) attachmentUploadSource {
 // collision, shared by PartAttachmentCreate and PartAttachmentUpdate.
 // replaceName, when non-empty, is the current LOCAL: file (already stripped
 // of its prefix) that this same row is replacing; if the newly generated name
-// matches it exactly, replaceLocalFileFrom is used instead of
-// copyReaderIntoDocControl so the row's own file is swapped in place rather
+// matches it exactly, docfiles.ReplaceFrom is used instead of
+// docfiles.CopyInto so the row's own file is swapped in place rather
 // than reported as a false collision against itself. replaceName is always
 // empty for Create, so this branch never affects that path. upload is nil
 // when the caller has no pending file (manual FILFileName / link_existing).
@@ -247,7 +92,7 @@ func stagedUploadSource(path string) attachmentUploadSource {
 // being imported from its staged bytes.
 func (h *Handler) resolveAttachmentFileInput(ctx context.Context, r *http.Request, partID int, rev, category, comment, replaceName string, upload *attachmentUploadSource, allowLinkExisting bool) attachmentFileInput {
 	if allowLinkExisting && fv(r, "link_existing") == "1" {
-		name := sanitizeFileNamePart(filepath.Base(fv(r, "link_name")))
+		name := docfiles.SanitizeFileNamePart(filepath.Base(fv(r, "link_name")))
 		if name == "" || !filepath.IsLocal(name) {
 			return attachmentFileInput{ErrMsg: "That file no longer exists in Doc Control."}
 		}
@@ -271,7 +116,7 @@ func (h *Handler) resolveAttachmentFileInput(ctx context.Context, r *http.Reques
 	if err != nil {
 		return attachmentFileInput{ErrMsg: "Error loading part: " + err.Error()}
 	}
-	name := buildAttachmentFileName(p.PartNumber, rev, p.Description, category, upload.ext)
+	name := docfiles.BuildAttachmentFileName(p.PartNumber, rev, p.Description, category, upload.ext)
 	f, err := upload.open()
 	if err != nil {
 		return attachmentFileInput{ErrMsg: "Error reading upload: " + err.Error()}
@@ -279,11 +124,11 @@ func (h *Handler) resolveAttachmentFileInput(ctx context.Context, r *http.Reques
 	defer f.Close()
 
 	if replaceName != "" && strings.EqualFold(name, replaceName) {
-		if err := replaceLocalFileFrom(h.cfg().DocControlRoot, name, f); err != nil {
+		if err := docfiles.ReplaceFrom(h.cfg().DocControlRoot, name, f); err != nil {
 			return attachmentFileInput{ErrMsg: "Error replacing file: " + err.Error()}
 		}
 	} else {
-		existed, err := copyReaderIntoDocControl(h.cfg().DocControlRoot, name, f)
+		existed, err := docfiles.CopyInto(h.cfg().DocControlRoot, name, f)
 		if err != nil {
 			return attachmentFileInput{ErrMsg: "Error copying file: " + err.Error()}
 		}
@@ -334,7 +179,7 @@ func isBatchTempDir(dir string, partID int) bool {
 // startAttachmentBatch handles a multi-file Add Attachment submission (#70).
 // categories holds one category per file in ups, same order — batch files
 // need their own category (rather than the single-file form's one shared
-// Category field) because buildAttachmentFileName only varies by
+// Category field) because docfiles.BuildAttachmentFileName only varies by
 // category/rev/ext, so two files in one batch sharing a category (and
 // extension) would generate identical names and collide with each other,
 // not just with pre-existing files.
@@ -342,7 +187,7 @@ func isBatchTempDir(dir string, partID int) bool {
 // index><ext>" in submission order, before any import runs — a mid-batch
 // collision re-renders the page (a fresh request), and the original
 // multipart upload's bytes do not survive that. Only the extension is staged
-// per name because buildAttachmentFileName never uses the original filename.
+// per name because docfiles.BuildAttachmentFileName never uses the original filename.
 func (h *Handler) startAttachmentBatch(w http.ResponseWriter, r *http.Request, id int, rev, comment string, oID, supplierPartID, mfgPartID *int, ups []*multipart.FileHeader, categories []string) {
 	dir, err := os.MkdirTemp("", batchDirPrefix)
 	if err != nil {
@@ -473,70 +318,13 @@ func (h *Handler) importAttachmentBatch(w http.ResponseWriter, r *http.Request, 
 	// Batch imports record the hash but do not warn on a duplicate (#71): the
 	// mid-batch collision-resume state machine is already the most intricate
 	// code in this file, and a second interrupt state would double it.
-	hash := computeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
+	hash := docfiles.ComputeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
 	if err := h.insertAttachmentRow(r.Context(), id, in.FileName, rev, category, oID, comment, supplierPartID, mfgPartID, hash); err != nil {
 		os.RemoveAll(dir)
 		h.renderError(w, r, "Error adding attachment: "+err.Error())
 		return
 	}
 	h.importAttachmentBatch(w, r, id, rev, comment, oID, supplierPartID, mfgPartID, dir, staged[1:], categories[1:], total, false)
-}
-
-// replaceLocalFileFrom streams src into root under name, keeping name intact
-// even if the copy fails: it copies to a temporary sibling file first and only
-// removes the existing file and swaps the temp file into place once the copy
-// has fully succeeded, so a mid-copy failure never leaves name missing.
-func replaceLocalFileFrom(root, name string, src io.Reader) error {
-	target, err := docControlTarget(root, name)
-	if err != nil {
-		return err
-	}
-	tmpName := name + ".tmp_replace"
-	existed, err := copyReaderIntoDocControl(root, tmpName, src)
-	if err != nil {
-		return err
-	}
-	if existed {
-		return fmt.Errorf("a temporary file %q already exists; please try again", tmpName)
-	}
-	tmpPath := filepath.Join(root, tmpName)
-	if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
-		os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Rename(tmpPath, target); err != nil {
-		return err
-	}
-	return nil
-}
-
-// replaceDocControlData writes data into <root>/<name>, keeping name intact
-// even if the write fails: it writes to a temporary sibling file first and
-// only removes the existing file and swaps the temp file into place once the
-// write has fully succeeded. Mirrors replaceLocalFileFrom's copy-then-swap for
-// byte data instead of an io.Reader source.
-func replaceDocControlData(root, name string, data []byte) error {
-	target, err := docControlTarget(root, name)
-	if err != nil {
-		return err
-	}
-	tmpName := name + ".tmp_replace"
-	existed, err := writeIntoDocControl(root, tmpName, data)
-	if err != nil {
-		return err
-	}
-	if existed {
-		return fmt.Errorf("a temporary file %q already exists; please try again", tmpName)
-	}
-	tmpPath := filepath.Join(root, tmpName)
-	if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
-		os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Rename(tmpPath, target); err != nil {
-		return err
-	}
-	return nil
 }
 
 // deleteAttachmentFileIfUnshared removes root/<strippedName> unless inUse (the
@@ -546,7 +334,7 @@ func replaceDocControlData(root, name string, data []byte) error {
 // as success, not an error. strippedName comes from form input or a stored
 // file_name, so a name that would escape root is refused.
 func deleteAttachmentFileIfUnshared(ctx context.Context, inUse func(context.Context, string, int) (bool, error), excludeID int, fullFileName, root, strippedName string) error {
-	target, err := docControlTarget(root, strippedName)
+	target, err := docfiles.Target(root, strippedName)
 	if err != nil {
 		return err
 	}
@@ -692,54 +480,10 @@ func (h *Handler) AttachmentWhereUsed(w http.ResponseWriter, r *http.Request) {
 
 // ── Content hash / duplicate detection (#71) ────────────────────────────────
 
-// hashBytes returns the lowercase-hex SHA-256 of data. Used where the bytes are
-// already in memory (clipboard paste, DigiKey import) so the file isn't re-read.
-func hashBytes(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
-// hashLinkString returns the lowercase-hex SHA-256 of an attachment link string.
-// Used for directory-style LOCAL: links, http(s) URLs, absolute/UNC paths, and as
-// the fallback when a LOCAL: file can't be read.
-func hashLinkString(link string) string {
-	return hashBytes([]byte(link))
-}
-
 // companyAttachmentRoot is the filesystem root company_attachment LOCAL: links
 // resolve against: SUPPLIER_FILES_ROOT, falling back to DOC_CONTROL_ROOT.
 func (h *Handler) companyAttachmentRoot() string {
-	if h.cfg().SupplierFilesRoot != "" {
-		return h.cfg().SupplierFilesRoot
-	}
-	return h.cfg().DocControlRoot
-}
-
-// computeAttachmentHash returns the hash identifying one attachment link (#71):
-// the file's content for a single-file LOCAL: link under root, or the link string
-// itself for a directory-style LOCAL: link, an http(s) URL, an absolute path, or a
-// LOCAL: file that is missing/unreadable. root is the filesystem root the table's
-// LOCAL: links resolve against — DocControlRoot for part_attachment,
-// companyAttachmentRoot() for company_attachment. Never returns "".
-func computeAttachmentHash(root, link string) string {
-	if root == "" || !urlutil.IsLocalFile(link) || urlutil.IsLocalDir(link) {
-		return hashLinkString(link)
-	}
-	rel := strings.ReplaceAll(urlutil.StripLocalPrefix(link), "\\", "/")
-	path, ok := safePath(root, rel)
-	if !ok {
-		return hashLinkString(link)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return hashLinkString(link)
-	}
-	defer f.Close()
-	sum := sha256.New()
-	if _, err := io.Copy(sum, f); err != nil {
-		return hashLinkString(link)
-	}
-	return hex.EncodeToString(sum.Sum(nil))
+	return docfiles.SupplierRoot(h.cfg().SupplierFilesRoot, h.cfg().DocControlRoot)
 }
 
 // attIDFromExtra returns the AttID recorded under the first of keys present

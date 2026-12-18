@@ -21,6 +21,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"arx/internal/contacts"
+	"arx/internal/docfiles"
 	"arx/internal/inventory"
 	"arx/internal/parts"
 	"arx/internal/purchasing"
@@ -1051,51 +1052,39 @@ func findPOBaseFolder(root, poNumber string) string {
 	return ""
 }
 
-func (h *Handler) renderPOFolder(w http.ResponseWriter, r *http.Request, po purchasing.PO, subParts []string) {
+// poFolderBase resolves the PO's folder under PO_FOLDER_ROOT, or writes the
+// error response (noFolderMsg when no folder matches) and returns false.
+func (h *Handler) poFolderBase(w http.ResponseWriter, number, noFolderMsg string) (string, bool) {
 	root := h.cfg().POFolderRoot
 	if root == "" {
 		http.Error(w, "PO_FOLDER_ROOT is not configured", http.StatusServiceUnavailable)
-		return
+		return "", false
 	}
-	baseName := findPOBaseFolder(root, po.Number)
+	baseName := findPOBaseFolder(root, number)
 	if baseName == "" {
-		http.Error(w, "No folder found for PO "+po.Number, http.StatusNotFound)
-		return
+		http.Error(w, noFolderMsg, http.StatusNotFound)
+		return "", false
 	}
+	return filepath.Join(root, baseName), true
+}
 
-	base := filepath.Join(root, baseName)
-	path, ok := safePath(base, strings.Join(subParts, "/"))
+func (h *Handler) renderPOFolder(w http.ResponseWriter, r *http.Request, po purchasing.PO, subParts []string) {
+	base, ok := h.poFolderBase(w, po.Number, "No folder found for PO "+po.Number)
 	if !ok {
-		http.Error(w, "Invalid path", http.StatusBadRequest)
 		return
 	}
-
-	info, err := os.Stat(path)
-	if os.IsNotExist(err) || (err == nil && !info.IsDir()) {
-		http.NotFound(w, r)
-		return
-	}
-
-	dirName := po.Number
-	if len(subParts) > 0 {
-		dirName = subParts[len(subParts)-1]
-	}
-
-	folderURL := fmt.Sprintf("/po/%s/folder", po.Number)
-	parentURL := dirParentURL(folderURL, folderURL, subParts)
-
-	sess := h.session(r)
-	backURL, backLabel := navBack(sess)
-	h.renderDirListing(w, r, dirListingParams{
-		Path: path, RelParts: subParts,
-		DirURLPrefix:  folderURL,
-		FileURLPrefix: fmt.Sprintf("/po/%s/file", po.Number),
-		DirName:       dirName,
-		ParentURL:     parentURL,
-		PO:            &po,
-		ActiveTab:     "pos", SectionTab: poSectionTab(po), ActiveDetailTab: "folder",
-		NavBackURL: backURL, NavBackLabel: backLabel,
-		UploadURLPrefix: fmt.Sprintf("/po/%s/folder-upload", po.Number),
+	h.renderEntityFolder(w, r, base, subParts, entityFolder{
+		urlBase:  "/po/" + po.Number,
+		rootName: po.Number,
+		chrome:   dirListingParams{PO: &po, ActiveTab: "pos", SectionTab: poSectionTab(po), ActiveDetailTab: "folder"},
+		// Any other stat error falls through to the listing, which reports it.
+		missingDir: func(w http.ResponseWriter, r *http.Request, _ string, info os.FileInfo, err error) bool {
+			if os.IsNotExist(err) || (err == nil && !info.IsDir()) {
+				http.NotFound(w, r)
+				return true
+			}
+			return false
+		},
 	})
 }
 
@@ -1108,14 +1097,7 @@ func (h *Handler) POFolderUpload(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) POFolderUploadSub(w http.ResponseWriter, r *http.Request) {
 	num := r.PathValue("id")
 	splat := strings.TrimPrefix(r.URL.Path, fmt.Sprintf("/po/%s/folder-upload/", num))
-	var subParts []string
-	for seg := range strings.SplitSeq(splat, "/") {
-		base := filepath.Base(seg)
-		if base != "" && base != "." && base != ".." {
-			subParts = append(subParts, base)
-		}
-	}
-	h.poFolderUpload(w, r, subParts)
+	h.poFolderUpload(w, r, docfiles.SplatParts(splat))
 }
 
 func (h *Handler) poFolderUpload(w http.ResponseWriter, r *http.Request, subParts []string) {
@@ -1124,27 +1106,11 @@ func (h *Handler) poFolderUpload(w http.ResponseWriter, r *http.Request, subPart
 	if !ok {
 		return
 	}
-	root := h.cfg().POFolderRoot
-	if root == "" {
-		http.Error(w, "PO_FOLDER_ROOT is not configured", http.StatusServiceUnavailable)
-		return
-	}
-	baseName := findPOBaseFolder(root, po.Number)
-	if baseName == "" {
-		http.Error(w, "No folder found for PO "+po.Number+". Open the PO folder first to create it.", http.StatusNotFound)
-		return
-	}
-	base := filepath.Join(root, baseName)
-	dir, ok := resolveUploadDir(base, strings.Join(subParts, "/"))
+	base, ok := h.poFolderBase(w, po.Number, "No folder found for PO "+po.Number+". Open the PO folder first to create it.")
 	if !ok {
-		http.NotFound(w, r)
 		return
 	}
-	redirectURL := fmt.Sprintf("/po/%s/folder", po.Number)
-	if len(subParts) > 0 {
-		redirectURL += "/" + strings.Join(subParts, "/")
-	}
-	h.handleDirUpload(w, r, dir, redirectURL)
+	h.entityFolderUpload(w, r, base, "/po/"+po.Number, subParts)
 }
 
 func (h *Handler) POFolder(w http.ResponseWriter, r *http.Request) {
@@ -1165,14 +1131,7 @@ func (h *Handler) POFolderSub(w http.ResponseWriter, r *http.Request) {
 	}
 	h.setNavContext(w, r, fmt.Sprintf("/po/%s", po.Number), "PO #"+po.Number)
 	splat := strings.TrimPrefix(r.URL.Path, fmt.Sprintf("/po/%s/folder/", num))
-	var subParts []string
-	for seg := range strings.SplitSeq(splat, "/") {
-		base := filepath.Base(seg)
-		if base != "" && base != "." && base != ".." {
-			subParts = append(subParts, base)
-		}
-	}
-	h.renderPOFolder(w, r, po, subParts)
+	h.renderPOFolder(w, r, po, docfiles.SplatParts(splat))
 }
 
 func (h *Handler) POFile(w http.ResponseWriter, r *http.Request) {
@@ -2186,7 +2145,7 @@ func localFilePath(root, filename string) (string, bool) {
 	if rel == "" || strings.HasSuffix(rel, "/") {
 		return "", false
 	}
-	return safePath(root, rel)
+	return docfiles.SafePath(root, rel)
 }
 
 func copyFile(src, dst string) error {
