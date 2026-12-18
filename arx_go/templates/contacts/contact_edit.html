@@ -28,6 +28,7 @@
                 <label for="supplier_name" class="form-label">Supplier {{template "search_help_btn"}}</label>
                 <div style="position:relative; flex:1;">
                     <input type="text" id="supplier_name" class="form-control"
+                           data-typeahead="supplier" data-typeahead-id="CNSUID"
                            value="{{.Contact.SupplierName}}" placeholder="Type to search…" autocomplete="off">
                     <input type="hidden" id="CNSUID" name="CNSUID"
                            value="{{if .Contact.CompanyID}}{{derefInt .Contact.CompanyID}}{{end}}">
@@ -120,14 +121,4 @@
         </div>
     </form>
 </div>
-
-<script src="/static/shared/supplier-typeahead.js?v={{.AppVersion}}"></script>
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-    setupSupplierTypeahead(
-        document.getElementById('supplier_name'),
-        document.getElementById('CNSUID')
-    );
-});
-</script>
 {{end}}
