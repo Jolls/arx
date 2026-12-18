@@ -93,10 +93,11 @@ func stagedUploadSource(path string) attachmentUploadSource {
 func (h *Handler) resolveAttachmentFileInput(ctx context.Context, r *http.Request, partID int, rev, category, comment, replaceName string, upload *attachmentUploadSource, allowLinkExisting bool) attachmentFileInput {
 	if allowLinkExisting && fv(r, "link_existing") == "1" {
 		name := docfiles.SanitizeFileNamePart(filepath.Base(fv(r, "link_name")))
-		if name == "" || !filepath.IsLocal(name) {
+		target, err := docfiles.Target(h.cfg().DocControlRoot, name)
+		if err != nil {
 			return attachmentFileInput{ErrMsg: "That file no longer exists in Doc Control."}
 		}
-		if _, err := os.Stat(filepath.Join(h.cfg().DocControlRoot, name)); err != nil {
+		if _, err := os.Stat(target); err != nil {
 			return attachmentFileInput{ErrMsg: "That file no longer exists in Doc Control."}
 		}
 		return attachmentFileInput{FileName: "LOCAL:" + name}

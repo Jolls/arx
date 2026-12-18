@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.148] - 2026-12-17
+### Security
+- Pasting or uploading a test-record result image for a part number of `.`, `..`, blank, or (on Windows) a trailing-dot name like `...` is now refused (400) instead of writing outside IMAGE_ROOT or into its top folder; "Link to existing file" in Doc Control no longer accepts such a name or one that leads outside the root through a symlink ([#554](https://github.com/Jolls/arx/issues/554))
+
 ## [0.8.147] - 2026-12-17
 ### Changed
 - HTTP-free filesystem code (path guards, attachment writers, naming, hashing) moves from `arx_go` into `internal/docfiles`; the `/local*` and `/supplier-local*` handler twins and the PO/supplier folder flows each share one implementation; `cmd/backfill_attachment_hash` drops its copies ([#519](https://github.com/Jolls/arx/issues/519))
