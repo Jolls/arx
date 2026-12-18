@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"arx/internal/docfiles"
 )
 
 // attachContentTypeByExt maps a non-image attach-step file extension to its
@@ -34,13 +36,13 @@ func (h *Handler) ServeImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	splat := strings.TrimPrefix(r.URL.Path, "/images/")
-	fullPath, ok := safePath(root, splat)
+	fullPath, ok := docfiles.SafePath(root, splat)
 	if !ok || fullPath == root {
 		http.NotFound(w, r)
 		return
 	}
 	if fi, err := os.Stat(fullPath); err != nil || fi.IsDir() {
-		pngPath, ok := safePath(root, splat+".PNG")
+		pngPath, ok := docfiles.SafePath(root, splat+".PNG")
 		if !ok {
 			http.NotFound(w, r)
 			return

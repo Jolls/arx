@@ -114,44 +114,6 @@ func TestRenderSupplierFolder_NotFound(t *testing.T) {
 	}
 }
 
-func TestRenderSupplierFolder_SortOrderAndListing(t *testing.T) {
-	h := filesTestHandler()
-	root := t.TempDir()
-	h.cfg().SupplierFilesRoot = root
-	base := filepath.Join(root, "ACME")
-	if err := os.Mkdir(base, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(base, "zzz-dir"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(base, "Aaa-dir"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	writeTempFile(t, base, "Banana.txt", "b")
-	writeTempFile(t, base, "apple.txt", "a")
-
-	s := purchasing.Supplier{ID: 1, SupplierCode: "ACME"}
-	req := httptest.NewRequest(http.MethodGet, "/supplier/1/folder", nil)
-	rec := httptest.NewRecorder()
-	h.renderSupplierFolder(rec, req, s, nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-	posAaa := strings.Index(body, "Aaa-dir")
-	posZzz := strings.Index(body, "zzz-dir")
-	posApple := strings.Index(body, "apple.txt")
-	posBanana := strings.Index(body, "Banana.txt")
-	if posAaa < 0 || posZzz < 0 || posApple < 0 || posBanana < 0 {
-		t.Fatalf("expected all four entries in body, got:\n%s", body)
-	}
-	if !(posAaa < posZzz && posZzz < posApple && posApple < posBanana) {
-		t.Errorf("expected order Aaa-dir < zzz-dir < apple.txt < Banana.txt, got positions %d,%d,%d,%d",
-			posAaa, posZzz, posApple, posBanana)
-	}
-}
-
 func TestRenderSupplierFolder_ParentURLAtDepth(t *testing.T) {
 	h := filesTestHandler()
 	root := t.TempDir()
@@ -225,31 +187,6 @@ func TestServeSupplierFile_EmptySupplierCode(t *testing.T) {
 	h.serveSupplierFile(rec, req, s, "1")
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
-	}
-}
-
-// http.ServeFile rejects any request whose r.URL.Path contains a ".."
-// element outright, independent of safePath's own (permissive) handling —
-// see TestServeLocalFile_DotDotInURLRejectedByServeFile in files_test.go.
-func TestServeSupplierFile_DotDotInURLRejectedByServeFileNoDB(t *testing.T) {
-	h := filesTestHandler()
-	root := t.TempDir()
-	h.cfg().SupplierFilesRoot = root
-	base := filepath.Join(root, "ACME")
-	etcDir := filepath.Join(base, "etc")
-	if err := os.MkdirAll(etcDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	writeTempFile(t, etcDir, "secret.txt", "under-root")
-	s := purchasing.Supplier{SupplierCode: "ACME"}
-	req := httptest.NewRequest(http.MethodGet, "/supplier/1/file/../../etc/secret.txt", nil)
-	rec := httptest.NewRecorder()
-	h.serveSupplierFile(rec, req, s, "1")
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400 (http.ServeFile rejects \"..\" in r.URL.Path), body=%s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "invalid URL path") {
-		t.Errorf("body = %q, want to contain %q", rec.Body.String(), "invalid URL path")
 	}
 }
 

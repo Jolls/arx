@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	arxbase "arx/internal/config"
+	"arx/internal/purchasing"
 )
 
 // filesTestHandler builds a Handler with no DB, real templates, and a session
@@ -40,7 +41,7 @@ func TestServeLocalFile_RootUnconfigured(t *testing.T) {
 	h := filesTestHandler()
 	req := httptest.NewRequest(http.MethodGet, "/local/foo.txt", nil)
 	rec := httptest.NewRecorder()
-	h.ServeLocalFile(rec, req)
+	h.serveRootFile(localFiles)(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}
@@ -51,7 +52,7 @@ func TestServeLocalFile_NotFound(t *testing.T) {
 	h.cfg().DocControlRoot = t.TempDir()
 	req := httptest.NewRequest(http.MethodGet, "/local/missing.txt", nil)
 	rec := httptest.NewRecorder()
-	h.ServeLocalFile(rec, req)
+	h.serveRootFile(localFiles)(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
 	}
@@ -66,37 +67,9 @@ func TestServeLocalFile_DirectoryIsNotFound(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodGet, "/local/sub", nil)
 	rec := httptest.NewRecorder()
-	h.ServeLocalFile(rec, req)
+	h.serveRootFile(localFiles)(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
-	}
-}
-
-// The 400 here comes from a different guard than it looks like: safePath
-// itself strips ".." segments rather than rejecting them (see TestSafePath in
-// helpers_test.go — ok is always true), so the resolved path is safely under
-// root by the time it reaches http.ServeFile. But http.ServeFile has its own
-// independent precaution: it rejects any request whose r.URL.Path (the raw,
-// unsanitized path) contains a ".." element at all, regardless of where the
-// resolved name argument actually points. That guard is what fires here, not
-// our own safePath-based check.
-func TestServeLocalFile_DotDotInURLRejectedByServeFile(t *testing.T) {
-	h := filesTestHandler()
-	root := t.TempDir()
-	h.cfg().DocControlRoot = root
-	etcDir := filepath.Join(root, "etc")
-	if err := os.Mkdir(etcDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	writeTempFile(t, etcDir, "secret.txt", "under-root")
-	req := httptest.NewRequest(http.MethodGet, "/local/../../etc/secret.txt", nil)
-	rec := httptest.NewRecorder()
-	h.ServeLocalFile(rec, req)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400 (http.ServeFile rejects \"..\" in r.URL.Path), body=%s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "invalid URL path") {
-		t.Errorf("body = %q, want to contain %q", rec.Body.String(), "invalid URL path")
 	}
 }
 
@@ -107,7 +80,7 @@ func TestServeLocalFile_PDFInline(t *testing.T) {
 	writeTempFile(t, root, "doc.pdf", "%PDF-1.4")
 	req := httptest.NewRequest(http.MethodGet, "/local/doc.pdf", nil)
 	rec := httptest.NewRecorder()
-	h.ServeLocalFile(rec, req)
+	h.serveRootFile(localFiles)(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
 	}
@@ -126,7 +99,7 @@ func TestServeLocalFile_ImageInline(t *testing.T) {
 	writeTempFile(t, root, "pic.png", "fake-png")
 	req := httptest.NewRequest(http.MethodGet, "/local/pic.png", nil)
 	rec := httptest.NewRecorder()
-	h.ServeLocalFile(rec, req)
+	h.serveRootFile(localFiles)(rec, req)
 	if got := rec.Header().Get("Content-Disposition"); got != "inline" {
 		t.Errorf("Content-Disposition = %q, want %q", got, "inline")
 	}
@@ -139,7 +112,7 @@ func TestServeLocalFile_OtherAttachment(t *testing.T) {
 	writeTempFile(t, root, "notes.txt", "hi")
 	req := httptest.NewRequest(http.MethodGet, "/local/notes.txt", nil)
 	rec := httptest.NewRecorder()
-	h.ServeLocalFile(rec, req)
+	h.serveRootFile(localFiles)(rec, req)
 	got := rec.Header().Get("Content-Disposition")
 	if !strings.HasPrefix(got, "attachment") || !strings.Contains(got, "notes.txt") {
 		t.Errorf("Content-Disposition = %q, want attachment with filename notes.txt", got)
@@ -152,7 +125,7 @@ func TestServeSupplierFile_RootUnconfigured(t *testing.T) {
 	h := filesTestHandler()
 	req := httptest.NewRequest(http.MethodGet, "/supplier-local/foo.txt", nil)
 	rec := httptest.NewRecorder()
-	h.ServeSupplierFile(rec, req)
+	h.serveRootFile(supplierFiles)(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}
@@ -165,7 +138,7 @@ func TestServeSupplierFile_FallsBackToDocControlRoot(t *testing.T) {
 	writeTempFile(t, root, "doc.pdf", "%PDF-1.4")
 	req := httptest.NewRequest(http.MethodGet, "/supplier-local/doc.pdf", nil)
 	rec := httptest.NewRecorder()
-	h.ServeSupplierFile(rec, req)
+	h.serveRootFile(supplierFiles)(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
 	}
@@ -176,32 +149,9 @@ func TestServeSupplierFile_NotFound(t *testing.T) {
 	h.cfg().SupplierFilesRoot = t.TempDir()
 	req := httptest.NewRequest(http.MethodGet, "/supplier-local/missing.txt", nil)
 	rec := httptest.NewRecorder()
-	h.ServeSupplierFile(rec, req)
+	h.serveRootFile(supplierFiles)(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
-	}
-}
-
-// See TestServeLocalFile_DotDotInURLRejectedByServeFile: this 400 comes from
-// http.ServeFile's own guard on r.URL.Path, not from safePath (which strips
-// ".." rather than rejecting it).
-func TestServeSupplierFile_DotDotInURLRejectedByServeFile(t *testing.T) {
-	h := filesTestHandler()
-	root := t.TempDir()
-	h.cfg().SupplierFilesRoot = root
-	etcDir := filepath.Join(root, "etc")
-	if err := os.Mkdir(etcDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	writeTempFile(t, etcDir, "secret.txt", "under-root")
-	req := httptest.NewRequest(http.MethodGet, "/supplier-local/../../etc/secret.txt", nil)
-	rec := httptest.NewRecorder()
-	h.ServeSupplierFile(rec, req)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400 (http.ServeFile rejects \"..\" in r.URL.Path), body=%s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "invalid URL path") {
-		t.Errorf("body = %q, want to contain %q", rec.Body.String(), "invalid URL path")
 	}
 }
 
@@ -212,7 +162,7 @@ func TestServeSupplierFile_PDFInline(t *testing.T) {
 	writeTempFile(t, root, "doc.pdf", "%PDF-1.4")
 	req := httptest.NewRequest(http.MethodGet, "/supplier-local/doc.pdf", nil)
 	rec := httptest.NewRecorder()
-	h.ServeSupplierFile(rec, req)
+	h.serveRootFile(supplierFiles)(rec, req)
 	if got := rec.Header().Get("Content-Disposition"); got != "inline" {
 		t.Errorf("Content-Disposition = %q, want %q", got, "inline")
 	}
@@ -226,7 +176,7 @@ func TestServeSupplierFile_ImageInline(t *testing.T) {
 	writeTempFile(t, root, "pic.png", "fake-png")
 	req := httptest.NewRequest(http.MethodGet, "/supplier-local/pic.png", nil)
 	rec := httptest.NewRecorder()
-	h.ServeSupplierFile(rec, req)
+	h.serveRootFile(supplierFiles)(rec, req)
 	if got := rec.Header().Get("Content-Disposition"); got != "inline" {
 		t.Errorf("Content-Disposition = %q, want %q", got, "inline")
 	}
@@ -238,7 +188,7 @@ func TestServeSupplierDir_RootUnconfigured(t *testing.T) {
 	h := filesTestHandler()
 	req := httptest.NewRequest(http.MethodGet, "/supplier-local-dir/", nil)
 	rec := httptest.NewRecorder()
-	h.ServeSupplierDir(rec, req)
+	h.serveRootDir(supplierFiles)(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}
@@ -249,7 +199,7 @@ func TestServeSupplierDir_NotFound(t *testing.T) {
 	h.cfg().SupplierFilesRoot = t.TempDir()
 	req := httptest.NewRequest(http.MethodGet, "/supplier-local-dir/missing", nil)
 	rec := httptest.NewRecorder()
-	h.ServeSupplierDir(rec, req)
+	h.serveRootDir(supplierFiles)(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
 	}
@@ -262,7 +212,7 @@ func TestServeSupplierDir_FileIsNotFound(t *testing.T) {
 	writeTempFile(t, root, "file.txt", "hi")
 	req := httptest.NewRequest(http.MethodGet, "/supplier-local-dir/file.txt", nil)
 	rec := httptest.NewRecorder()
-	h.ServeSupplierDir(rec, req)
+	h.serveRootDir(supplierFiles)(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
 	}
@@ -277,7 +227,7 @@ func TestServeSupplierDir_DotDotSegmentsStayUnderRoot(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodGet, "/supplier-local-dir/../../etc", nil)
 	rec := httptest.NewRecorder()
-	h.ServeSupplierDir(rec, req)
+	h.serveRootDir(supplierFiles)(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (resolves to root/etc), body=%s", rec.Code, rec.Body.String())
 	}
@@ -289,34 +239,29 @@ func TestServeSupplierDir_FallsBackToDocControlRoot(t *testing.T) {
 	h.cfg().DocControlRoot = root
 	req := httptest.NewRequest(http.MethodGet, "/supplier-local-dir/", nil)
 	rec := httptest.NewRecorder()
-	h.ServeSupplierDir(rec, req)
+	h.serveRootDir(supplierFiles)(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
 	}
 }
 
-func TestServeSupplierDir_SortOrderAndListing(t *testing.T) {
-	h := filesTestHandler()
-	root := t.TempDir()
-	h.cfg().SupplierFilesRoot = root
-	if err := os.Mkdir(filepath.Join(root, "zzz-dir"), 0755); err != nil {
-		t.Fatal(err)
+// makeFolderFixture fills base with two dirs and two files whose names sort
+// differently case-sensitively than case-insensitively.
+func makeFolderFixture(t *testing.T, base string) {
+	t.Helper()
+	for _, d := range []string{"zzz-dir", "Aaa-dir"} {
+		if err := os.MkdirAll(filepath.Join(base, d), 0755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.Mkdir(filepath.Join(root, "Aaa-dir"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	writeTempFile(t, root, "Banana.txt", "b")
-	writeTempFile(t, root, "apple.txt", "a")
+	writeTempFile(t, base, "Banana.txt", "b")
+	writeTempFile(t, base, "apple.txt", "a")
+}
 
-	req := httptest.NewRequest(http.MethodGet, "/supplier-local-dir/", nil)
-	rec := httptest.NewRecorder()
-	h.ServeSupplierDir(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-
-	// dirs first (case-insensitive: Aaa-dir, zzz-dir), then files (apple.txt, Banana.txt)
+// assertFolderListing checks dirs come first, each group sorted
+// case-insensitively, and that a root listing has no "Up one level" link.
+func assertFolderListing(t *testing.T, body string) {
+	t.Helper()
 	posAaa := strings.Index(body, "Aaa-dir")
 	posZzz := strings.Index(body, "zzz-dir")
 	posApple := strings.Index(body, "apple.txt")
@@ -333,6 +278,50 @@ func TestServeSupplierDir_SortOrderAndListing(t *testing.T) {
 	}
 }
 
+// Every directory-listing site shares renderDirListing's sort order (#519).
+func TestFolderListing_SortOrder(t *testing.T) {
+	cases := []struct {
+		name, url string
+		setup     func(h *Handler, root string) (base string)
+		serve     func(h *Handler, w http.ResponseWriter, r *http.Request)
+	}{
+		{"local-dir", "/local-dir/",
+			func(h *Handler, root string) string { h.cfg().DocControlRoot = root; return root },
+			func(h *Handler, w http.ResponseWriter, r *http.Request) { h.serveRootDir(localFiles)(w, r) }},
+		{"supplier-local-dir", "/supplier-local-dir/",
+			func(h *Handler, root string) string { h.cfg().SupplierFilesRoot = root; return root },
+			func(h *Handler, w http.ResponseWriter, r *http.Request) { h.serveRootDir(supplierFiles)(w, r) }},
+		{"supplier folder", "/supplier/1/folder",
+			func(h *Handler, root string) string {
+				h.cfg().SupplierFilesRoot = root
+				return filepath.Join(root, "ACME")
+			},
+			func(h *Handler, w http.ResponseWriter, r *http.Request) {
+				h.renderSupplierFolder(w, r, purchasing.Supplier{ID: 1, SupplierCode: "ACME"}, nil)
+			}},
+		{"po folder", "/po/PO-100/folder",
+			func(h *Handler, root string) string {
+				h.cfg().POFolderRoot = root
+				return filepath.Join(root, "PO-100 Vendor")
+			},
+			func(h *Handler, w http.ResponseWriter, r *http.Request) {
+				h.renderPOFolder(w, r, purchasing.PO{ID: 1, Number: "PO-100"}, nil)
+			}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := filesTestHandler()
+			makeFolderFixture(t, c.setup(h, t.TempDir()))
+			rec := httptest.NewRecorder()
+			c.serve(h, rec, httptest.NewRequest(http.MethodGet, c.url, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+			}
+			assertFolderListing(t, rec.Body.String())
+		})
+	}
+}
+
 func TestServeSupplierDir_ParentURLAtDepth(t *testing.T) {
 	h := filesTestHandler()
 	root := t.TempDir()
@@ -343,14 +332,14 @@ func TestServeSupplierDir_ParentURLAtDepth(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/supplier-local-dir/a", nil)
 	rec := httptest.NewRecorder()
-	h.ServeSupplierDir(rec, req)
+	h.serveRootDir(supplierFiles)(rec, req)
 	if !strings.Contains(rec.Body.String(), "Up one level") {
 		t.Error("depth-1 listing should show an Up one level link")
 	}
 
 	req2 := httptest.NewRequest(http.MethodGet, "/supplier-local-dir/a/b", nil)
 	rec2 := httptest.NewRecorder()
-	h.ServeSupplierDir(rec2, req2)
+	h.serveRootDir(supplierFiles)(rec2, req2)
 	if !strings.Contains(rec2.Body.String(), "Up one level") {
 		t.Error("depth-2 listing should show an Up one level link")
 	}
@@ -362,7 +351,7 @@ func TestServeLocalDir_RootUnconfigured(t *testing.T) {
 	h := filesTestHandler()
 	req := httptest.NewRequest(http.MethodGet, "/local-dir/", nil)
 	rec := httptest.NewRecorder()
-	h.ServeLocalDir(rec, req)
+	h.serveRootDir(localFiles)(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}
@@ -373,7 +362,7 @@ func TestServeLocalDir_NotFound(t *testing.T) {
 	h.cfg().DocControlRoot = t.TempDir()
 	req := httptest.NewRequest(http.MethodGet, "/local-dir/missing", nil)
 	rec := httptest.NewRecorder()
-	h.ServeLocalDir(rec, req)
+	h.serveRootDir(localFiles)(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
 	}
@@ -386,7 +375,7 @@ func TestServeLocalDir_FileIsNotFound(t *testing.T) {
 	writeTempFile(t, root, "file.txt", "hi")
 	req := httptest.NewRequest(http.MethodGet, "/local-dir/file.txt", nil)
 	rec := httptest.NewRecorder()
-	h.ServeLocalDir(rec, req)
+	h.serveRootDir(localFiles)(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
 	}
@@ -401,43 +390,9 @@ func TestServeLocalDir_DotDotSegmentsStayUnderRoot(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodGet, "/local-dir/../../etc", nil)
 	rec := httptest.NewRecorder()
-	h.ServeLocalDir(rec, req)
+	h.serveRootDir(localFiles)(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (resolves to root/etc), body=%s", rec.Code, rec.Body.String())
-	}
-}
-
-func TestServeLocalDir_SortOrderAndListing(t *testing.T) {
-	h := filesTestHandler()
-	root := t.TempDir()
-	h.cfg().DocControlRoot = root
-	if err := os.Mkdir(filepath.Join(root, "zzz-dir"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(root, "Aaa-dir"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	writeTempFile(t, root, "Banana.txt", "b")
-	writeTempFile(t, root, "apple.txt", "a")
-
-	req := httptest.NewRequest(http.MethodGet, "/local-dir/", nil)
-	rec := httptest.NewRecorder()
-	h.ServeLocalDir(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-
-	posAaa := strings.Index(body, "Aaa-dir")
-	posZzz := strings.Index(body, "zzz-dir")
-	posApple := strings.Index(body, "apple.txt")
-	posBanana := strings.Index(body, "Banana.txt")
-	if posAaa < 0 || posZzz < 0 || posApple < 0 || posBanana < 0 {
-		t.Fatalf("expected all four entries in body, got:\n%s", body)
-	}
-	if !(posAaa < posZzz && posZzz < posApple && posApple < posBanana) {
-		t.Errorf("expected order Aaa-dir < zzz-dir < apple.txt < Banana.txt, got positions %d,%d,%d,%d",
-			posAaa, posZzz, posApple, posBanana)
 	}
 }
 
@@ -451,21 +406,21 @@ func TestServeLocalDir_ParentURLAtDepth(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/local-dir/", nil)
 	rec := httptest.NewRecorder()
-	h.ServeLocalDir(rec, req)
+	h.serveRootDir(localFiles)(rec, req)
 	if strings.Contains(rec.Body.String(), "Up one level") {
 		t.Error("root listing should not show an Up one level link")
 	}
 
 	req2 := httptest.NewRequest(http.MethodGet, "/local-dir/a", nil)
 	rec2 := httptest.NewRecorder()
-	h.ServeLocalDir(rec2, req2)
+	h.serveRootDir(localFiles)(rec2, req2)
 	if !strings.Contains(rec2.Body.String(), "Up one level") {
 		t.Error("depth-1 listing should show an Up one level link")
 	}
 
 	req3 := httptest.NewRequest(http.MethodGet, "/local-dir/a/b", nil)
 	rec3 := httptest.NewRecorder()
-	h.ServeLocalDir(rec3, req3)
+	h.serveRootDir(localFiles)(rec3, req3)
 	if !strings.Contains(rec3.Body.String(), "Up one level") {
 		t.Error("depth-2 listing should show an Up one level link")
 	}

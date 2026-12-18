@@ -12,6 +12,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"arx/arx_go/models"
+	"arx/internal/docfiles"
 	"arx/internal/parts"
 	"arx/internal/urlutil"
 )
@@ -170,14 +171,14 @@ func coreTemplateFuncs() template.FuncMap {
 		"isQuerySpec": func(s string) bool { return strings.HasPrefix(s, "query:") },
 		"isAttachRow": isAttachRow,
 		"imageURL": func(partNumber, val string) string {
-			// sanitizeFileNamePart must match the folder name APIRecordPasteResultImage
+			// docfiles.SanitizeFileNamePart must match the folder name APIRecordPasteResultImage
 			// writes to, or the link 404s for any part number with an illegal filename char.
-			return "/images/" + sanitizeFileNamePart(partNumber) + "/" + val
+			return "/images/" + docfiles.SanitizeFileNamePart(partNumber) + "/" + val
 		},
 		// sanitizedPartNumber exposes the same folder-name sanitization to JS via a
 		// data attribute, so client-side image URL building (paste_result_image.js)
 		// matches the write path without needing a round-trip through the server.
-		"sanitizedPartNumber": sanitizeFileNamePart,
+		"sanitizedPartNumber": docfiles.SanitizeFileNamePart,
 		"pfBadge": func(row models.ResultRow) template.HTML {
 			res := row.Result
 			if res == nil {

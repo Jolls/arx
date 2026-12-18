@@ -24,6 +24,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"arx/internal/attachments"
+	"arx/internal/docfiles"
 	"arx/internal/inventory"
 	"arx/internal/parts"
 	"arx/internal/records"
@@ -1139,7 +1140,7 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 	ups := attachmentUploads(r, "upload_file")
 	if len(ups) > 1 {
 		// Each file in a batch gets its own category (rather than the
-		// single-file form's shared Category field): buildAttachmentFileName
+		// single-file form's shared Category field): docfiles.BuildAttachmentFileName
 		// only varies by category/rev/ext, so files sharing a category (and
 		// extension) would generate identical names and collide with each
 		// other, not just with pre-existing files (#70).
@@ -1194,7 +1195,7 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hash := computeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
+	hash := docfiles.ComputeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
 	if h.partAttachmentDuplicateWarning(w, r, "", hash, 0, upload, in.FileName, category, rev, comment) {
 		return
 	}
@@ -1301,7 +1302,7 @@ func (h *Handler) PartAttachmentUpdate(w http.ResponseWriter, r *http.Request) {
 	contentChanged := fileChanged || upload != nil
 	var hash string
 	if contentChanged {
-		hash = computeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
+		hash = docfiles.ComputeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
 		if h.partAttachmentDuplicateWarning(w, r, strconv.Itoa(attID), hash, attID, upload, in.FileName, category, rev, comment) {
 			return
 		}
@@ -1957,7 +1958,7 @@ func (h *Handler) PopoutPartBOMComponent(w http.ResponseWriter, r *http.Request)
 }
 
 // APIPartAttachmentName — GET /api/part/{id}/attachment-name?rev=&category=&ext=
-// Returns the filename buildAttachmentFileName would produce, so the Browse
+// Returns the filename docfiles.BuildAttachmentFileName would produce, so the Browse
 // live preview in part_attachments.html matches the saved name exactly (#558).
 func (h *Handler) APIPartAttachmentName(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathIDJSON(w, r, "id")
@@ -1970,7 +1971,7 @@ func (h *Handler) APIPartAttachmentName(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	q := r.URL.Query()
-	name := buildAttachmentFileName(p.PartNumber, q.Get("rev"), p.Description, q.Get("category"), q.Get("ext"))
+	name := docfiles.BuildAttachmentFileName(p.PartNumber, q.Get("rev"), p.Description, q.Get("category"), q.Get("ext"))
 	writeJSON(w, map[string]any{"name": name})
 }
 
@@ -2008,15 +2009,15 @@ func (h *Handler) APIPartPasteAttachment(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	name := buildAttachmentFileName(p.PartNumber, body.Rev, p.Description, "Photo", ext)
-	finalName, err := writeIntoDocControlUnique(h.cfg().DocControlRoot, name, ext, data)
+	name := docfiles.BuildAttachmentFileName(p.PartNumber, body.Rev, p.Description, "Photo", ext)
+	finalName, err := docfiles.WriteIntoUnique(h.cfg().DocControlRoot, name, ext, data)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Error saving image: "+err.Error())
 		return
 	}
 
 	if err := h.insertAttachmentRow(r.Context(), id, "LOCAL:"+finalName, body.Rev, "Photo", intPtrOrNil(body.OrderID), body.Comment,
-		nil, nil, hashBytes(data)); err != nil {
+		nil, nil, docfiles.HashBytes(data)); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Error adding attachment: "+err.Error())
 		return
 	}
@@ -2074,8 +2075,8 @@ func (h *Handler) APIPartPasteAttachmentReplace(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	name := buildAttachmentFileName(p.PartNumber, body.Rev, p.Description, "Photo", ext)
-	finalName, err := writeIntoDocControlUnique(h.cfg().DocControlRoot, name, ext, data)
+	name := docfiles.BuildAttachmentFileName(p.PartNumber, body.Rev, p.Description, "Photo", ext)
+	finalName, err := docfiles.WriteIntoUnique(h.cfg().DocControlRoot, name, ext, data)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Error saving image: "+err.Error())
 		return
@@ -2083,7 +2084,7 @@ func (h *Handler) APIPartPasteAttachmentReplace(w http.ResponseWriter, r *http.R
 
 	if err := h.attachments().ReplacePartAttachmentPhoto(r.Context(), attachments.PartAttachment{ID: attID,
 		PartRevision: body.Rev, Category: "Photo", SortOrder: intPtrOrNil(body.OrderID), Comment: body.Comment,
-		FileName: "LOCAL:" + finalName, Hash: hashBytes(data)}); err != nil {
+		FileName: "LOCAL:" + finalName, Hash: docfiles.HashBytes(data)}); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Error updating attachment: "+err.Error())
 		return
 	}
@@ -2177,7 +2178,7 @@ func (h *Handler) APIPartGenerateThumbnail(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	path, ok := safePath(h.cfg().DocControlRoot, urlutil.LocalFileURL(srcFile, ""))
+	path, ok := docfiles.SafePath(h.cfg().DocControlRoot, urlutil.LocalFileURL(srcFile, ""))
 	if !ok {
 		writeJSONError(w, http.StatusBadRequest, "Invalid attachment path.")
 		return
@@ -2263,7 +2264,7 @@ func (h *Handler) upsertGeneratedAttachment(ctx context.Context, partID int, rev
 // "(2)"-suffixed copy and deleting the original out from under it (#839).
 // Callers must hold lockPartForThumbnail(partID), same as upsertGeneratedAttachment.
 func (h *Handler) saveGeneratedAttachment(ctx context.Context, partID int, rev, category, partNumber, description string, data []byte) error {
-	name := buildAttachmentFileName(partNumber, rev, description, category, ".png")
+	name := docfiles.BuildAttachmentFileName(partNumber, rev, description, category, ".png")
 
 	existing, err := h.attachments().GetGeneratedAttachment(ctx, partID, category)
 	if err != nil && err != sql.ErrNoRows {
@@ -2272,17 +2273,17 @@ func (h *Handler) saveGeneratedAttachment(ctx context.Context, partID int, rev, 
 
 	finalName := name
 	if urlutil.IsLocalFile(existing.FileName) && strings.EqualFold(urlutil.StripLocalPrefix(existing.FileName), name) {
-		if err := replaceDocControlData(h.cfg().DocControlRoot, name, data); err != nil {
+		if err := docfiles.ReplaceData(h.cfg().DocControlRoot, name, data); err != nil {
 			return fmt.Errorf("Error saving image: %w", err)
 		}
 	} else {
 		var err error
-		finalName, err = writeIntoDocControlUnique(h.cfg().DocControlRoot, name, ".png", data)
+		finalName, err = docfiles.WriteIntoUnique(h.cfg().DocControlRoot, name, ".png", data)
 		if err != nil {
 			return fmt.Errorf("Error saving image: %w", err)
 		}
 	}
-	if err := h.upsertGeneratedAttachment(ctx, partID, rev, category, "LOCAL:"+finalName, hashBytes(data)); err != nil {
+	if err := h.upsertGeneratedAttachment(ctx, partID, rev, category, "LOCAL:"+finalName, docfiles.HashBytes(data)); err != nil {
 		return fmt.Errorf("Error saving attachment: %w", err)
 	}
 	return nil
