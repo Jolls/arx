@@ -20,7 +20,9 @@ func Target(root, name string) (string, error) {
 	target := filepath.Join(root, name)
 	absRoot, err1 := filepath.Abs(root)
 	absTarget, err2 := filepath.Abs(target)
-	if err1 != nil || err2 != nil || !resolvedInside(absRoot, absTarget) {
+	// absTarget == absRoot catches names Windows normalizes to root itself by
+	// stripping trailing dots/spaces (e.g. "...", ". .") (#554).
+	if err1 != nil || err2 != nil || absTarget == absRoot || !resolvedInside(absRoot, absTarget) {
 		return "", fmt.Errorf("invalid file name %q", name)
 	}
 	return target, nil

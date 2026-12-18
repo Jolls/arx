@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -852,8 +851,18 @@ func (h *Handler) loadAttachStepRecord(ctx context.Context, recordID int) (seria
 func (h *Handler) saveAttachResultFile(partNumber, serial string, recordID, testID int, ext string, data []byte, saveNoun string) (filename string, status int, msg string) {
 	// docfiles.SanitizeFileNamePart here must match the folder name the "imageURL" and
 	// "sanitizedPartNumber" template funcs build for display (render_tr.go), so
-	// both sides of the write/read path use the same folder.
-	dir := filepath.Join(h.cfg().ImageRoot, docfiles.SanitizeFileNamePart(partNumber))
+	// both sides of the write/read path use the same folder. Target refuses a
+	// part number that names IMAGE_ROOT itself or escapes it ("", ".", "..",
+	// or a symlinked folder) (#554).
+	dir, err := docfiles.Target(h.cfg().ImageRoot, docfiles.SanitizeFileNamePart(partNumber))
+	if err != nil {
+		// Target also fails when IMAGE_ROOT can't be resolved (offline share,
+		// permissions); report that as the IO error it is, not a bad part number.
+		if _, serr := os.Stat(h.cfg().ImageRoot); serr != nil {
+			return "", http.StatusInternalServerError, "Error opening image folder: " + serr.Error()
+		}
+		return "", http.StatusBadRequest, "Part number can't be used as an image folder name"
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", http.StatusInternalServerError, "Error creating image folder: " + err.Error()
 	}
