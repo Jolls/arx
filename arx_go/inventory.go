@@ -77,7 +77,7 @@ func (h *Handler) PartTransactions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !p.IsLotTracked {
+	if !p.IsLotTracked() {
 		lots = nil
 	} else if lotsErr != nil {
 		h.renderError(w, r, "Error retrieving lots: "+lotsErr.Error())
@@ -133,7 +133,7 @@ func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
 		// a brand-new one named on the spot (e.g. a cycle count finding stock that isn't
 		// part of any existing lot). Non-lot-tracked parts ignore both fields entirely.
 		var lotID *int
-		if p.IsLotTracked {
+		if p.IsLotTracked() {
 			lotStr := fv(r, "lot_id")
 			newLotNumber := fv(r, "new_lot_number")
 			switch {

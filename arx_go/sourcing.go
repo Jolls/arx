@@ -14,7 +14,6 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"arx/arx_go/models"
 	"arx/internal/parts"
 )
 
@@ -26,7 +25,7 @@ func (h *Handler) PartSourcing(w http.ResponseWriter, r *http.Request) {
 	var units []parts.UOM
 	var manufacturers []parts.Manufacturer
 	var pricesBySupplier map[int][]parts.Price
-	var attsByLink map[int][]models.Attachment
+	var attsByLink map[int][]parts.Attachment
 	data, _, ok := h.partTab(w, r, "suppliers", func(ctx context.Context, pid int) (err error) {
 		return parallel(ctx,
 			func(ctx context.Context) error {
@@ -188,7 +187,7 @@ type digikeyPreparedFile struct {
 // SQL transaction anyway, so there's no reason to hold a transaction open
 // across them. Returns the part it had to look up (for buildAttachmentFileName),
 // or nil if neither dk_import_datasheet nor dk_import_photo was requested.
-func (h *Handler) prepareDigiKeyFiles(ctx context.Context, r *http.Request, partID int) (files []digikeyPreparedFile, part *models.Part, err error) {
+func (h *Handler) prepareDigiKeyFiles(ctx context.Context, r *http.Request, partID int) (files []digikeyPreparedFile, part *parts.Part, err error) {
 	for _, imp := range []struct{ flag, urlField, category, defaultExt string }{
 		{"dk_import_datasheet", "dk_datasheet_url", "Datasheet", ".pdf"},
 		{"dk_import_photo", "dk_photo_url", "Photo", ".jpg"},

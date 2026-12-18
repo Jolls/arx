@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"arx/arx_go/models"
 	"arx/internal/parts"
 )
 
@@ -39,14 +38,14 @@ func (h *Handler) numberingDoc(ctx context.Context) (*parts.PartRef, error) {
 // loadBaseNumberConfig returns the configured base-number settings, falling
 // back to the built-in default when nothing is saved or the saved JSON is
 // unreadable.
-func (h *Handler) loadBaseNumberConfig(ctx context.Context) models.BaseNumberConfig {
+func (h *Handler) loadBaseNumberConfig(ctx context.Context) parts.BaseNumberConfig {
 	raw := h.appConfigGetOr(ctx, partNumberingKey, "")
 	if raw == "" {
-		return models.DefaultBaseNumberConfig()
+		return parts.DefaultBaseNumberConfig()
 	}
-	var cfg models.BaseNumberConfig
+	var cfg parts.BaseNumberConfig
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil || cfg.Separator == "" || cfg.Width <= 0 {
-		return models.DefaultBaseNumberConfig()
+		return parts.DefaultBaseNumberConfig()
 	}
 	return cfg
 }
@@ -69,7 +68,7 @@ func (h *Handler) nextBaseNumber(ctx context.Context) (string, error) {
 // suggestBaseNumber is the pure computation behind nextBaseNumber: parse the
 // configured segment out of each part number, then apply cfg.Mode to pick
 // the suggestion. Split out so it's testable without a DB.
-func suggestBaseNumber(cfg models.BaseNumberConfig, partNumbers []string) string {
+func suggestBaseNumber(cfg parts.BaseNumberConfig, partNumbers []string) string {
 	gapFill := cfg.Mode == "next_open_after"
 	var used map[int]bool
 	if gapFill {
@@ -149,7 +148,7 @@ func (h *Handler) SettingsPartNumberingSave(w http.ResponseWriter, r *http.Reque
 	if mode != "next_open_after" {
 		mode = "max_plus_one"
 	}
-	cfg := models.BaseNumberConfig{
+	cfg := parts.BaseNumberConfig{
 		Separator:    r.FormValue("separator"),
 		SegmentIndex: segmentIndex,
 		Width:        width,

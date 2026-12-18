@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"arx/arx_go/models"
+
+	"arx/internal/parts"
 )
 
 // newPartModalMarks are the quick-add modal's inputs, buttons and script (#503).
@@ -52,7 +53,7 @@ func TestNewPartForm_NoNewPartButton(t *testing.T) {
 	out := renderToString(t, newPartTemplate(t, "layout:parts/part_edit.html"), "layout",
 		coreLayoutFakeData(map[string]any{
 			"ActiveTab": "parts", "ActiveDetailTab": "edit", "IsNew": true,
-			"Part": models.Part{}, "Categories": []models.Category{},
+			"Part": parts.Part{}, "Categories": []parts.Category{},
 		}))
 	if !strings.Contains(out, "Create Part") {
 		t.Fatal("New Part form did not render")
@@ -70,7 +71,7 @@ func TestPartDetailTabs_NewPartButton(t *testing.T) {
 		"Back to Parts List": {},
 		"Back to PO 1":       {"NavBackURL": "/po/1", "NavBackLabel": "PO 1"},
 	} {
-		data["Part"] = models.Part{ID: 7}
+		data["Part"] = parts.Part{ID: 7}
 		data["ActiveDetailTab"] = "summary"
 		out := renderToString(t, tm, "part_detail_tabs", data)
 		link := strings.Index(out, back)

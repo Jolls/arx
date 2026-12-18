@@ -24,7 +24,6 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"arx/arx_go/models"
 	"arx/internal/attachments"
 	"arx/internal/inventory"
 	"arx/internal/parts"
@@ -34,21 +33,21 @@ import (
 
 // ── Shared helpers ──────────────────────────────────────────────────────────
 
-func (h *Handler) fetchPartBasic(ctx context.Context, id int) (models.Part, error) {
+func (h *Handler) fetchPartBasic(ctx context.Context, id int) (parts.Part, error) {
 	// the thumbnail subquery rides this one query (rather than a separate
 	// round-trip) since fetchPartBasic backs every part detail-tab page (#56).
 	b, err := h.parts().GetPartBasic(ctx, id, thumbnailCategory)
 	if err != nil {
-		return models.Part{}, err
+		return parts.Part{}, err
 	}
-	p := models.Part{ID: b.ID, PartNumber: b.PartNumber, Description: b.Description, Category: b.Category,
+	p := parts.Part{ID: b.ID, PartNumber: b.PartNumber, Description: b.Description, Category: b.Category,
 		HasBOM: b.HasBOM, PrimaryAttachmentID: b.PrimaryAttachmentID, StockOnHand: b.StockOnHand,
-		TrackingMode: b.TrackingMode, IsLotTracked: models.TracksLots(b.TrackingMode)}
+		TrackingMode: b.TrackingMode}
 	if urlutil.IsLocalFile(b.ThumbFile) {
 		p.ThumbnailURL = urlutil.LocalFileURL(b.ThumbFile, "/local/")
 	}
 	if b.PrimaryAttID != nil {
-		p.PrimaryAtt = &models.Attachment{ID: *b.PrimaryAttID, FileName: b.PrimaryAttFileName,
+		p.PrimaryAtt = &parts.Attachment{ID: *b.PrimaryAttID, FileName: b.PrimaryAttFileName,
 			Category: b.PrimaryAttCategory, PartRevision: b.PrimaryAttRevision}
 	}
 	return p, nil
@@ -60,7 +59,7 @@ func (h *Handler) fetchPartBasic(ctx context.Context, id int) (models.Part, erro
 // hidden in the UI for categories that don't apply, but the routes stay
 // reachable by direct URL. Sections not listed here
 // (details, edit, where-used, attachments) apply to every category.
-func tabVisible(p models.Part, detailTab string) bool {
+func tabVisible(p parts.Part, detailTab string) bool {
 	switch detailTab {
 	case "bom":
 		return p.ShowBOM()
@@ -174,7 +173,7 @@ func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
 	// Independent reads (#426); p is read-only until parallel returns. Failures leave a card
 	// empty rather than failing the page, so every branch returns nil.
 	var (
-		primaryAtt   *models.Attachment
+		primaryAtt   *parts.Attachment
 		partAtts     []attachments.PartAttachment
 		prefPrice    *decimal.Decimal
 		recentPOs    []parts.RecentPO
@@ -246,9 +245,9 @@ func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
 		},
 	)
 
-	var topAtts, photoAtts []models.Attachment
+	var topAtts, photoAtts []parts.Attachment
 	for _, a := range partAtts {
-		att := models.Attachment{ID: a.ID, FileName: a.FileName, Category: a.Category, PartRevision: a.PartRevision, OrderID: a.SortOrder}
+		att := parts.Attachment{ID: a.ID, FileName: a.FileName, Category: a.Category, PartRevision: a.PartRevision, OrderID: a.SortOrder}
 		if (p.PrimaryAttachmentID == nil || att.ID != *p.PrimaryAttachmentID) && len(topAtts) < 5 {
 			topAtts = append(topAtts, att)
 		}
@@ -328,7 +327,7 @@ func (h *Handler) newPartFormLookups(ctx context.Context) (units []parts.UOM, do
 // ── PartsNew — GET /parts/new ───────────────────────────────────────────────
 
 func (h *Handler) PartsNew(w http.ResponseWriter, r *http.Request) {
-	p := models.Part{
+	p := parts.Part{
 		PartNumber:  r.URL.Query().Get("part_number"),
 		Description: r.URL.Query().Get("description"),
 	}
@@ -384,7 +383,7 @@ func (h *Handler) PartsCreate(w http.ResponseWriter, r *http.Request) {
 			}))
 		return
 	}
-	newID, err := h.parts().CreatePart(r.Context(), partInput(partFromForm(r)), h.userNow(r))
+	newID, err := h.parts().CreatePart(r.Context(), partFromForm(r), h.userNow(r))
 	if err != nil {
 		units, doc := h.newPartFormLookups(r.Context())
 		h.render(w, r, "parts/part_edit.html", dupContext(r, map[string]any{
@@ -472,7 +471,7 @@ func (h *Handler) PartUpdate(w http.ResponseWriter, r *http.Request) {
 		h.renderPartEditError(w, r, "Part Number is required")
 		return
 	}
-	in := partInput(partFromForm(r))
+	in := partFromForm(r)
 	in.ID = id
 	if err := h.parts().UpdatePart(r.Context(), in, h.userNow(r)); err != nil {
 		h.renderPartEditError(w, r, "Error saving part: "+err.Error())
@@ -531,9 +530,8 @@ func trackingModeFromForm(r *http.Request) string {
 }
 
 // partFromForm rebuilds a Part struct from POST form values (for re-displaying on error).
-func partFromForm(r *http.Request) models.Part {
-	mode := trackingModeFromForm(r)
-	p := models.Part{
+func partFromForm(r *http.Request) parts.Part {
+	p := parts.Part{
 		PartNumber: fv(r, "part_number"), Revision: fv(r, "revision"),
 		Description: fv(r, "description"), Detail: fv(r, "detail"), Category: fv(r, "category"),
 		ReleaseStatus: releaseStatusOrUnderReview(fv(r, "release_status")), IsActive: activeFromStatus(r),
@@ -542,8 +540,7 @@ func partFromForm(r *http.Request) models.Part {
 		UserField4: fv(r, "user_field_4"), UserField5: fv(r, "user_field_5"), UserField6: fv(r, "user_field_6"),
 		UserField7: fv(r, "user_field_7"), UserField8: fv(r, "user_field_8"), UserField9: fv(r, "user_field_9"),
 		UserField10:  fv(r, "user_field_10"),
-		TrackingMode: mode,
-		IsLotTracked: models.TracksLots(mode),
+		TrackingMode: trackingModeFromForm(r),
 	}
 	if v := fv(r, "current_cost"); v != "" {
 		if c, err := parseDecimal(v); err == nil {
@@ -564,35 +561,13 @@ func partFromForm(r *http.Request) models.Part {
 }
 
 // fetchPartFull fetches the whole part row: the detail page and the edit form.
-func (h *Handler) fetchPartFull(ctx context.Context, id int) (models.Part, error) {
+func (h *Handler) fetchPartFull(ctx context.Context, id int) (parts.Part, error) {
 	p, err := h.parts().GetPart(ctx, id)
 	if err != nil {
-		return models.Part{}, err
+		return parts.Part{}, err
 	}
-	return models.Part{ID: p.ID, PartNumber: p.PartNumber, Revision: p.Revision, Description: p.Description,
-		Detail: p.Detail, Category: p.Category, HasBOM: p.HasBOM,
-		ReleaseStatus: releaseStatusOrUnderReview(p.ReleaseStatus), IsActive: p.IsActive,
-		RequestedBy: p.RequestedBy, Notes: p.Notes, CreatedDate: p.CreatedDate, ModifiedDate: p.ModifiedDate,
-		PrimaryAttachmentID: p.PrimaryAttachmentID, CurrentCost: p.CurrentCost, LastRollupCost: p.LastRollupCost,
-		LastRollupAt: p.LastRollupAt, AttachmentCount: p.AttachmentCount, POLineCount: p.POLineCount,
-		UnitID: p.UnitID, UnitAbbr: p.UnitAbbr, StockOnHand: p.StockOnHand, ReorderMin: p.ReorderMin,
-		DefaultSupplierID: p.DefaultSupplierID, DefaultSupplierName: p.DefaultSupplierName, PriceID: p.PriceID,
-		PriceEa: p.PriceEa, PriceSupplierName: p.PriceSupplierName,
-		TrackingMode: p.TrackingMode, IsLotTracked: models.TracksLots(p.TrackingMode),
-		UserField1: p.UserField1, UserField2: p.UserField2, UserField3: p.UserField3, UserField4: p.UserField4,
-		UserField5: p.UserField5, UserField6: p.UserField6, UserField7: p.UserField7, UserField8: p.UserField8,
-		UserField9: p.UserField9, UserField10: p.UserField10}, nil
-}
-
-// partInput is the create/update input for the editable fields of p (from partFromForm).
-func partInput(p models.Part) parts.Part {
-	return parts.Part{PartNumber: p.PartNumber, Revision: p.Revision, Description: p.Description,
-		Detail: p.Detail, Category: p.Category, ReleaseStatus: p.ReleaseStatus, IsActive: p.IsActive,
-		RequestedBy: p.RequestedBy, Notes: p.Notes, UnitID: p.UnitID, CurrentCost: p.CurrentCost,
-		ReorderMin: p.ReorderMin, TrackingMode: p.TrackingMode,
-		UserField1: p.UserField1, UserField2: p.UserField2, UserField3: p.UserField3, UserField4: p.UserField4,
-		UserField5: p.UserField5, UserField6: p.UserField6, UserField7: p.UserField7, UserField8: p.UserField8,
-		UserField9: p.UserField9, UserField10: p.UserField10}
+	p.ReleaseStatus = releaseStatusOrUnderReview(p.ReleaseStatus)
+	return p, nil
 }
 
 // ── Detail-tab handlers ────────────────────────────────────────────────────────
@@ -624,15 +599,15 @@ func bomLeafCost(childHasBOM bool, lastRollupCost decimal.Decimal, preferredPric
 // fetchBOMItems returns partID's BOM rows, with line costs, and their total, shared by the
 // read-only BOM view (PartBOM), its lazy-loaded children endpoint
 // (APIPartBOMChildren), the BOM editor and the CSV export.
-func (h *Handler) fetchBOMItems(ctx context.Context, partID int) ([]models.BOMItem, decimal.Decimal, error) {
+func (h *Handler) fetchBOMItems(ctx context.Context, partID int) ([]parts.BOMItem, decimal.Decimal, error) {
 	lines, err := h.parts().ListBOMLines(ctx, partID)
 	if err != nil {
 		return nil, decimal.Zero, err
 	}
-	var items []models.BOMItem
+	var items []parts.BOMItem
 	var bomTotal decimal.Decimal
 	for _, l := range lines {
-		item := models.BOMItem{ID: l.ID, LineNumber: l.LineNumber, Qty: l.Qty, ComponentPartID: l.ComponentPartID,
+		item := parts.BOMItem{ID: l.ID, LineNumber: l.LineNumber, Qty: l.Qty, ComponentPartID: l.ComponentPartID,
 			PartNumber: l.PartNumber, Description: l.Description, Revision: l.Revision, Category: l.Category,
 			CurrentCost: l.CurrentCost, AttachCount: l.AttachmentCount, POLineCount: l.POLineCount,
 			LastRollupCost: l.LastRollupCost, ChildHasBOM: l.HasBOM}
@@ -645,7 +620,7 @@ func (h *Handler) fetchBOMItems(ctx context.Context, partID int) ([]models.BOMIt
 }
 
 // partPrimaryAttachment resolves the part's primary attachment for the header bar; nil if unset or missing.
-func (h *Handler) partPrimaryAttachment(ctx context.Context, p models.Part) *models.Attachment {
+func (h *Handler) partPrimaryAttachment(ctx context.Context, p parts.Part) *parts.Attachment {
 	if p.PrimaryAttachmentID == nil {
 		return nil
 	}
@@ -653,11 +628,11 @@ func (h *Handler) partPrimaryAttachment(ctx context.Context, p models.Part) *mod
 	if err != nil {
 		return nil
 	}
-	return &models.Attachment{ID: a.ID, FileName: a.FileName, Category: a.Category, PartRevision: a.PartRevision}
+	return &parts.Attachment{ID: a.ID, FileName: a.FileName, Category: a.Category, PartRevision: a.PartRevision}
 }
 
 func (h *Handler) PartBOM(w http.ResponseWriter, r *http.Request) {
-	var items []models.BOMItem
+	var items []parts.BOMItem
 	var bomTotal decimal.Decimal
 	data, p, ok := h.partTab(w, r, "bom", func(ctx context.Context, pid int) (err error) {
 		items, bomTotal, err = h.fetchBOMItems(ctx, pid)
@@ -681,12 +656,7 @@ func (h *Handler) PartWhereUsed(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var items []models.BOMItem
-	for _, u := range used {
-		items = append(items, models.BOMItem{LineNumber: u.LineNumber, Qty: u.Qty, ParentPartID: u.ParentPartID,
-			PartNumber: u.PartNumber, Description: u.Description, Revision: u.Revision, Category: u.Category})
-	}
-	data["WhereUsedItems"] = items
+	data["WhereUsedItems"] = used
 	h.render(w, r, "parts/part_where_used.html", data)
 }
 
@@ -744,9 +714,9 @@ func (h *Handler) PartBOMEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error retrieving BOM: "+err.Error())
 		return
 	}
-	items := make([]models.BOMItem, len(edges))
+	items := make([]parts.BOMItem, len(edges))
 	for i, e := range edges {
-		items[i] = models.BOMItem{ID: e.ID, LineNumber: e.LineNumber, Qty: e.Qty, ComponentPartID: e.ComponentPartID,
+		items[i] = parts.BOMItem{ID: e.ID, LineNumber: e.LineNumber, Qty: e.Qty, ComponentPartID: e.ComponentPartID,
 			PartNumber: e.PartNumber, Description: e.Description}
 	}
 	p.LastRollupCost, p.LastRollupAt, _ = h.parts().GetPartRollup(r.Context(), p.ID)
@@ -1269,12 +1239,12 @@ func (h *Handler) renderPartAttachments(w http.ResponseWriter, r *http.Request, 
 
 // renderPartAttachmentsPage renders the attachments page for an already-loaded part (data from
 // partTab) and its attachment rows; shared by the GET tab and the POST re-render path.
-func (h *Handler) renderPartAttachmentsPage(w http.ResponseWriter, r *http.Request, data map[string]any, p models.Part,
+func (h *Handler) renderPartAttachmentsPage(w http.ResponseWriter, r *http.Request, data map[string]any, p parts.Part,
 	rows []attachments.PartAttachment, extra map[string]any) {
-	var atts []models.Attachment
+	var atts []parts.Attachment
 	nextOrderID := 1
 	for _, a := range rows {
-		att := models.Attachment{ID: a.ID, FileName: a.FileName, Category: a.Category,
+		att := parts.Attachment{ID: a.ID, FileName: a.FileName, Category: a.Category,
 			PartRevision: a.PartRevision, OrderID: a.SortOrder, Comment: a.Comment, VendorName: a.VendorName}
 		switch {
 		case a.SupplierPartID != nil:
@@ -1294,7 +1264,7 @@ func (h *Handler) renderPartAttachmentsPage(w http.ResponseWriter, r *http.Reque
 	if editID == "" {
 		editID = attIDFromExtra(extra, "ImportCollision", "DuplicateWarning")
 	}
-	var editingAtt *models.Attachment
+	var editingAtt *parts.Attachment
 	if editID != "" {
 		for i := range atts {
 			if fmt.Sprintf("%d", atts[i].ID) == editID {
@@ -1793,7 +1763,7 @@ type SupplierPriceGroup struct {
 	SupplierName string
 	AllInactive  bool
 	IsPreferred  bool // this supplier is the part's preferred source for cost rollup (#465)
-	Rows         []models.Price
+	Rows         []parts.PartPrice
 }
 
 func (h *Handler) PartPricing(w http.ResponseWriter, r *http.Request) {
@@ -1812,12 +1782,12 @@ func (h *Handler) PartPricing(w http.ResponseWriter, r *http.Request) {
 	seen := map[int]int{}
 	var groups []SupplierPriceGroup
 	for _, pp := range prices {
-		row := modelPrice(pp)
+		row := pp
 		if idx, ok := seen[pp.SupplierID]; ok {
 			groups[idx].Rows = append(groups[idx].Rows, row)
 		} else {
 			seen[pp.SupplierID] = len(groups)
-			groups = append(groups, SupplierPriceGroup{SupplierID: pp.SupplierID, SupplierName: pp.SupplierName, Rows: []models.Price{row}})
+			groups = append(groups, SupplierPriceGroup{SupplierID: pp.SupplierID, SupplierName: pp.SupplierName, Rows: []parts.PartPrice{row}})
 		}
 	}
 	for i := range groups {
@@ -1837,13 +1807,6 @@ func (h *Handler) PartPricing(w http.ResponseWriter, r *http.Request) {
 
 // ── Price CRUD ───────────────────────────────────────────────────────────────
 
-// modelPrice maps a price row to the pricing templates' model.
-func modelPrice(pp parts.PartPrice) models.Price {
-	sid := pp.SupplierID
-	return models.Price{ID: pp.ID, SupplierID: &sid, PriceEA: pp.PriceEA, PricePack: pp.PricePack,
-		PackSize: pp.PackSize, IsActive: pp.IsActive, EffectiveDate: pp.EffectiveDate, SupplierName: pp.SupplierName}
-}
-
 // isDuplicatePrice reports whether err is UQ_price_active_combo rejecting a
 // second active price for a supplier and pack size. Postgres folds the index
 // name to lowercase, so match case-insensitively.
@@ -1856,7 +1819,7 @@ func (h *Handler) PriceNew(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data["Price"] = models.Price{}
+	data["Price"] = parts.PartPrice{}
 	data["IsNew"] = true
 	h.render(w, r, "parts/part_pricing_form.html", data)
 }
@@ -1932,7 +1895,7 @@ func (h *Handler) PriceEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error retrieving price: "+err.Error())
 		return
 	}
-	data["Price"] = modelPrice(pp)
+	data["Price"] = pp
 	data["IsNew"] = false
 	h.render(w, r, "parts/part_pricing_form.html", data)
 }
@@ -2554,7 +2517,7 @@ func (h *Handler) saveGeneratedAttachment(ctx context.Context, partID int, rev, 
 // unlike the rest of the DigiKey import this is best-effort: a failure here
 // must not undo a supplier link that already saved successfully, so it only
 // logs instead of surfacing an error to the user.
-func (h *Handler) generateThumbnailFromPhoto(ctx context.Context, partID int, part models.Part, photoData []byte) {
+func (h *Handler) generateThumbnailFromPhoto(ctx context.Context, partID int, part parts.Part, photoData []byte) {
 	if h.cfg().DocControlRoot == "" {
 		return
 	}

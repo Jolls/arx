@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"arx/arx_go/models"
 	"arx/internal/attachments"
+	"arx/internal/parts"
 	"arx/internal/urlutil"
 )
 
@@ -650,12 +650,12 @@ func (h *Handler) resolveVendorScope(ctx context.Context, partID int, token stri
 // fetchAttachmentsByVendor returns a part's active attachments that are scoped to a vendor
 // link, keyed by that link's id, for the Suppliers / Mfg Parts tabs (#56). col is one of
 // supplierScopeCol / mfgScopeCol.
-func (h *Handler) fetchAttachmentsByVendor(r *http.Request, partID int, col string) map[int][]models.Attachment {
+func (h *Handler) fetchAttachmentsByVendor(r *http.Request, partID int, col string) map[int][]parts.Attachment {
 	atts, err := h.attachments().ListPartAttachments(r.Context(), partID)
 	if err != nil {
 		return nil
 	}
-	out := map[int][]models.Attachment{}
+	out := map[int][]parts.Attachment{}
 	for _, a := range atts {
 		vendorID := a.SupplierPartID
 		if col == mfgScopeCol {
@@ -664,7 +664,7 @@ func (h *Handler) fetchAttachmentsByVendor(r *http.Request, partID int, col stri
 		if vendorID == nil {
 			continue
 		}
-		out[*vendorID] = append(out[*vendorID], models.Attachment{
+		out[*vendorID] = append(out[*vendorID], parts.Attachment{
 			ID: a.ID, FileName: a.FileName, Category: a.Category, PartRevision: a.PartRevision})
 	}
 	return out

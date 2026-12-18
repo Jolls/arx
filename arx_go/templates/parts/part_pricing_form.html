@@ -20,7 +20,7 @@
                            data-typeahead="supplier" data-typeahead-id="supplier_id"
                            value="{{.Price.SupplierName}}" placeholder="Required — type to search…" autocomplete="off">
                     <input type="hidden" id="supplier_id" name="supplier_id"
-                           value="{{if .Price.SupplierID}}{{derefInt .Price.SupplierID}}{{end}}">
+                           value="{{if .Price.SupplierID}}{{.Price.SupplierID}}{{end}}">
                 </div>
             </div>
             <div class="detail-row">

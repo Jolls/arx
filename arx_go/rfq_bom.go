@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strconv"
 
-	"arx/arx_go/models"
 	"arx/internal/contacts"
+	"arx/internal/parts"
 	"arx/internal/purchasing"
 
 	"github.com/shopspring/decimal"
@@ -296,7 +296,7 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 
 // insertBOMRFQ inserts one RFQ (status 'rfq', its own sequence number, group =
 // itself) for supplier group g, with its lines and status-history row.
-func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup, lines []rfqLine, root models.Part, po purchasing.PO) (string, error) {
+func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup, lines []rfqLine, root parts.Part, po purchasing.PO) (string, error) {
 	ctx := r.Context()
 	// #432: pur/contactsSvc are tx-backed so these reads don't need a second pool
 	// connection while this handler's own save transaction is open.

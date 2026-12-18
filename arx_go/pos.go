@@ -20,7 +20,6 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"arx/arx_go/models"
 	"arx/internal/contacts"
 	"arx/internal/inventory"
 	"arx/internal/parts"
@@ -1481,7 +1480,7 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 				// (#687); lot_description records the PO as provenance. vendor_lot_number
 				// is captured per line.
 				var lotID *int
-				if models.TracksLots(items[i].TrackingMode) {
+				if parts.TracksLots(items[i].TrackingMode) {
 					vendorLot := fv(r, fmt.Sprintf("vlot[%d]", polID))
 					id, err := inventory.New(tx).CreateLot(r.Context(), *items[i].PartID,
 						inventory.LotCreate{VendorLot: vendorLot, Description: "PO " + num}, &polID)

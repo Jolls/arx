@@ -12,6 +12,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"arx/arx_go/models"
+	"arx/internal/parts"
 	"arx/internal/urlutil"
 )
 
@@ -78,7 +79,7 @@ func coreTemplateFuncs() template.FuncMap {
 			}
 			return *d
 		},
-		"tracksLots": models.TracksLots,
+		"tracksLots": parts.TracksLots,
 		"derefInt": func(i *int) int {
 			if i == nil {
 				return 0

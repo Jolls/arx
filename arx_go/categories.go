@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"arx/arx_go/models"
 	"arx/internal/parts"
 )
 
@@ -17,7 +16,7 @@ import (
 // render path stays DB-free, falling back to the built-in defaults when no DB
 // is connected or the read fails. Safe to call when db is nil.
 func (h *Handler) loadPartCategories(ctx context.Context) {
-	cats := models.DefaultCategories()
+	cats := parts.DefaultCategories()
 	if h.database() != nil {
 		if rows, err := h.fetchPartCategories(ctx); err != nil {
 			log.Printf("warning: could not load part categories: %v", err)
@@ -28,30 +27,9 @@ func (h *Handler) loadPartCategories(ctx context.Context) {
 	h.update(func(s *runtimeState) { s.partCategories = cats })
 }
 
-// modelCategory and serviceCategory convert between the parts service's flat
-// Category and models.Category (which embeds CategoryTabs).
-func modelCategory(c parts.Category) models.Category {
-	return models.Category{Code: c.Code, Label: c.Label, Purchased: c.Purchased, CategoryTabs: models.CategoryTabs{
-		BOM: c.BOM, Orders: c.Orders, Pricing: c.Pricing, MfgParts: c.MfgParts, Suppliers: c.Suppliers, Inventory: c.Inventory,
-	}}
-}
-
-func serviceCategory(c models.Category) parts.Category {
-	return parts.Category{Code: c.Code, Label: c.Label, Purchased: c.Purchased,
-		BOM: c.BOM, Orders: c.Orders, Pricing: c.Pricing, MfgParts: c.MfgParts, Suppliers: c.Suppliers, Inventory: c.Inventory}
-}
-
 // fetchPartCategories reads part_category in editor order (#194).
-func (h *Handler) fetchPartCategories(ctx context.Context) ([]models.Category, error) {
-	cs, err := h.parts().ListCategories(ctx)
-	if err != nil {
-		return nil, err
-	}
-	cats := make([]models.Category, 0, len(cs))
-	for _, c := range cs {
-		cats = append(cats, modelCategory(c))
-	}
-	return cats, nil
+func (h *Handler) fetchPartCategories(ctx context.Context) ([]parts.Category, error) {
+	return h.parts().ListCategories(ctx)
 }
 
 // categoriesInUse lists, sorted, the used codes that keep would remove.
@@ -68,20 +46,16 @@ func categoriesInUse(usage map[string]int, keep map[string]bool) []string {
 
 // savePartCategories upserts cats (in order) and deletes codes not in cats, in
 // one transaction. FK_part_category rejects deleting a code a part still uses.
-func (h *Handler) savePartCategories(ctx context.Context, cats []models.Category) error {
+func (h *Handler) savePartCategories(ctx context.Context, cats []parts.Category) error {
 	return h.inTx(ctx, func(tx *txLogger) error {
-		svcCats := make([]parts.Category, 0, len(cats))
-		for _, c := range cats {
-			svcCats = append(svcCats, serviceCategory(c))
-		}
-		return parts.New(tx).SaveCategories(ctx, svcCats)
+		return parts.New(tx).SaveCategories(ctx, cats)
 	})
 }
 
 // applyCategoryTabs resolves p.Category against the configured categories and
 // sets p.Tabs, which the part_detail_tabs partial uses to show/hide detail tabs.
-func (h *Handler) applyCategoryTabs(ctx context.Context, p *models.Part) {
-	p.Tabs = models.TabsForCategory(h.st().partCategories, p.Category)
+func (h *Handler) applyCategoryTabs(ctx context.Context, p *parts.Part) {
+	p.Tabs = parts.TabsForCategory(h.st().partCategories, p.Category)
 }
 
 // SettingsCategoriesSave persists the part-category editor table to the
@@ -97,7 +71,7 @@ func (h *Handler) SettingsCategoriesSave(w http.ResponseWriter, r *http.Request)
 		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": msg}))
 	}
 	n, _ := strconv.Atoi(r.FormValue("cat_count"))
-	var cats []models.Category
+	var cats []parts.Category
 	seen := map[string]bool{}
 	for i := range n {
 		code := strings.ToUpper(strings.TrimSpace(r.FormValue("code_" + strconv.Itoa(i))))
@@ -105,16 +79,18 @@ func (h *Handler) SettingsCategoriesSave(w http.ResponseWriter, r *http.Request)
 			continue
 		}
 		seen[code] = true
-		cats = append(cats, models.Category{
+		cats = append(cats, parts.Category{
 			Code:      code,
 			Label:     strings.TrimSpace(r.FormValue("label_" + strconv.Itoa(i))),
 			Purchased: r.FormValue("purchased_"+strconv.Itoa(i)) == "1",
-			BOM:       r.FormValue("bom_"+strconv.Itoa(i)) == "1",
-			Orders:    r.FormValue("orders_"+strconv.Itoa(i)) == "1",
-			Pricing:   r.FormValue("pricing_"+strconv.Itoa(i)) == "1",
-			MfgParts:  r.FormValue("mfgparts_"+strconv.Itoa(i)) == "1",
-			Suppliers: r.FormValue("suppliers_"+strconv.Itoa(i)) == "1",
-			Inventory: r.FormValue("inventory_"+strconv.Itoa(i)) == "1",
+			CategoryTabs: parts.CategoryTabs{
+				BOM:       r.FormValue("bom_"+strconv.Itoa(i)) == "1",
+				Orders:    r.FormValue("orders_"+strconv.Itoa(i)) == "1",
+				Pricing:   r.FormValue("pricing_"+strconv.Itoa(i)) == "1",
+				MfgParts:  r.FormValue("mfgparts_"+strconv.Itoa(i)) == "1",
+				Suppliers: r.FormValue("suppliers_"+strconv.Itoa(i)) == "1",
+				Inventory: r.FormValue("inventory_"+strconv.Itoa(i)) == "1",
+			},
 		})
 	}
 	if len(cats) == 0 {

@@ -13,7 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"arx/arx_go/models"
+
+	"arx/internal/parts"
 )
 
 // withRestoredPartCategories snapshots the part_category rows and restores them
@@ -52,7 +53,7 @@ func postCategoriesSave(vals url.Values) *http.Request {
 }
 
 // categoryFormValues encodes cats as the indexed rows the Settings editor posts.
-func categoryFormValues(cats []models.Category) url.Values {
+func categoryFormValues(cats []parts.Category) url.Values {
 	vals := url.Values{"cat_count": {strconv.Itoa(len(cats))}}
 	flag := func(b bool) string {
 		if b {
@@ -77,7 +78,7 @@ func categoryFormValues(cats []models.Category) url.Values {
 
 // withExtraCategory returns the default categories as form rows plus one more.
 func withExtraCategory(code, label string, extra map[string]string) url.Values {
-	defaults := models.DefaultCategories()
+	defaults := parts.DefaultCategories()
 	vals := categoryFormValues(defaults)
 	n := strconv.Itoa(len(defaults))
 	vals.Set("cat_count", strconv.Itoa(len(defaults)+1))
@@ -90,9 +91,9 @@ func withExtraCategory(code, label string, extra map[string]string) url.Values {
 }
 
 // defaultCategoriesWithout returns the default categories minus code.
-func defaultCategoriesWithout(code string) []models.Category {
-	var cats []models.Category
-	for _, c := range models.DefaultCategories() {
+func defaultCategoriesWithout(code string) []parts.Category {
+	var cats []parts.Category
+	for _, c := range parts.DefaultCategories() {
 		if c.Code != code {
 			cats = append(cats, c)
 		}
@@ -101,7 +102,7 @@ func defaultCategoriesWithout(code string) []models.Category {
 }
 
 // readPersistedCategories reads part_category directly (bypassing the cache).
-func readPersistedCategories(t *testing.T, h *Handler) []models.Category {
+func readPersistedCategories(t *testing.T, h *Handler) []parts.Category {
 	t.Helper()
 	rows, err := h.queryContext(context.Background(),
 		`SELECT code, label, is_purchased, is_bom_visible, is_orders_visible, is_pricing_visible,
@@ -111,9 +112,9 @@ func readPersistedCategories(t *testing.T, h *Handler) []models.Category {
 		t.Fatalf("SELECT part_category: %v", err)
 	}
 	defer rows.Close()
-	cats := []models.Category{}
+	cats := []parts.Category{}
 	for rows.Next() {
-		var c models.Category
+		var c parts.Category
 		if err := rows.Scan(&c.Code, &c.Label, &c.Purchased, &c.BOM, &c.Orders, &c.Pricing,
 			&c.MfgParts, &c.Suppliers, &c.Inventory); err != nil {
 			t.Fatal(err)
@@ -131,8 +132,8 @@ func TestIntegration_SettingsCategoriesSave_PersistsRows(t *testing.T) {
 	withRestoredPartCategories(t, h)
 
 	vals := withExtraCategory(" tst1 ", "  Test One  ", map[string]string{"bom": "1", "inventory": "1", "pricing": "0"})
-	want := append(models.DefaultCategories(), models.Category{Code: "TST1", Label: "Test One",
-		CategoryTabs: models.CategoryTabs{BOM: true, Inventory: true}})
+	want := append(parts.DefaultCategories(), parts.Category{Code: "TST1", Label: "Test One",
+		CategoryTabs: parts.CategoryTabs{BOM: true, Inventory: true}})
 
 	rec := httptest.NewRecorder()
 	h.SettingsCategoriesSave(rec, postCategoriesSave(vals))
@@ -156,7 +157,7 @@ func TestIntegration_SettingsCategoriesSave_DropsEmptyAndDuplicateCodeRows(t *te
 	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 
-	defaults := models.DefaultCategories()
+	defaults := parts.DefaultCategories()
 	vals := categoryFormValues(defaults)
 	n, m := strconv.Itoa(len(defaults)), strconv.Itoa(len(defaults)+1)
 	vals.Set("cat_count", strconv.Itoa(len(defaults)+2))
@@ -194,7 +195,7 @@ func TestIntegration_SettingsCategoriesSave_RejectsRemovingInUse(t *testing.T) {
 			t.Errorf("body missing %q", want)
 		}
 	}
-	if got := readPersistedCategories(t, h); !reflect.DeepEqual(got, models.DefaultCategories()) {
+	if got := readPersistedCategories(t, h); !reflect.DeepEqual(got, parts.DefaultCategories()) {
 		t.Errorf("part_category changed on rejected save: %+v", got)
 	}
 	if got := h.st().partCategories; !reflect.DeepEqual(got, before) {
@@ -213,7 +214,7 @@ func TestIntegration_SettingsCategoriesSave_RejectsEmpty(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "At least one part category is required.") {
 		t.Errorf("status %d, want 200 with the empty-list error", rec.Code)
 	}
-	if got := readPersistedCategories(t, h); !reflect.DeepEqual(got, models.DefaultCategories()) {
+	if got := readPersistedCategories(t, h); !reflect.DeepEqual(got, parts.DefaultCategories()) {
 		t.Errorf("part_category changed on rejected save: %+v", got)
 	}
 }
@@ -225,8 +226,8 @@ func TestIntegration_SettingsCategoriesSave_ReordersAndUpdatesExisting(t *testin
 	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 
-	defaults := models.DefaultCategories()
-	var want []models.Category
+	defaults := parts.DefaultCategories()
+	var want []parts.Category
 	for i := len(defaults) - 1; i >= 0; i-- {
 		c := defaults[i]
 		if c.Code == "OPS" {
@@ -256,9 +257,9 @@ func TestIntegration_SettingsCategoriesSave_RemovesUnusedCategory(t *testing.T) 
 	h.SettingsCategoriesSave(rec, postCategoriesSave(withExtraCategory("ZZR", "Removable", nil)))
 	assert302(t, "SettingsCategoriesSave (add)", rec)
 	rec = httptest.NewRecorder()
-	h.SettingsCategoriesSave(rec, postCategoriesSave(categoryFormValues(models.DefaultCategories())))
+	h.SettingsCategoriesSave(rec, postCategoriesSave(categoryFormValues(parts.DefaultCategories())))
 	assert302(t, "SettingsCategoriesSave (remove)", rec)
-	if got := readPersistedCategories(t, h); !reflect.DeepEqual(got, models.DefaultCategories()) {
+	if got := readPersistedCategories(t, h); !reflect.DeepEqual(got, parts.DefaultCategories()) {
 		t.Errorf("persisted part_category = %+v, want the defaults", got)
 	}
 }
@@ -304,12 +305,12 @@ func TestIntegration_SavePartCategories_RollsBackOnDeleteFailure(t *testing.T) {
 	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 
-	cats := append(defaultCategoriesWithout("BUY"), models.Category{Code: "ZZF", Label: "Rollback Probe"})
+	cats := append(defaultCategoriesWithout("BUY"), parts.Category{Code: "ZZF", Label: "Rollback Probe"})
 	err := h.savePartCategories(context.Background(), cats)
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "fk_part_category") {
 		t.Fatalf("savePartCategories err = %v, want an fk_part_category violation", err)
 	}
-	if got := readPersistedCategories(t, h); !reflect.DeepEqual(got, models.DefaultCategories()) {
+	if got := readPersistedCategories(t, h); !reflect.DeepEqual(got, parts.DefaultCategories()) {
 		t.Errorf("part_category changed after failed save: %+v", got)
 	}
 }
@@ -402,11 +403,11 @@ func TestIntegration_SettingsAttachmentCategoriesSave_PersistsOrder(t *testing.T
 }
 
 // TestIntegration_PartCategories_SeedMatchesDefaults guards seed/model drift:
-// the categories loaded from the seeded DB equal models.DefaultCategories().
+// the categories loaded from the seeded DB equal parts.DefaultCategories().
 func TestIntegration_PartCategories_SeedMatchesDefaults(t *testing.T) {
 	h := liveHandler(t)
 	h.loadPartCategories(context.Background())
-	if got, want := h.st().partCategories, models.DefaultCategories(); !reflect.DeepEqual(got, want) {
+	if got, want := h.st().partCategories, parts.DefaultCategories(); !reflect.DeepEqual(got, want) {
 		t.Errorf("loaded part categories = %+v, want DefaultCategories %+v", got, want)
 	}
 }

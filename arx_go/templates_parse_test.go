@@ -525,7 +525,7 @@ func TestInventoryRowTemplatesRender(t *testing.T) {
 		{NodeType: "lot", ID: 8302, Number: "L-2", VendorLot: "V-2", Notes: "n", PartID: 3012, PartNumber: "RAW-2", PartDescription: "Raw", IsVendorLot: true, Qty: decimal.NewFromInt(4), Depth: 0},
 		{NodeType: "unit", ID: 8503, Number: "SN-5", PartID: 3005, PartNumber: "ASM-5", Qty: decimal.NewFromInt(1), Depth: 1},
 	}
-	part := models.Part{ID: 3013, PartNumber: "ASM-3", Description: "Assembly"}
+	part := parts.Part{ID: 3013, PartNumber: "ASM-3", Description: "Assembly"}
 	base := func(extra map[string]any) map[string]any {
 		data := map[string]any{"ActiveTab": "parts", "ActiveDetailTab": "lots", "UserLoc": time.UTC, "Part": part,
 			"TypeOptions": []string{"Acceptance"}, "TestMode": false}
@@ -559,7 +559,7 @@ func TestInventoryRowTemplatesRender(t *testing.T) {
 
 	// part_detail's Lots and Units cards range over RecentLots/RecentUnits.
 	detailPart := part
-	detailPart.IsLotTracked, detailPart.TrackingMode = true, "serial"
+	detailPart.TrackingMode = "lot_serial"
 	out := executeKeyed(t, "layout:parts/part_detail.html", "layout", base(map[string]any{
 		"ActiveDetailTab": "details", "Part": detailPart, "LotCount": 1, "UnitCount": 1,
 		"RecentLots": []inventory.LotRow{lot}, "RecentUnits": []inventory.UnitRow{unit},
@@ -630,7 +630,7 @@ func TestPurchasingPagesRender(t *testing.T) {
 			"Contact": contact, "POs": []contacts.PO{{Number: "5002", Role: "Supplier", Counterparty: "Acme Supply", Status: "sent", DateOrdered: &day, Total: d(13)}}},
 			[]string{"Sam Seller", `href="/po/5002"`, "Acme Supply", "13.00"}},
 		{"layout:parts/part_orders.html", map[string]any{"ActiveTab": "parts", "ActiveDetailTab": "orders",
-			"Part": models.Part{ID: 3005, PartNumber: "RAW-1"}, "TypeOptions": []string{},
+			"Part": parts.Part{ID: 3005, PartNumber: "RAW-1"}, "TypeOptions": []string{},
 			"OrderItems": []parts.PartOrder{{PONumber: "5002", SupplierName: "Acme Supply", SupplierID: 1001, Status: "sent", Qty: d(4), UnitCost: d(2.5), VendorPN: "VPN-1"}}},
 			[]string{`href="/po/5002"`, `href="/supplier/1001"`, "VPN-1"}},
 	}
@@ -638,5 +638,54 @@ func TestPurchasingPagesRender(t *testing.T) {
 		data := map[string]any{"TestMode": false, "UserLoc": time.UTC}
 		maps.Copy(data, c.data)
 		requireContains(t, c.key, executeKeyed(t, c.key, "layout", coreLayoutFakeData(data)), c.want...)
+	}
+}
+
+// TestPartPagesRender executes the part pages with the internal/parts types the handlers pass
+// (#523): the Part type and its template methods (Show*, IsLotTracked, UserFields*), the
+// embedded CategoryTabs, BOMItem, WhereUsed, PartPrice and Attachment, so a renamed field or a
+// moved method fails here rather than at render time.
+func TestPartPagesRender(t *testing.T) {
+	day := time.Date(2026, 5, 25, 0, 0, 0, 0, time.UTC)
+	sup, attID := 1001, 9101
+	cats := parts.DefaultCategories()
+	p := parts.Part{ID: 3005, PartNumber: "ASM-1001", Revision: "B", Description: "Drone", Category: "ASM", HasBOM: true,
+		ReleaseStatus: "A", IsActive: true, TrackingMode: "lot_serial", UserField1: "UF-ONE", ModifiedDate: &day,
+		StockOnHand: d(3), Tabs: parts.TabsForCategory(cats, "ASM"),
+		PrimaryAtt: &parts.Attachment{ID: attID, FileName: "https://example.com/d.pdf", Category: "Drawing"}}
+	price := parts.PartPrice{ID: 7, SupplierID: sup, SupplierName: "Acme Supply", PriceEA: dp(2.5), PackSize: dp(10), IsActive: true, EffectiveDate: &day}
+	cases := []struct {
+		page string
+		data map[string]any
+		want []string
+	}{
+		{"part_detail.html", map[string]any{"ActiveDetailTab": "summary", "PrimaryAtt": p.PrimaryAtt,
+			"TopAtts": []parts.Attachment{{ID: 9102, FileName: "https://example.com/spec.pdf", Category: "Spec"}}},
+			[]string{"ASM-1001", `href="/part/3005/bom"`, `href="/part/3005/lots"`, `href="/part/3005/units"`, `href="/part/3005/pricing"`, "https://example.com/spec.pdf"}},
+		{"part_details.html", map[string]any{"ActiveDetailTab": "details"},
+			[]string{"Drone", "UF-ONE"}},
+		{"part_edit.html", map[string]any{"ActiveDetailTab": "edit", "Categories": cats},
+			[]string{`value="ASM-1001"`, `name="user_field_1"`, `value="UF-ONE"`, "Assembly"}},
+		{"part_bom.html", map[string]any{"ActiveDetailTab": "bom", "BOMTotal": d(7.5), "BOMItems": []parts.BOMItem{
+			{ID: 1, LineNumber: 1, Qty: d(3), ComponentPartID: 3007, PartNumber: "RAW-7", Description: "Raw", LineUnitCost: d(2.5), LineExtCost: d(7.5), CostSource: "price"}}},
+			[]string{`href="/part/3007"`, "RAW-7", "7.50"}},
+		{"part_where_used.html", map[string]any{"ActiveDetailTab": "where-used", "WhereUsedItems": []parts.WhereUsed{
+			{LineNumber: 1, Qty: d(2), ParentPartID: 3013, PartNumber: "ASM-3", Description: "Top", Category: "ASM"}}},
+			[]string{`href="/part/3013"`, "ASM-3", "Top"}},
+		{"part_pricing.html", map[string]any{"ActiveDetailTab": "pricing", "PriceGroups": []SupplierPriceGroup{
+			{SupplierID: sup, SupplierName: "Acme Supply", IsPreferred: true, Rows: []parts.PartPrice{price}}}},
+			[]string{`href="/supplier/1001"`, "Acme Supply"}},
+		{"part_pricing_form.html", map[string]any{"ActiveDetailTab": "pricing", "Price": price},
+			[]string{`/part/3005/pricing/7`, `value="1001"`, "Acme Supply"}},
+		{"part_pricing_form.html", map[string]any{"ActiveDetailTab": "pricing", "IsNew": true, "Price": parts.PartPrice{}},
+			[]string{`action="/part/3005/pricing"`}},
+		{"part_attachments.html", map[string]any{"ActiveDetailTab": "attachments", "AttachmentCategoriesJSON": template.JS("[]"),
+			"Attachments": []parts.Attachment{{ID: attID, PartID: 3005, FileName: "https://example.com/d.pdf", Category: "Drawing", VendorScope: "s:1", VendorName: "Acme Supply"}}},
+			[]string{"https://example.com/d.pdf", "Drawing", "Acme Supply"}},
+	}
+	for _, c := range cases {
+		data := map[string]any{"ActiveTab": "parts", "Part": p, "TestMode": false, "UserLoc": time.UTC, "TypeOptions": []string{}}
+		maps.Copy(data, c.data)
+		requireContains(t, c.page, executeKeyed(t, "layout:parts/"+c.page, "layout", coreLayoutFakeData(data)), c.want...)
 	}
 }

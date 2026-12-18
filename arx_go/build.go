@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"arx/arx_go/models"
 	"arx/internal/inventory"
+	"arx/internal/parts"
 	"github.com/shopspring/decimal"
 )
 
@@ -50,13 +50,13 @@ func (h *Handler) loadBuildComponents(ctx context.Context, outputPartID int) ([]
 	}
 	var comps []buildComponent
 	for _, row := range rows {
-		if !models.TabsForCategory(h.st().partCategories, row.Category).Inventory {
+		if !parts.TabsForCategory(h.st().partCategories, row.Category).Inventory {
 			continue // non-stocked line (labor/doc/…) — not consumed from stock.
 		}
 		comps = append(comps, buildComponent{
 			PartID: row.ComponentPartID, PartNumber: row.PartNumber, Description: row.Description,
 			Category: row.Category, QtyPer: row.Qty, StockOnHand: row.StockOnHand,
-			IsLotTracked: models.TracksLots(row.TrackingMode),
+			IsLotTracked: parts.TracksLots(row.TrackingMode),
 		})
 	}
 	// Load each lot-tracked component's active lots for the picker.
@@ -151,7 +151,7 @@ func (h *Handler) loadBuildLines(ctx context.Context, inv *inventory.Service, pa
 	for _, l := range rows {
 		lines = append(lines, bomLine{
 			componentPartID: l.ComponentPartID, partNumber: l.PartNumber, qty: l.Qty,
-			category: l.Category, isLotTracked: models.TracksLots(l.TrackingMode),
+			category: l.Category, isLotTracked: parts.TracksLots(l.TrackingMode),
 		})
 	}
 	return lines, nil
@@ -164,7 +164,7 @@ func (h *Handler) loadBuildLines(ctx context.Context, inv *inventory.Service, pa
 func (h *Handler) collectLotPicks(r *http.Request, lines []bomLine) (map[int]int, string) {
 	lotPicks := map[int]int{}
 	for _, l := range lines {
-		if !l.isLotTracked || !models.TabsForCategory(h.st().partCategories, l.category).Inventory {
+		if !l.isLotTracked || !parts.TabsForCategory(h.st().partCategories, l.category).Inventory {
 			continue
 		}
 		lotID, err := strconv.Atoi(fv(r, fmt.Sprintf("lot[%d]", l.componentPartID)))
@@ -212,7 +212,7 @@ func (h *Handler) performBuild(r *http.Request, tx *txLogger, partID int, output
 	// go negative (matching manual adjustments). Non-stocked lines (OPS/TOOL/SVC/DOC)
 	// draw no stock, so no ledger row.
 	for _, l := range lines {
-		if !models.TabsForCategory(h.st().partCategories, l.category).Inventory {
+		if !parts.TabsForCategory(h.st().partCategories, l.category).Inventory {
 			continue
 		}
 		consumed := l.qty.Mul(qty)
@@ -274,7 +274,7 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	partID := p.ID
-	outputLotTracked := p.IsLotTracked
+	outputLotTracked := p.IsLotTracked()
 	if err := r.ParseForm(); err != nil {
 		h.renderError(w, r, "Error parsing form: "+err.Error())
 		return

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"arx/arx_go/models"
 	"arx/internal/inventory"
+	"arx/internal/parts"
 	"arx/internal/records"
 )
 
@@ -147,7 +147,7 @@ func (h *Handler) UnitNew(w http.ResponseWriter, r *http.Request) {
 	}
 	var lots []inventory.LotOption
 	var err error
-	if models.TracksLots(p.TrackingMode) {
+	if parts.TracksLots(p.TrackingMode) {
 		lots, err = h.inventory().ListActiveLots(r.Context(), p.ID)
 		if err != nil {
 			h.renderError(w, r, "Error retrieving lots: "+err.Error())

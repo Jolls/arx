@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 
-	"arx/arx_go/models"
 	"arx/internal/folderpick"
 	"arx/internal/parts"
 	arxbase "arx/internal/config"
@@ -139,7 +138,7 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 	var poReceiverName string
 	var poContactID, poReceiverID int
 	var attachmentCategories string
-	partNumbering := models.DefaultBaseNumberConfig()
+	partNumbering := parts.DefaultBaseNumberConfig()
 	var numberingDoc *parts.PartRef
 	var numberingDocErr error
 	// Signed out on a live connection (#401): the page renders only the connection

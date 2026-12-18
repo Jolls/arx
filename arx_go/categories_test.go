@@ -8,8 +8,9 @@ import (
 	"reflect"
 	"testing"
 
-	"arx/arx_go/models"
 	arxbase "arx/internal/config"
+
+	"arx/internal/parts"
 )
 
 // TestSettingsCategoriesSave_NoDatabaseRedirects covers the h.database() == nil
@@ -40,7 +41,7 @@ func TestLoadPartCategories_NoDatabaseUsesDefaults(t *testing.T) {
 	h := New(nil, &arxbase.Config{}, templatesFS, nil)
 	h.update(func(s *runtimeState) { s.partCategories = nil })
 	h.loadPartCategories(context.Background())
-	if got, want := h.st().partCategories, models.DefaultCategories(); !reflect.DeepEqual(got, want) {
+	if got, want := h.st().partCategories, parts.DefaultCategories(); !reflect.DeepEqual(got, want) {
 		t.Errorf("partCategories = %+v, want DefaultCategories", got)
 	}
 }
