@@ -78,16 +78,7 @@
   </tbody>
 </table>
 </div>
-<nav aria-label="Pagination" class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
-  <span class="pagination-info text-body-secondary"></span>
-  <ul class="pagination mb-0">
-    <li class="page-item"><button type="button" class="page-link page-nav prev" onclick="prevPage()">&#8592; Previous</button></li>
-    <li class="page-item"><button type="button" class="page-link page-nav next" onclick="nextPage()">Next &#8594;</button></li>
-  </ul>
-</nav>
-<p class="text-body-secondary" style="margin-top:15px; text-align:right;">
-  Total matching: <strong><span class="record-count">0</span></strong>
-</p>
+{{template "list_pager"}}
 
 <script>
 (function() {

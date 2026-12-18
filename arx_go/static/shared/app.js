@@ -638,6 +638,12 @@ function nextPage() {
     applyFilters(false);
 }
 
+document.addEventListener('click', e => {
+    const btn = e.target.closest('[data-page-nav]');
+    if (!btn) return;
+    if (btn.dataset.pageNav === 'prev') prevPage(); else nextPage();
+});
+
 function loadListRows() {
     const table = document.querySelector('table[data-rows-url]');
     if (!table) return;
