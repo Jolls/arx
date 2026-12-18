@@ -14,6 +14,7 @@ import (
 	"github.com/gorilla/sessions"
 
 	"arx/internal/appconfig"
+	"arx/internal/digikey"
 	"arx/internal/parts"
 	arxbase "arx/internal/config"
 	arxdb "arx/internal/db"
@@ -91,7 +92,7 @@ type Handler struct {
 	loginMu       sync.Mutex
 	loginAttempts map[string]*loginAttempt
 
-	digikeyToken digikeyTokenCache
+	dk           digikey.Client
 }
 
 // st returns the current runtime snapshot. A zero-value Handler (tests) yields

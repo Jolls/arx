@@ -1,7 +1,7 @@
 # DigiKey API User Agreement — reference pointer
 
-Reference note for the DigiKey integration added in #27 (`arx_go/digikey.go`, merged
-via PR #54). Last reviewed 2026-09-14.
+Reference note for the DigiKey integration added in #27 (merged via PR #54; the client
+lives in `internal/digikey` since #523). Last reviewed 2026-09-14.
 
 The agreement text is **not reproduced here**. It is DigiKey's copyrighted document and
 this repository's AGPL-3.0 licence does not cover it.
@@ -17,7 +17,7 @@ rather than quotation:
 - API access is granted for defined permitted purposes only; an internal purchasing
   application is one of them.
 - Catalogue data returned by the API is DigiKey's and carries its own usage
-  restrictions, which is why `arx_go/testdata/digikey_productdetails.json` is a
+  restrictions, which is why `internal/digikey/testdata/digikey_productdetails.json` is a
   synthetic fixture rather than a captured live response.
 - Credentials are per-registered-application. They belong in the app's configuration,
   never in this repository.

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.145] - 2026-12-17
+### Changed
+- The DigiKey API client moves from `arx_go/digikey.go` into `internal/digikey`: the OAuth2 token cache, the product lookup and the public-only datasheet/photo download, behind a `digikey.Client` whose zero value talks to DigiKey. The handler keeps only the "is DigiKey configured" check and the JSON response. New `httptest` tests cover token caching and early refresh, the request headers, and the 401, 404, 429 and 500 messages ([#523](https://github.com/Jolls/arx/issues/523))
+
 ## [0.8.144] - 2026-12-17
 ### Changed
 - The BOM cost engine moves from `arx_go/parts.go` into `internal/parts/cost.go`: the per-line leaf cost, the memoized cost rollup and the qty-break-aware cost to build N, now `parts.LeafCost`, `Service.RollupCost` and `Service.BuildCost`. Build cost picks tiers straight from the `PriceTier` rows. The unit tests move with it, unchanged apart from names ([#523](https://github.com/Jolls/arx/issues/523))

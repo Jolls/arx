@@ -1,4 +1,4 @@
-package main
+package digikey
 
 import (
 	"context"
@@ -9,22 +9,22 @@ import (
 	"testing"
 )
 
-func loadDigiKeyFixture(t *testing.T) *digikeyProductResponse {
+func loadDigiKeyFixture(t *testing.T) *productResponse {
 	t.Helper()
 	data, err := os.ReadFile("testdata/digikey_productdetails.json")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
-	var parsed digikeyProductResponse
+	var parsed productResponse
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		t.Fatalf("unmarshaling fixture: %v", err)
 	}
 	return &parsed
 }
 
-func TestMapDigiKeyProduct(t *testing.T) {
+func TestMapProduct(t *testing.T) {
 	parsed := loadDigiKeyFixture(t)
-	got := mapDigiKeyProduct(parsed, "TEST-1096-1-ND")
+	got := mapProduct(parsed, "TEST-1096-1-ND")
 
 	if got.SupplierDesc != "CAP CER 0.1UF 50V X7R 0603" {
 		t.Errorf("SupplierDesc = %q", got.SupplierDesc)
@@ -58,9 +58,9 @@ func TestMapDigiKeyProduct(t *testing.T) {
 // TestMapDigiKeyProductMatchesRequestedVariation guards against always using
 // ProductVariations[0]: when the user looked up the Digi-Reel sibling's PN,
 // its MOQ/pricing must be used even though it's second in the array.
-func TestMapDigiKeyProductMatchesRequestedVariation(t *testing.T) {
+func TestMapProductMatchesRequestedVariation(t *testing.T) {
 	parsed := loadDigiKeyFixture(t)
-	got := mapDigiKeyProduct(parsed, "TEST-1096-2-ND")
+	got := mapProduct(parsed, "TEST-1096-2-ND")
 
 	if got.MinIncrement == nil || *got.MinIncrement != 4000 {
 		t.Errorf("MinIncrement = %v, want 4000 (Digi-Reel variation)", got.MinIncrement)
@@ -70,10 +70,10 @@ func TestMapDigiKeyProductMatchesRequestedVariation(t *testing.T) {
 	}
 }
 
-func TestMapDigiKeyProductLeadTimeSingular(t *testing.T) {
-	var parsed digikeyProductResponse
+func TestMapProductLeadTimeSingular(t *testing.T) {
+	var parsed productResponse
 	parsed.Product.ManufacturerLeadWeeks = "1"
-	got := mapDigiKeyProduct(&parsed, "")
+	got := mapProduct(&parsed, "")
 	if got.LeadTime != "1 week" {
 		t.Errorf("LeadTime = %q, want %q", got.LeadTime, "1 week")
 	}
@@ -83,12 +83,12 @@ func TestMapDigiKeyProductLeadTimeSingular(t *testing.T) {
 // regression to the schemeless "//mm.digikey.com/..." URLs the live API
 // returns for DatasheetUrl/PhotoUrl — net/http rejects those outright, so the
 // download silently breaks with "unsupported protocol scheme" if the
-// normalization in mapDigiKeyProduct is ever dropped.
-func TestMapDigiKeyProductNormalizesProtocolRelativeURLs(t *testing.T) {
-	var parsed digikeyProductResponse
+// normalization in mapProduct is ever dropped.
+func TestMapProductNormalizesProtocolRelativeURLs(t *testing.T) {
+	var parsed productResponse
 	parsed.Product.DatasheetURL = "//mm.digikey.com/Volume0/opasdata/d220001/medias/docus/6592/TMCM-1260_hardware_manual_V120.pdf"
 	parsed.Product.PhotoURL = "//media.digikey.com/photos/Trinamic%20Photos/TMCM-1260.jpg"
-	got := mapDigiKeyProduct(&parsed, "")
+	got := mapProduct(&parsed, "")
 
 	wantDatasheet := "https://mm.digikey.com/Volume0/opasdata/d220001/medias/docus/6592/TMCM-1260_hardware_manual_V120.pdf"
 	if got.DatasheetURL != wantDatasheet {
@@ -100,9 +100,9 @@ func TestMapDigiKeyProductNormalizesProtocolRelativeURLs(t *testing.T) {
 	}
 }
 
-func TestMapDigiKeyProductEmpty(t *testing.T) {
-	var parsed digikeyProductResponse
-	got := mapDigiKeyProduct(&parsed, "")
+func TestMapProductEmpty(t *testing.T) {
+	var parsed productResponse
+	got := mapProduct(&parsed, "")
 	if got.MinIncrement != nil {
 		t.Errorf("MinIncrement = %v, want nil for a product with no variations", got.MinIncrement)
 	}
@@ -139,12 +139,12 @@ func TestDialPublicOnly(t *testing.T) {
 	}
 }
 
-func TestFetchDigiKeyFileRefusesLoopback(t *testing.T) {
+func TestFetchFileRefusesLoopback(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("internal"))
 	}))
 	defer srv.Close()
-	if _, err := fetchDigiKeyFile(context.Background(), srv.URL); err == nil {
+	if _, err := (&Client{}).FetchFile(context.Background(), srv.URL); err == nil {
 		t.Fatal("fetched from a loopback server, want error")
 	}
 }
