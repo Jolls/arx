@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"arx/internal/parts"
 )
 
 // bomGraph builds throwaway parts and BOM lines for the #278 tests; cleanup removes them.
@@ -125,17 +127,17 @@ func TestIntegration_RollupCost_RepeatedSubAssembly(t *testing.T) {
 	h := liveHandler(t)
 	f := seedRepeatedSub(t, h)
 
-	memo := map[int]rollupResult{}
-	res, err := h.rollupCost(context.Background(), f.T, map[int]bool{}, memo)
+	memo := map[int]parts.RollupResult{}
+	res, err := h.parts().RollupCost(context.Background(), f.T, map[int]bool{}, memo)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.cycle {
+	if res.Cycle {
 		t.Error("cycle = true, want false")
 	}
-	assertFloatEqual(t, "rollupCost(T)", res.cost.InexactFloat64(), 96) // S=8, M=24, T=8+48+40
-	assertFloatEqual(t, "memo[S]", memo[f.S].cost.InexactFloat64(), 8)
-	assertFloatEqual(t, "memo[M]", memo[f.M].cost.InexactFloat64(), 24)
+	assertFloatEqual(t, "rollupCost(T)", res.Cost.InexactFloat64(), 96) // S=8, M=24, T=8+48+40
+	assertFloatEqual(t, "memo[S]", memo[f.S].Cost.InexactFloat64(), 8)
+	assertFloatEqual(t, "memo[M]", memo[f.M].Cost.InexactFloat64(), 24)
 	if len(memo) != 3 {
 		t.Errorf("memo = %v, want exactly T, M and S", memo)
 	}
@@ -146,7 +148,7 @@ func TestIntegration_BuildCost_RepeatedSubAssembly(t *testing.T) {
 	f := seedRepeatedSub(t, h)
 
 	for _, c := range []struct{ qty, wantQty, wantTotal float64 }{{1, 48, 96}, {10, 480, 960}} {
-		res, err := h.buildCost(context.Background(), f.T, d(c.qty))
+		res, err := h.parts().BuildCost(context.Background(), f.T, d(c.qty))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -182,12 +184,12 @@ func TestIntegration_RollupCost_EmptyBOMRoot(t *testing.T) {
 	h := liveHandler(t)
 	root := newBOMGraph(t, h).asm("E")
 
-	memo := map[int]rollupResult{}
-	res, err := h.rollupCost(context.Background(), root, map[int]bool{}, memo)
+	memo := map[int]parts.RollupResult{}
+	res, err := h.parts().RollupCost(context.Background(), root, map[int]bool{}, memo)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.cycle || !res.cost.IsZero() || len(memo) != 1 {
+	if res.Cycle || !res.Cost.IsZero() || len(memo) != 1 {
 		t.Errorf("rollupCost(empty) = %+v memo=%v, want cost 0, no cycle, memo {root}", res, memo)
 	}
 	assertStatus(t, "PartRollupCost", postRollup(h, context.Background(), root), http.StatusSeeOther)
@@ -224,11 +226,11 @@ func TestIntegration_Cycles_NonRootAndLongerShapes(t *testing.T) {
 			defer cancel()
 			root, all := build(newBOMGraph(t, h))
 
-			res, err := h.rollupCost(ctx, root, map[int]bool{}, map[int]rollupResult{})
-			if err != nil || !res.cycle {
+			res, err := h.parts().RollupCost(ctx, root, map[int]bool{}, map[int]parts.RollupResult{})
+			if err != nil || !res.Cycle {
 				t.Errorf("rollupCost = %+v, %v; want cycle", res, err)
 			}
-			bc, err := h.buildCost(ctx, root, d(1))
+			bc, err := h.parts().BuildCost(ctx, root, d(1))
 			if err != nil || !bc.Cycle {
 				t.Errorf("buildCost = %+v, %v; want Cycle", bc, err)
 			}
@@ -248,7 +250,7 @@ func TestIntegration_RollupCost_OneRead(t *testing.T) {
 	h := liveHandler(t)
 	f := seedRepeatedSub(t, h)
 	ctx, st := withStats(context.Background())
-	if _, err := h.rollupCost(ctx, f.T, map[int]bool{}, map[int]rollupResult{}); err != nil {
+	if _, err := h.parts().RollupCost(ctx, f.T, map[int]bool{}, map[int]parts.RollupResult{}); err != nil {
 		t.Fatal(err)
 	}
 	if st.count != 1 {
@@ -260,7 +262,7 @@ func TestIntegration_BuildCost_ReadsIndependentOfRepeats(t *testing.T) {
 	h := liveHandler(t)
 	f := seedRepeatedSub(t, h)
 	ctx, st := withStats(context.Background())
-	if _, err := h.buildCost(ctx, f.T, d(1)); err != nil {
+	if _, err := h.parts().BuildCost(ctx, f.T, d(1)); err != nil {
 		t.Fatal(err)
 	}
 	if st.count != 3 {
@@ -271,7 +273,7 @@ func TestIntegration_BuildCost_ReadsIndependentOfRepeats(t *testing.T) {
 func TestIntegration_BuildCost_SeedTreeReads(t *testing.T) {
 	h := liveHandler(t)
 	ctx, st := withStats(context.Background())
-	if _, err := h.buildCost(ctx, 3005, d(300)); err != nil {
+	if _, err := h.parts().BuildCost(ctx, 3005, d(300)); err != nil {
 		t.Fatal(err)
 	}
 	if st.count != 3 {

@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -572,30 +571,6 @@ func (h *Handler) fetchPartFull(ctx context.Context, id int) (parts.Part, error)
 
 // ── Detail-tab handlers ────────────────────────────────────────────────────────
 
-// bomLeafCost picks the per-line unit cost and CostSource label for a BOM row,
-// shared by the read-only BOM view (PartBOM) and CSV export (BOMExportCSV).
-// Assembly rows use the stored rollup; leaf rows prefer the preferred-supplier
-// price (0 = none), else current_cost — labelled "labor" for OPS lines whose current_cost
-// is an hourly rate. Mirrors the leaf-cost rule in rollupCost.
-func bomLeafCost(childHasBOM bool, lastRollupCost decimal.Decimal, preferredPrice decimal.Decimal, currentCost decimal.Decimal, category string) (decimal.Decimal, string) {
-	if childHasBOM {
-		if lastRollupCost.IsPositive() {
-			return lastRollupCost, "rollup"
-		}
-		return decimal.Zero, "missing"
-	}
-	if preferredPrice.IsPositive() {
-		return preferredPrice, "price"
-	}
-	if currentCost.IsPositive() {
-		if category == "OPS" {
-			return currentCost, "labor"
-		}
-		return currentCost, "current_cost"
-	}
-	return decimal.Zero, "missing"
-}
-
 // fetchBOMItems returns partID's BOM rows, with line costs, and their total, shared by the
 // read-only BOM view (PartBOM), its lazy-loaded children endpoint
 // (APIPartBOMChildren), the BOM editor and the CSV export.
@@ -611,7 +586,7 @@ func (h *Handler) fetchBOMItems(ctx context.Context, partID int) ([]parts.BOMIte
 			PartNumber: l.PartNumber, Description: l.Description, Revision: l.Revision, Category: l.Category,
 			CurrentCost: l.CurrentCost, AttachCount: l.AttachmentCount, POLineCount: l.POLineCount,
 			LastRollupCost: l.LastRollupCost, ChildHasBOM: l.HasBOM}
-		item.LineUnitCost, item.CostSource = bomLeafCost(l.HasBOM, l.LastRollupCost, l.PreferredPrice, l.CurrentCost, l.Category)
+		item.LineUnitCost, item.CostSource = parts.LeafCost(l.HasBOM, l.LastRollupCost, l.PreferredPrice, l.CurrentCost, l.Category)
 		item.LineExtCost = item.LineUnitCost.Mul(item.Qty)
 		bomTotal = bomTotal.Add(item.LineExtCost)
 		items = append(items, item)
@@ -955,57 +930,6 @@ func (h *Handler) PartBOMPastePreview(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ── BOM cost rollup ──────────────────────────────────────────────────────────
-
-type rollupResult struct {
-	cost  decimal.Decimal
-	cycle bool
-}
-
-// rollupCost computes the rolled-up cost for part pnid from the whole BOM tree,
-// loaded in one query. visited is path-scoped for cycle detection; memo is global
-// to the walk, and once a node is computed its result is reused.
-func (h *Handler) rollupCost(ctx context.Context, pnid int, visited map[int]bool, memo map[int]rollupResult) (rollupResult, error) {
-	tree, err := h.parts().ListBOMTree(ctx, pnid)
-	if err != nil {
-		return rollupResult{}, err
-	}
-	return rollupWalk(tree, pnid, visited, memo), nil
-}
-
-// rollupWalk is rollupCost's in-memory recursion over a ListBOMTree result.
-// visited is path-scoped (defer-deleted on return) for cycle detection.
-func rollupWalk(tree map[int][]parts.BOMTreeEdge, pnid int, visited map[int]bool, memo map[int]rollupResult) rollupResult {
-	if visited[pnid] {
-		return rollupResult{cycle: true}
-	}
-	if res, ok := memo[pnid]; ok {
-		return res
-	}
-	visited[pnid] = true
-	defer delete(visited, pnid)
-
-	var total decimal.Decimal
-	var hasCycle bool
-	for _, e := range tree[pnid] {
-		var unitCost decimal.Decimal
-		if e.HasBOM {
-			res := rollupWalk(tree, e.ComponentID, visited, memo)
-			if res.cycle {
-				hasCycle = true
-			}
-			unitCost = res.cost
-		} else {
-			unitCost, _ = bomLeafCost(false, decimal.Zero, e.PreferredPrice, e.CurrentCost, "")
-		}
-		total = total.Add(unitCost.Mul(e.Qty))
-	}
-
-	result := rollupResult{cost: total, cycle: hasCycle}
-	memo[pnid] = result
-	return result
-}
-
 // ── PartRollupCost — POST /part/{id}/rollup-cost ─────────────────────────────
 
 func (h *Handler) PartRollupCost(w http.ResponseWriter, r *http.Request) {
@@ -1013,13 +937,13 @@ func (h *Handler) PartRollupCost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	memo := map[int]rollupResult{}
-	res, err := h.rollupCost(r.Context(), p.ID, map[int]bool{}, memo)
+	memo := map[int]parts.RollupResult{}
+	res, err := h.parts().RollupCost(r.Context(), p.ID, map[int]bool{}, memo)
 	if err != nil {
 		h.renderError(w, r, "Error computing rollup cost: "+err.Error())
 		return
 	}
-	if res.cycle {
+	if res.Cycle {
 		h.renderError(w, r, "BOM contains a cycle — fix the BOM before running rollup.")
 		return
 	}
@@ -1028,7 +952,7 @@ func (h *Handler) PartRollupCost(w http.ResponseWriter, r *http.Request) {
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 		costs := make(map[int]decimal.Decimal, len(memo))
 		for partID, result := range memo {
-			costs[partID] = result.cost
+			costs[partID] = result.Cost
 		}
 		return parts.New(tx).SetPartRollups(r.Context(), costs)
 	}); err != nil {
@@ -1036,150 +960,6 @@ func (h *Handler) PartRollupCost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/bom", p.ID), http.StatusSeeOther)
-}
-
-// ── Cost to build N (qty-break-aware) ───────────────────────────────────────
-
-// priceTier is one active price row for a part+supplier, used for tier selection.
-type priceTier struct {
-	PriceEA  decimal.Decimal
-	PackSize decimal.Decimal
-}
-
-// pickTier selects the tier with the largest PackSize <= qty. Returns ok=false
-// if qty is below every tier's PackSize (or there are no tiers at all).
-func pickTier(tiers []priceTier, qty decimal.Decimal) (unitPrice, packSize decimal.Decimal, ok bool) {
-	found := false
-	for _, t := range tiers {
-		if t.PackSize.LessThanOrEqual(qty) && (!found || t.PackSize.GreaterThan(packSize)) {
-			unitPrice, packSize, found = t.PriceEA, t.PackSize, true
-		}
-	}
-	return unitPrice, packSize, found
-}
-
-type buildCostLine struct {
-	PNID        int
-	PartNumber  string
-	Description string
-	QtyNeeded   decimal.Decimal
-	PackSize    decimal.Decimal
-	UnitPrice   decimal.Decimal
-	ExtCost     decimal.Decimal
-	Source      string // "price" | "missing"
-}
-
-type buildCostResult struct {
-	Lines []buildCostLine
-	Total decimal.Decimal
-	Cycle bool
-}
-
-// aggregateLeafQty walks the BOM tree from pnid, multiplying qty by parentQty at
-// each level, and sums extended quantity into leaves (parts with no BOM) by pnid.
-// The tree is loaded in one query; visited is path-scoped for cycle detection,
-// matching rollupCost.
-func (h *Handler) aggregateLeafQty(ctx context.Context, pnid int, parentQty decimal.Decimal, visited map[int]bool, leaves map[int]decimal.Decimal) (bool, error) {
-	tree, err := h.parts().ListBOMTree(ctx, pnid)
-	if err != nil {
-		return false, err
-	}
-	return leafQtyWalk(tree, pnid, parentQty, visited, leaves), nil
-}
-
-// leafQtyWalk is aggregateLeafQty's in-memory recursion over a ListBOMTree result.
-func leafQtyWalk(tree map[int][]parts.BOMTreeEdge, pnid int, parentQty decimal.Decimal, visited map[int]bool, leaves map[int]decimal.Decimal) bool {
-	if visited[pnid] {
-		return true
-	}
-	visited[pnid] = true
-	defer delete(visited, pnid)
-
-	var hasCycle bool
-	for _, e := range tree[pnid] {
-		extQty := e.Qty.Mul(parentQty)
-		if e.HasBOM {
-			if leafQtyWalk(tree, e.ComponentID, extQty, visited, leaves) {
-				// A cycle anywhere in the tree makes the whole walk's result
-				// discardable (buildCost returns Cycle:true without using
-				// leaves), so skip the rest of this node's siblings.
-				hasCycle = true
-				break
-			}
-		} else {
-			leaves[e.ComponentID] = leaves[e.ComponentID].Add(extQty)
-		}
-	}
-	return hasCycle
-}
-
-// partSupplierKey identifies one part+supplier pairing, used to key batched
-// price-tier lookups in buildCost's Pass 2.
-type partSupplierKey struct {
-	PartID     int
-	SupplierID int
-}
-
-// buildCost computes the consolidated cost to build qty units of pnid: it
-// aggregates each leaf part's total demand across every occurrence in the tree
-// (Pass 1), then prices each leaf once at its aggregated qty using the largest
-// qualifying pack_size tier for the part's default supplier (Pass 2). Leaves
-// below every tier's pack_size are reported as "missing" — no current_cost
-// fallback, no extrapolation. Pass 2 batches its part and price lookups, so
-// pricing N leaves costs O(1) round trips instead of O(N).
-func (h *Handler) buildCost(ctx context.Context, pnid int, qty decimal.Decimal) (buildCostResult, error) {
-	leaves := map[int]decimal.Decimal{}
-	hasCycle, err := h.aggregateLeafQty(ctx, pnid, qty, map[int]bool{}, leaves)
-	if err != nil {
-		return buildCostResult{}, err
-	}
-	if hasCycle {
-		return buildCostResult{Cycle: true}, nil
-	}
-
-	ids := make([]int, 0, len(leaves))
-	for id := range leaves {
-		ids = append(ids, id)
-	}
-	partInfo, err := h.parts().BuildCostParts(ctx, ids)
-	if err != nil {
-		return buildCostResult{}, err
-	}
-	tierRows, err := h.parts().ActivePriceTiers(ctx, ids)
-	if err != nil {
-		return buildCostResult{}, err
-	}
-	priceTiers := map[partSupplierKey][]priceTier{}
-	for _, t := range tierRows {
-		key := partSupplierKey{PartID: t.PartID, SupplierID: t.SupplierID}
-		priceTiers[key] = append(priceTiers[key], priceTier{PriceEA: t.PriceEA, PackSize: t.PackSize})
-	}
-
-	var result buildCostResult
-	for childID, totalQty := range leaves {
-		info := partInfo[childID]
-		line := buildCostLine{
-			PNID: childID, PartNumber: info.PartNumber, Description: info.Description,
-			QtyNeeded: totalQty, Source: "missing",
-		}
-
-		if info.DefaultSupplierID != nil {
-			tiers := priceTiers[partSupplierKey{PartID: childID, SupplierID: *info.DefaultSupplierID}]
-			if unitPrice, packSize, ok := pickTier(tiers, totalQty); ok {
-				line.UnitPrice = unitPrice
-				line.PackSize = packSize
-				line.ExtCost = unitPrice.Mul(totalQty)
-				line.Source = "price"
-			}
-		}
-
-		result.Total = result.Total.Add(line.ExtCost)
-		result.Lines = append(result.Lines, line)
-	}
-	sort.Slice(result.Lines, func(i, j int) bool {
-		return result.Lines[i].PartNumber < result.Lines[j].PartNumber
-	})
-	return result, nil
 }
 
 // ── PartBuildCost — GET /part/{id}/build-cost?qty=N ─────────────────────────
@@ -1194,7 +974,7 @@ func (h *Handler) PartBuildCost(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Invalid build quantity")
 		return
 	}
-	res, err := h.buildCost(r.Context(), p.ID, qty)
+	res, err := h.parts().BuildCost(r.Context(), p.ID, qty)
 	if err != nil {
 		h.renderError(w, r, "Error computing build cost: "+err.Error())
 		return

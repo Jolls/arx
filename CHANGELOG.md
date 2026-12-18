@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.144] - 2026-12-17
+### Changed
+- The BOM cost engine moves from `arx_go/parts.go` into `internal/parts/cost.go`: the per-line leaf cost, the memoized cost rollup and the qty-break-aware cost to build N, now `parts.LeafCost`, `Service.RollupCost` and `Service.BuildCost`. Build cost picks tiers straight from the `PriceTier` rows. The unit tests move with it, unchanged apart from names ([#523](https://github.com/Jolls/arx/issues/523))
+
 ## [0.8.143] - 2026-12-17
 ### Changed
 - Parts use one type per entity: `Part`, `Category` (with its embedded `CategoryTabs`), `BOMItem`, `Attachment`, `BaseNumberConfig` and the `Show*` tab methods move from `arx_go/models` into `internal/parts`, and `models/part.go` and `models/price.go` are deleted. The part, category and price copy helpers (`partInput`, `modelCategory`, `serviceCategory`, `modelPrice`) are gone, the where-used page renders the service rows directly, and `IsLotTracked` is now a method on `TrackingMode`, not a stored flag. A new render test executes the part summary, details, edit, BOM, where-used, pricing and attachments pages ([#523](https://github.com/Jolls/arx/issues/523))

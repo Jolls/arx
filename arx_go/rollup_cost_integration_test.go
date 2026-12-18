@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"arx/internal/parts"
 )
 
 // The seedBOM fixture (bom_integration_test.go) as a cost tree: P = 2×L1 + 0.5×L2 + 1×S + 3×L3, S = 4×L1.
@@ -27,21 +29,21 @@ func TestIntegration_RollupCost_Fixture(t *testing.T) {
 	defer cleanupBOM()
 	ctx := context.Background()
 
-	resS, err := h.rollupCost(ctx, f.S, map[int]bool{}, map[int]rollupResult{})
+	resS, err := h.parts().RollupCost(ctx, f.S, map[int]bool{}, map[int]parts.RollupResult{})
 	if err != nil {
 		t.Fatalf("rollupCost(S): %v", err)
 	}
-	assertFloatEqual(t, "rollupCost(S)", resS.cost.InexactFloat64(), 1.0) // 4 × 0.25
+	assertFloatEqual(t, "rollupCost(S)", resS.Cost.InexactFloat64(), 1.0) // 4 × 0.25
 
-	memo := map[int]rollupResult{}
-	resP, err := h.rollupCost(ctx, f.P, map[int]bool{}, memo)
+	memo := map[int]parts.RollupResult{}
+	resP, err := h.parts().RollupCost(ctx, f.P, map[int]bool{}, memo)
 	if err != nil {
 		t.Fatalf("rollupCost(P): %v", err)
 	}
-	if resP.cycle {
+	if resP.Cycle {
 		t.Error("rollupCost(P): cycle = true, want false")
 	}
-	assertFloatEqual(t, "rollupCost(P)", resP.cost.InexactFloat64(), 19.0) // 2×0.25 + 0.5×35 + 1×1.0 + 3×0
+	assertFloatEqual(t, "rollupCost(P)", resP.Cost.InexactFloat64(), 19.0) // 2×0.25 + 0.5×35 + 1×1.0 + 3×0
 	if len(memo) != 2 {
 		t.Errorf("rollupCost(P) memo = %v, want exactly P and S", memo)
 	}
@@ -54,12 +56,12 @@ func TestIntegration_BuildCost_Fixture(t *testing.T) {
 	f, cleanupBOM := seedBOM(t, h)
 	defer cleanupBOM()
 
-	res, err := h.buildCost(context.Background(), f.P, d(10))
+	res, err := h.parts().BuildCost(context.Background(), f.P, d(10))
 	if err != nil {
 		t.Fatalf("buildCost(P, 10): %v", err)
 	}
-	want := buildCostResult{
-		Lines: []buildCostLine{
+	want := parts.BuildCostResult{
+		Lines: []parts.BuildCostLine{
 			// 2×10 direct + 1×10×4 via S = 60 → the 10-pack tier.
 			{PNID: f.L1, PartNumber: f.PN[f.L1], Description: "l1 desc", QtyNeeded: d(60), PackSize: d(10), UnitPrice: d(0.25), ExtCost: d(15), Source: "price"},
 			{PNID: f.L2, PartNumber: f.PN[f.L2], Description: "labor desc", QtyNeeded: d(5), Source: "missing"},
@@ -156,7 +158,7 @@ func TestIntegration_BuildCostConsolidation(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 
-	res, err := h.buildCost(ctx, 3005, d(300))
+	res, err := h.parts().BuildCost(ctx, 3005, d(300))
 	if err != nil {
 		t.Fatalf("buildCost(3005, 300): %v", err)
 	}
@@ -164,7 +166,7 @@ func TestIntegration_BuildCostConsolidation(t *testing.T) {
 		t.Fatal("buildCost(3005, 300): unexpected cycle")
 	}
 
-	byPN := map[string]buildCostLine{}
+	byPN := map[string]parts.BuildCostLine{}
 	for _, l := range res.Lines {
 		byPN[l.PartNumber] = l
 	}
@@ -216,7 +218,7 @@ func TestIntegration_BuildCostBelowAllTiers(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 
-	res, err := h.buildCost(ctx, 3005, d(0.001))
+	res, err := h.parts().BuildCost(ctx, 3005, d(0.001))
 	if err != nil {
 		t.Fatalf("buildCost(3005, 0.001): %v", err)
 	}
@@ -224,7 +226,7 @@ func TestIntegration_BuildCostBelowAllTiers(t *testing.T) {
 		t.Fatal("buildCost(3005, 0.001): unexpected cycle")
 	}
 
-	byPN := map[string]buildCostLine{}
+	byPN := map[string]parts.BuildCostLine{}
 	for _, l := range res.Lines {
 		byPN[l.PartNumber] = l
 	}
@@ -254,7 +256,7 @@ func TestIntegration_BuildCostCycleDetection(t *testing.T) {
 	idA, _, cyclesCleanup := seedCyclePair(t, h, ctx)
 	defer cyclesCleanup()
 
-	res, err := h.buildCost(ctx, idA, d(10))
+	res, err := h.parts().BuildCost(ctx, idA, d(10))
 	if err != nil {
 		t.Fatalf("buildCost(cycle): %v", err)
 	}
@@ -308,11 +310,11 @@ func TestIntegration_BuildCostTierShiftsWithQty(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 
-	res, err := h.buildCost(ctx, 3005, d(1))
+	res, err := h.parts().BuildCost(ctx, 3005, d(1))
 	if err != nil {
 		t.Fatalf("buildCost(3005, 1): %v", err)
 	}
-	var screw *buildCostLine
+	var screw *parts.BuildCostLine
 	for i := range res.Lines {
 		if res.Lines[i].PartNumber == "BUY-1001" {
 			screw = &res.Lines[i]
@@ -356,7 +358,7 @@ func TestIntegration_BuildCostDoesNotWriteRollup(t *testing.T) {
 	beforeCost5, beforeAt5 := readRollup(3005)
 	beforeCost12, beforeAt12 := readRollup(3012)
 
-	if _, err := h.buildCost(ctx, 3005, d(300)); err != nil {
+	if _, err := h.parts().BuildCost(ctx, 3005, d(300)); err != nil {
 		t.Fatalf("buildCost(3005, 300): %v", err)
 	}
 
@@ -386,23 +388,23 @@ func TestIntegration_RollupCostNested(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 
-	res12, err := h.rollupCost(ctx, 3012, map[int]bool{}, map[int]rollupResult{})
+	res12, err := h.parts().RollupCost(ctx, 3012, map[int]bool{}, map[int]parts.RollupResult{})
 	if err != nil {
 		t.Fatalf("rollupCost(3012): %v", err)
 	}
-	if res12.cycle {
+	if res12.Cycle {
 		t.Error("rollupCost(3012): cycle = true, want false")
 	}
-	assertFloatEqual(t, "rollupCost(3012) cost", res12.cost.InexactFloat64(), 9.19)
+	assertFloatEqual(t, "rollupCost(3012) cost", res12.Cost.InexactFloat64(), 9.19)
 
-	res5, err := h.rollupCost(ctx, 3005, map[int]bool{}, map[int]rollupResult{})
+	res5, err := h.parts().RollupCost(ctx, 3005, map[int]bool{}, map[int]parts.RollupResult{})
 	if err != nil {
 		t.Fatalf("rollupCost(3005): %v", err)
 	}
-	if res5.cycle {
+	if res5.Cycle {
 		t.Error("rollupCost(3005): cycle = true, want false")
 	}
-	assertFloatEqual(t, "rollupCost(3005) cost", res5.cost.InexactFloat64(), 27.23)
+	assertFloatEqual(t, "rollupCost(3005) cost", res5.Cost.InexactFloat64(), 27.23)
 }
 
 // TestIntegration_RollupCostMemoization proves a shared memo map is reused
@@ -413,13 +415,13 @@ func TestIntegration_RollupCostMemoization(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 
-	memo := map[int]rollupResult{3012: {cost: d(999), cycle: false}}
-	res, err := h.rollupCost(ctx, 3005, map[int]bool{}, memo)
+	memo := map[int]parts.RollupResult{3012: {Cost: d(999), Cycle: false}}
+	res, err := h.parts().RollupCost(ctx, 3005, map[int]bool{}, memo)
 	if err != nil {
 		t.Fatalf("rollupCost(3005) with poisoned memo: %v", err)
 	}
 	// 0.06 (screw) + 0.48 (o-ring) + 17.50 (labor) + 999 (poisoned 3012) = 1017.04
-	assertFloatEqual(t, "rollupCost(3005) with poisoned memo[3012]=999 (memo entry must be reused, not recomputed)", res.cost.InexactFloat64(), 1017.04)
+	assertFloatEqual(t, "rollupCost(3005) with poisoned memo[3012]=999 (memo entry must be reused, not recomputed)", res.Cost.InexactFloat64(), 1017.04)
 }
 
 // TestIntegration_RollupCostCycleDetection mirrors
@@ -431,11 +433,11 @@ func TestIntegration_RollupCostCycleDetection(t *testing.T) {
 	idA, _, cleanupCycle := seedCyclePair(t, h, ctx)
 	defer cleanupCycle()
 
-	res, err := h.rollupCost(ctx, idA, map[int]bool{}, map[int]rollupResult{})
+	res, err := h.parts().RollupCost(ctx, idA, map[int]bool{}, map[int]parts.RollupResult{})
 	if err != nil {
 		t.Fatalf("rollupCost(cycle): %v", err)
 	}
-	if !res.cycle {
+	if !res.Cycle {
 		t.Error("rollupCost(cycle): cycle = false, want true for a self-referencing BOM")
 	}
 }
@@ -549,7 +551,7 @@ func TestIntegration_BuildCostNonAssemblyPart(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 
-	res, err := h.buildCost(ctx, 3004, d(10))
+	res, err := h.parts().BuildCost(ctx, 3004, d(10))
 	if err != nil {
 		t.Fatalf("buildCost(3004, 10): %v", err)
 	}
