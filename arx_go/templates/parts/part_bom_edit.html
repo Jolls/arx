@@ -23,11 +23,13 @@
                         <td><input type="number" name="pl[{{.ID}}][PLItem]" value="{{.LineNumber}}" class="form-control form-control-sm" style="width:52px;"></td>
                         <td>
                             <input type="text" name="pl[{{.ID}}][PLPartNumber]" value="{{.PartNumber}}"
-                                   class="form-control form-control-sm bom-pn-input" autocomplete="off">
+                                   class="form-control form-control-sm bom-pn-input" autocomplete="off"
+                                   data-typeahead="part" data-typeahead-by="pn" data-typeahead-clear-field="PLPNID">
                             <input type="hidden" name="pl[{{.ID}}][PLPNID]" value="{{.ComponentPartID}}">
                         </td>
                         <td><input type="text" value="{{.Description}}"
-                                   class="form-control form-control-sm bom-desc-input" autocomplete="off"></td>
+                                   class="form-control form-control-sm bom-desc-input" autocomplete="off"
+                                   data-typeahead="part" data-typeahead-by="desc" data-typeahead-clear-field="PLPNID"></td>
                         <td><input type="number" step="any" name="pl[{{.ID}}][PLQty]" value="{{printf "%g" .Qty}}"
                                    class="form-control form-control-sm" style="text-align:right;"></td>
                         <td style="text-align:center;">
@@ -93,10 +95,12 @@
         <td><input type="number" name="new_pl[IDX][PLItem]" class="form-control form-control-sm" style="width:52px;" placeholder="#"></td>
         <td>
             <input type="text" name="new_pl[IDX][PLPartNumber]" class="form-control form-control-sm bom-pn-input"
-                   placeholder="Part number" autocomplete="off">
+                   placeholder="Part number" autocomplete="off"
+                   data-typeahead="part" data-typeahead-by="pn" data-typeahead-clear-field="PLPNID">
             <input type="hidden" name="new_pl[IDX][PLPNID]">
         </td>
-        <td><input type="text" class="form-control form-control-sm bom-desc-input" placeholder="Search description…" autocomplete="off"></td>
+        <td><input type="text" class="form-control form-control-sm bom-desc-input" placeholder="Search description…" autocomplete="off"
+                   data-typeahead="part" data-typeahead-by="desc" data-typeahead-clear-field="PLPNID"></td>
         <td><input type="number" step="any" name="new_pl[IDX][PLQty]" class="form-control form-control-sm"
                    style="text-align:right;" placeholder="0"></td>
         <td style="text-align:center;">
@@ -120,8 +124,6 @@ function addNewRow() {
     tbody.appendChild(clone);
     const row = tbody.lastElementChild;
     row.querySelector('[name$="[PLItem]"]').value = nextItem;
-    setupPartTypeahead(row.querySelector('.bom-pn-input'), row, 'pn');
-    setupPartTypeahead(row.querySelector('.bom-desc-input'), row, 'desc');
     row.querySelector('.bom-pn-input').focus();
 }
 
@@ -201,74 +203,6 @@ function confirmBOMPasteImport() {
     document.querySelector('form[action$="/bom"]').requestSubmit();
 }
 
-function makeDropdown(inputEl, minWidth) {
-    const dd = document.createElement('div');
-    dd.className = 'search-dropdown';
-    const rect = inputEl.getBoundingClientRect();
-    dd.style.top   = (rect.bottom + 2) + 'px';
-    dd.style.left  = rect.left + 'px';
-    dd.style.width = Math.max(rect.width, minWidth) + 'px';
-    document.body.appendChild(dd);
-    return dd;
-}
-
-function escHtml(s) {
-    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
-
-function setupPartTypeahead(input, row, searchBy) {
-    searchBy = searchBy || 'pn';
-    let dd = null, activeIdx = -1, timer = null, results = [];
-
-    input.addEventListener('input', function() {
-        clearTimeout(timer);
-        row.querySelector('[name$="[PLPNID]"]').value = '';
-        const q = this.value.trim();
-        if (q.length < 2) { close(); return; }
-        timer = setTimeout(() => {
-            fetchJSON('/api/parts/search?q=' + encodeURIComponent(q) + '&by=' + searchBy)
-                .then(show).catch(err => { console.error('Part search failed:', err.message); show([]); });
-        }, 280);
-    });
-    input.addEventListener('keydown', e => {
-        if (!dd) return;
-        if (e.key === 'ArrowDown') { e.preventDefault(); activeIdx = Math.min(activeIdx+1, results.length-1); renderActive(); }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); activeIdx = Math.max(activeIdx-1, 0); renderActive(); }
-        else if (e.key === 'Enter' && activeIdx >= 0) { e.preventDefault(); select(results[activeIdx]); }
-        else if (e.key === 'Escape') close();
-    });
-    input.addEventListener('blur', () => setTimeout(close, 180));
-
-    function show(parts) {
-        close();
-        if (!parts.length) return;
-        results = parts; activeIdx = -1;
-        dd = makeDropdown(input, 320);
-        parts.forEach(p => {
-            const item = document.createElement('div');
-            item.className = 'search-dropdown-item';
-            item.innerHTML = '<strong>' + escHtml(p.part_number) + '</strong>' + (p.description ? ' &mdash; ' + escHtml(p.description) : '');
-            item.addEventListener('mousedown', e => { e.preventDefault(); select(p); });
-            dd.appendChild(item);
-        });
-    }
-    function renderActive() {
-        if (!dd) return;
-        Array.from(dd.children).forEach((el, i) => el.classList.toggle('active', i === activeIdx));
-    }
-    function select(p) {
-        const pnInput = row.querySelector('.bom-pn-input');
-        const descInput = row.querySelector('.bom-desc-input');
-        const pnidInput = row.querySelector('[name$="[PLPNID]"]');
-        if (pnInput) pnInput.value = p.part_number;
-        if (descInput) descInput.value = p.description || '';
-        if (pnidInput) pnidInput.value = p.pnid;
-        close();
-        row.querySelector('[name$="[PLQty]"]')?.focus();
-    }
-    function close() { dd?.remove(); dd = null; results = []; activeIdx = -1; }
-}
-
 function runRollup(form) {
     showSpinner(form, 'Running…');
 }
@@ -285,12 +219,17 @@ function showSpinner(form, label) {
     }
 }
 
+// After a row's part is picked (typeahead:select), fill the row and move on to Qty.
 document.addEventListener('DOMContentLoaded', () => {
-    document.querySelectorAll('#bom-tbody tr').forEach(row => {
+    document.getElementById('bom-tbody').addEventListener('typeahead:select', e => {
+        const row = e.target.closest('tr'), p = e.detail.item;
         const pnInput = row.querySelector('.bom-pn-input');
-        if (pnInput) setupPartTypeahead(pnInput, row, 'pn');
         const descInput = row.querySelector('.bom-desc-input');
-        if (descInput) setupPartTypeahead(descInput, row, 'desc');
+        const pnidInput = row.querySelector('[name$="[PLPNID]"]');
+        if (pnInput) pnInput.value = p.part_number;
+        if (descInput) descInput.value = p.description || '';
+        if (pnidInput) pnidInput.value = p.pnid;
+        row.querySelector('[name$="[PLQty]"]')?.focus();
     });
 });
 </script>

@@ -132,3 +132,19 @@ lookup by name, insert, update) goes through `internal/records` like any other t
 admin writes can't be a static query, so `execQuery` (`arx_go/named_query.go`) runs it raw: the one line
 `TestSQLCConvertedFilesHaveNoRawSQL` allows outside the DB plumbing in `dbwrap.go`. Its `isSafeQuery` guard and the least-privilege login
 (`SQL/SCHEMA.md#database-privileges`, #146) are unchanged.
+
+## Frontend JavaScript (#516)
+- **One file per feature.** A feature used on more than one main tab lives in `static/shared/<feature>.js`. A single-tab feature lives in `static/<tab>/<feature>.js`, like `static/parts/price_history.js`. The file binds itself to elements carrying a `data-<feature>` attribute, including elements added after load (for example a cloned "add row"), so a page opts in with markup instead of an init call.
+- **Data reaches a page script in two ways.** Scalars are `data-*` attributes on the page's root element. Structured data goes in `<script type="application/json" id="page-data">`.
+- **No inline `on*=` handlers** in new or moved code; attach listeners from script. Existing ones move as each feature is extracted (#517).
+- **Inline styles** become Bootstrap utilities when a file is touched for other reasons, not in a sweep.
+- **Shared helpers** (`escHtml`, `fetchJSON`) live once in `static/shared/app.js`; don't redefine them in a page. `app.js` and the shared feature files load at the end of `layout.html`, after the page content, so inline page code calls them from `DOMContentLoaded` or an event handler, not at parse time.
+
+Worked example, the typeahead (`static/shared/typeahead.js`, loaded by the layout):
+- An input opts in with `data-typeahead="supplier|part|local"`. Options:
+  - `data-typeahead-id="<id>"` names the hidden id field. It is filled on select and cleared on typing, and free text without an id is marked `is-invalid` on blur.
+  - `data-typeahead-by="pn|desc"` picks the part search field.
+  - `data-typeahead-supplier-only` limits the supplier search to suppliers.
+  - `data-typeahead-clear-field="PLPNID"` clears the row's `[name$="[PLPNID]"]` on typing.
+- What happens after a pick stays with the page. The input fires a bubbling `typeahead:select` event with `detail.item` (the search result, or the string for a local list). A page listens on the input, or on a table body for rows added later, and fills its own fields.
+- A `local` input gets its list from `Typeahead.setItems(input, items)`. That call is safe before the input is bound.
