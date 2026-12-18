@@ -19,12 +19,6 @@
         return e;
     }
 
-    function esc(s) {
-        const d = document.createElement('div');
-        d.textContent = s == null ? '' : String(s);
-        return d.innerHTML;
-    }
-
     function packSizeStr(n) {
         return Number.isFinite(n) ? String(n) : '—';
     }
@@ -159,8 +153,9 @@
                 });
                 cir.addEventListener('mouseenter', () => {
                     const head = p.source === 'price' ? s.label : ('PO #' + (p.po || '—'));
-                    tip.innerHTML = `<strong>${esc(head)}</strong><br>${esc(p.supplier || '')}` +
-                        `<br>${esc(p.date)} &bull; $${Number(p.cost).toFixed(2)}`;
+                    // escHtml is from shared/app.js, which has loaded by the time anyone hovers.
+                    tip.innerHTML = `<strong>${escHtml(head)}</strong><br>${escHtml(p.supplier || '')}` +
+                        `<br>${escHtml(p.date)} &bull; $${Number(p.cost).toFixed(2)}`;
                     tip.style.display = 'block';
                     const rect = svg.getBoundingClientRect();
                     tip.style.left = (rect.width * xOf(p.t) / W) + 'px';

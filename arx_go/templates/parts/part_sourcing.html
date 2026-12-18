@@ -157,6 +157,7 @@
                 <label for="edit_supplier_name" class="form-label">Supplier * {{template "search_help_btn"}}</label>
                 <div style="position:relative; flex:1;">
                     <input type="text" id="edit_supplier_name" name="supplier_name" class="form-control"
+                           data-typeahead="supplier" data-typeahead-id="edit_supplier_id" data-typeahead-supplier-only
                            value="{{.EditingLink.SupplierName}}" placeholder="Required — type to search…" autocomplete="off">
                     <input type="hidden" id="edit_supplier_id" name="supplier_id" value="{{if .EditingLink.SupplierID}}{{.EditingLink.SupplierID}}{{end}}">
                 </div>
@@ -233,6 +234,7 @@
                     <label for="add_supplier_name" class="form-label">Supplier * {{template "search_help_btn"}}</label>
                     <div style="position:relative; flex:1;">
                         <input type="text" id="add_supplier_name" name="supplier_name" class="form-control"
+                               data-typeahead="supplier" data-typeahead-id="add_supplier_id" data-typeahead-supplier-only
                                value="{{if .AddDraft}}{{.AddDraft.SupplierName}}{{end}}" placeholder="Required — type to search…" autocomplete="off">
                         <input type="hidden" id="add_supplier_id" name="supplier_id"
                                value="{{if and .AddDraft .AddDraft.SupplierID}}{{.AddDraft.SupplierID}}{{end}}">
@@ -300,12 +302,10 @@
     {{end}}
 </div>
 
-<script src="/static/shared/supplier-typeahead.js?v={{.AppVersion}}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     function requireSupplier(form, nameEl, idEl) {
         if (!form || !nameEl) return;
-        setupSupplierTypeahead(nameEl, idEl, { supplierOnly: true });
         form.addEventListener('submit', function(e) {
             if (!idEl.value) {
                 e.preventDefault();
