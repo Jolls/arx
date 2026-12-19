@@ -41,37 +41,8 @@ const BOM_SOURCE_BADGES = {
     missing: '<span class="badge bg-warning text-dark">Missing</span>',
 };
 
-// --- Filter/sort state persistence across navigation (#390) ---
-// Saves to sessionStorage so the list restores its view when you hit Back.
-
-function _filterStorageKey() {
-    return 'arx.filter.' + window.location.pathname;
-}
-
-function saveFilterState() {
-    if (!document.querySelector('tr.filter-row')) return;
-    const filters = getFilterColumns();
-    const inactive = document.getElementById('show-inactive');
-    try {
-        sessionStorage.setItem(_filterStorageKey(), JSON.stringify({
-            filters,
-            sort: { col: sortCol, dir: sortDir },
-            showInactive: inactive ? inactive.checked : null,
-            page: currentPage
-        }));
-    } catch (e) {}
-}
-
-function restoreFilterState() {
-    try {
-        const raw = sessionStorage.getItem(_filterStorageKey());
-        if (!raw) return;
-        _applyState(JSON.parse(raw));
-    } catch (e) {}
-}
-
 // Apply a parsed view-state object (filters/sort/toggles/page) to the DOM and
-// engine globals. Shared by the sessionStorage and URL hydration paths.
+// engine globals, for the URL hydration path below.
 function _applyState(st) {
     if (st.filters) {
         const ths = filterThs();
@@ -100,8 +71,9 @@ function _applyState(st) {
 }
 
 // --- Shareable/bookmarkable views via the URL query string (#513) ---
-// Mirror the same state into the URL (replaceState, no reload). A pasted link
-// reproduces the sender's view; URL state wins over sessionStorage on load.
+// The list's view state lives only in the URL (replaceState, no reload; #517 dropped
+// the browser-session copy). Back, reload and a pasted link all reproduce the view;
+// reopening the list from its tab starts unfiltered.
 //
 // Column filters are keyed by the column's data-col name (#101), so a link stays
 // correct when users have reordered columns differently: f.{key} for text/select,
@@ -130,10 +102,10 @@ function saveFilterStateToURL() {
     try { history.replaceState(null, '', url); } catch (e) {}
 }
 
-// Hydrate from the URL query string. Returns true if any recognized view param
-// was present, so the caller can skip the sessionStorage fallback (URL wins).
+// Hydrate from the URL query string. With no recognized view param it changes
+// nothing, so server-rendered defaults (e.g. the show-inactive switch) stand.
 function restoreFilterStateFromURL() {
-    if (!document.querySelector('tr.filter-row')) return false;
+    if (!document.querySelector('tr.filter-row')) return;
     const p = new URLSearchParams(window.location.search);
     let had = false;
     const filters = getFilterColumns().map((c, i) => {
@@ -152,7 +124,7 @@ function restoreFilterStateFromURL() {
     const pageRaw     = p.get('page');
     const inactiveRaw = p.get('inactive');
     if (!had && sortRaw === null && pageRaw === null && inactiveRaw === null) {
-        return false;
+        return;
     }
     let sort = { col: null, dir: 'asc' };
     if (sortRaw !== null) {
@@ -168,7 +140,6 @@ function restoreFilterStateFromURL() {
         showInactive: inactiveRaw !== null,
         page: pageRaw ? (parseInt(pageRaw, 10) || 1) : 1,
     });
-    return true;
 }
 
 function escHtml(s) {
@@ -571,7 +542,6 @@ function applyFilters(resetPage = true) {
         rows = rows.filter(r => r.active !== false);
     }
     renderRows(rows);
-    saveFilterState();
     saveFilterStateToURL();
 }
 
@@ -671,9 +641,8 @@ function loadListRows() {
                 th.classList.add('sortable');
                 th.addEventListener('click', () => sortByCol(defaultIndex(th, i)));
             });
-            // URL state wins over sessionStorage so a shared link reproduces
-            // the sender's exact view; fall back to the saved session otherwise.
-            if (!restoreFilterStateFromURL()) restoreFilterState();
+            // The URL carries the view, so a shared link reproduces the sender's exact view.
+            restoreFilterStateFromURL();
             applySort();
             updateSortHeaders();
             applyFilters(false);
