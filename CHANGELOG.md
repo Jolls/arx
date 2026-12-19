@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.157] - 2026-12-18
+### Changed
+- `static/shared/app.js` is split into one file per feature (`list.js`, `columns.js`, `popout.js`, `section-tabs.js`, `scroll-regions.js`, `detail-tabs.js`, `img-hover.js`, and `static/reports/dashboard.js` for the dashboard cards); `app.js` keeps only `escHtml`, `fetchJSON` and the dropdown helper, with no behaviour change ([#562](https://github.com/Jolls/arx/issues/562))
+
 ## [0.8.156] - 2026-12-18
 ### Changed
 - List filter, sort and page state lives only in the URL: the browser-session copy is gone, so reload, Back and shared links keep the view, but reopening a list from its main or section tab starts unfiltered ([#517](https://github.com/Jolls/arx/issues/517))

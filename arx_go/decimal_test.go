@@ -40,7 +40,7 @@ func TestTemplatePrintf(t *testing.T) {
 	}
 }
 
-// The BOM-children endpoint's JSON is read by shared/app.js, which calls .toFixed() on
+// The BOM-children endpoint's JSON is read by shared/tree.js, which calls .toFixed() on
 // LineUnitCost/LineExtCost, so decimals must marshal as JSON numbers, not strings.
 func TestDecimalMarshalsAsJSONNumber(t *testing.T) {
 	b, err := json.Marshal(parts.BOMItem{Qty: d(2), LineUnitCost: d(0.1), LineExtCost: d(0.2)})
