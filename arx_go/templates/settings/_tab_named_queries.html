@@ -1,0 +1,65 @@
+{{define "settings_tab_named_queries"}}
+    <div class="settings-tab-panel" id="tab-named-queries">
+    <div class="detail-section">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+            <h3 class="mb-0">Named Queries</h3>
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="nq-show-inactive"
+                       data-settings="nq-filter">
+                <label class="form-check-label" for="nq-show-inactive">Show inactive</label>
+            </div>
+        </div>
+        <p class="text-muted small mb-3">
+            Parameterized <code>SELECT</code> queries used for <code>spec_nom</code> auto-fill in test record
+            forms, referenced as <code>query:name(@param=value)</code>. Queries must be a plain SELECT.
+            Each row is saved individually with its own <strong>Save</strong> button — editing a row does
+            nothing until you save that row. Use <strong>Test</strong> to run a query with sample parameters
+            and build a ready-to-paste <code>spec_nom</code> before saving.
+        </p>
+        {{if .NamedQueriesError}}
+        <div class="alert alert-danger" role="alert">{{.NamedQueriesError}}</div>
+        {{end}}
+        <input type="hidden" id="nq-csrf" value="{{.CsrfToken}}">
+        <div class="table-responsive-sm">
+        <table class="table table-bordered table-sm align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th class="px-2 py-1">Name</th>
+                    <th class="px-2 py-1">Description</th>
+                    <th class="px-2 py-1">SQL</th>
+                    <th class="px-2 py-1">Params</th>
+                    <th class="px-2 py-1">Result</th>
+                    <th class="text-center px-2 py-1">Active</th>
+                    <th class="text-center px-2 py-1">Updated</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody id="nq-rows">
+                {{range .NamedQueries}}{{template "settings_nq_row" .}}{{end}}
+            </tbody>
+        </table>
+        </div>
+        <template id="nq-row-tmpl">
+            {{- template "settings_nq_row" (dict "ResultType" "list" "Active" true)}}
+        </template>
+        <div class="mt-2">
+            <button type="button" class="btn btn-secondary" data-settings="nq-add">+ Add Named Query</button>
+        </div>
+
+        <!-- Shared Test Drive panel — populated by the Test button on any row -->
+        <div id="nq-test-panel" class="bg-body-tertiary mt-4 p-3 border rounded d-none">
+            <h4 class="mb-2 fs-6">Test Drive: <span id="nq-test-name" class="font-monospace"></span></h4>
+            <div id="nq-test-params" class="d-flex flex-wrap gap-2 mb-2"></div>
+            <div class="d-flex gap-2 mb-2">
+                <button type="button" class="btn btn-primary btn-sm" data-settings="nq-run">Run</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-settings="nq-spec">Build spec_nom</button>
+            </div>
+            <div id="nq-test-spec" class="mb-2 d-none">
+                <label class="text-muted d-block mb-1 small">spec_nom (copy into a form definition):</label>
+                <input type="text" id="nq-test-spec-value" class="form-control form-control-sm font-monospace" readonly data-settings="select-all">
+            </div>
+            <div id="nq-test-result"></div>
+        </div>
+    </div>
+    </div><!-- /tab-named-queries -->
+{{end}}

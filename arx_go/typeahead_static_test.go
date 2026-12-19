@@ -26,7 +26,7 @@ func TestTypeaheadPages_KeepInputsAndIdFields(t *testing.T) {
 		"templates/parts/part_pricing.html":       {`id="add_price_supplier_name"`, `id="add_price_supplier_id" name="supplier_id"`},
 		"templates/parts/part_pricing_form.html":  {`id="supplier_name"`, `id="supplier_id" name="supplier_id"`},
 		"templates/parts/part_sourcing.html":      {`id="edit_supplier_name"`, `id="edit_supplier_id"`, `id="add_supplier_name"`, `id="add_supplier_id"`},
-		"templates/settings/settings.html":        {`id="po_default_receiver_name"`, `id="po_default_receiver_id"`},
+		"templates/settings/_tab_preferences.html": {`id="po_default_receiver_name"`, `id="po_default_receiver_id"`},
 		"templates/pos/po_edit.html": {`id="supplier_name"`, `id="supplier_id"`, `id="supplier_contact"`,
 			`id="receiver_name"`, `id="receiver_id"`, `id="receiver_contact"`, `id="line-items-tbody"`,
 			`[POLPNPartNumber]`, `[POLDesc]`, `[POLPNID]`, `[POLQty]`, `[POLCost]`, `[POLRev]`, `[VendorPN]`},
@@ -76,7 +76,7 @@ var typeaheadPageKinds = map[string]map[string]int{
 	"templates/parts/part_pricing.html":      {`data-typeahead="supplier"`: 1},
 	"templates/parts/part_pricing_form.html": {`data-typeahead="supplier"`: 1},
 	"templates/parts/part_sourcing.html":     {`data-typeahead="supplier"`: 2, `data-typeahead-supplier-only`: 2},
-	"templates/settings/settings.html":       {`data-typeahead="supplier"`: 1},
+	"templates/settings/_tab_preferences.html": {`data-typeahead="supplier"`: 1},
 	"templates/pos/po_edit.html":             {`data-typeahead="supplier"`: 2, `data-typeahead="part"`: 6},
 	"templates/parts/part_bom_edit.html":     {`data-typeahead="part"`: 4, `data-typeahead-clear-field="PLPNID"`: 4},
 	"templates/records/record_new.html":      {`data-typeahead="local"`: 1},
@@ -195,7 +195,6 @@ func TestPageOwnedHooksPresent(t *testing.T) {
 	hooks := map[string][]string{
 		"templates/pos/po_edit.html":         {"typeahead:select", "refreshContacts", "/api/supplier-part", "recalcTotal()"},
 		"templates/parts/part_bom_edit.html": {"typeahead:select", `[name$="[PLQty]"]`},
-		"templates/settings/settings.html":   {"typeahead:select"},
 		"templates/records/record_new.html":  {"Typeahead.setItems", "typeahead:select"},
 	}
 	for path, wants := range hooks {

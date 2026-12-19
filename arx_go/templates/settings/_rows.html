@@ -1,0 +1,75 @@
+{{/* Shared rows for the settings tabs (#517). */}}
+
+{{/* settings_input_row: a labelled input. dict keys: Label, Name, ID, Value, Ph, Type (default
+     text), Auto (autocomplete), RO (readonly), Mono (monospace), W (width px), ShowPw (adds a
+     Show checkbox, needs ID), Browse (adds a folder Browse button, needs ID). */}}
+{{define "settings_input_row"}}
+        <div class="detail-row align-items-center py-2">
+            <strong>{{.Label}}</strong>
+            {{if or .ShowPw .Browse}}<div class="d-flex align-items-center gap-2">{{end}}
+                <input type="{{or .Type "text"}}" name="{{.Name}}"{{with .ID}} id="{{.}}"{{end}}{{if .RO}} readonly{{end}}{{with .Value}} value="{{.}}"{{end}}{{with .Ph}}
+                       placeholder="{{.}}"{{end}}{{with .Auto}}
+                       autocomplete="{{.}}"{{end}}
+                       class="form-control{{if .Mono}} font-monospace{{end}}" style="{{if .Browse}}max-width:400px; min-width:0;{{else}}width:{{.W}}px;{{end}}">
+            {{- if .ShowPw}}
+                <label class="d-flex align-items-center gap-1 text-muted small user-select-none" style="cursor:pointer;">
+                    <input type="checkbox" data-settings="show-pw" data-target="{{.ID}}">
+                    Show
+                </label>
+            {{- end}}
+            {{- if .Browse}}
+                <button type="button" class="btn btn-secondary btn-sm text-nowrap"
+                        data-settings="browse" data-target="{{.ID}}">Browse&hellip;</button>
+            {{- end}}
+            {{if or .ShowPw .Browse}}</div>{{end}}
+        </div>
+{{end}}
+
+{{/* settings_cat_row: one part-category row; a parts.Category, or a dict of new-row defaults. */}}
+{{define "settings_cat_row"}}
+                    <tr class="cat-row">
+                        <td class="px-2 py-0"><input class="form-control text-uppercase" data-f="code" maxlength="10"{{with .Code}} value="{{.}}"{{end}} style="width:80px;"></td>
+                        <td class="px-2 py-0"><input class="form-control" data-f="label" maxlength="255"{{with .Label}} value="{{.}}"{{end}}></td>
+                        <td class="text-center"><input type="checkbox" data-f="purchased" {{if .Purchased}}checked{{end}}></td>
+                        <td class="text-center"><input type="checkbox" data-f="bom" {{if .BOM}}checked{{end}}></td>
+                        <td class="text-center"><input type="checkbox" data-f="orders" {{if .Orders}}checked{{end}}></td>
+                        <td class="text-center"><input type="checkbox" data-f="pricing" {{if .Pricing}}checked{{end}}></td>
+                        <td class="text-center"><input type="checkbox" data-f="mfgparts" {{if .MfgParts}}checked{{end}}></td>
+                        <td class="text-center"><input type="checkbox" data-f="suppliers" {{if .Suppliers}}checked{{end}}></td>
+                        <td class="text-center"><input type="checkbox" data-f="inventory" {{if .Inventory}}checked{{end}}></td>
+                        <td class="text-center"><button type="button" class="btn btn-secondary" data-settings="remove-row" title="Remove">&times;</button></td>
+                    </tr>
+{{end}}
+
+{{/* settings_nq_row: one named-query row; a NamedQueryRow, or a dict of new-row defaults
+     (no ID, so it gets the Discard button). */}}
+{{define "settings_nq_row"}}
+                <tr class="nq-row">
+                    <td class="px-2 py-0">
+                        <input type="hidden" data-f="id" value="{{.ID}}">
+                        <input class="form-control form-control-sm font-monospace" data-f="name"{{with .Name}} value="{{.}}"{{end}} style="min-width:150px;">
+                    </td>
+                    <td class="px-2 py-0"><input class="form-control form-control-sm" data-f="description"{{with .Description}} value="{{.}}"{{end}} style="min-width:160px;"></td>
+                    <td class="px-2 py-0"><textarea class="form-control form-control-sm font-monospace" data-f="sql" rows="2" style="min-width:280px;">{{.SQL}}</textarea></td>
+                    <td class="px-2 py-0"><input class="form-control form-control-sm font-monospace" data-f="params"{{with .Params}} value="{{.}}"{{end}} style="width:110px;"></td>
+                    <td class="px-2 py-0">
+                        <select class="form-select form-select-sm" data-f="result_type" style="width:90px;">
+                            <option value="list" {{if eq .ResultType "list"}}selected{{end}}>list</option>
+                            <option value="single" {{if eq .ResultType "single"}}selected{{end}}>single</option>
+                            <option value="multi" {{if eq .ResultType "multi"}}selected{{end}}>multi</option>
+                        </select>
+                    </td>
+                    <td class="text-center"><input type="checkbox" data-f="active" {{if .Active}}checked{{end}}></td>
+                    <td class="text-center text-muted nq-updated small text-nowrap">{{.Updated}}</td>
+                    <td class="text-nowrap text-center">
+                        <div class="d-flex gap-1 justify-content-center">
+                            <button type="button" class="btn btn-primary btn-sm" data-settings="nq-save" title="Save this query">Save</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-settings="nq-test" title="Test run">Test</button>
+                            {{- if not .ID}}
+                            <button type="button" class="btn btn-secondary btn-sm nq-discard" data-settings="remove-row" title="Discard this unsaved row (nothing is deleted)">&times;</button>
+                            {{- end}}
+                        </div>
+                        <div class="nq-status small mt-1"></div>
+                    </td>
+                </tr>
+{{end}}

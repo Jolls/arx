@@ -46,7 +46,7 @@ func TestFilterHelp_SearchBoxFilesHaveHelpButton(t *testing.T) {
 		"templates/parts/part_pricing.html":         1,
 		"templates/parts/part_pricing_form.html":    1,
 		"templates/contacts/contact_edit.html":      1,
-		"templates/settings/settings.html":          1,
+		"templates/settings/_tab_preferences.html":  1,
 	}
 	for f, n := range want {
 		got := strings.Count(readTemplate(t, f), `{{template "search_help_btn"}}`)

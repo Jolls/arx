@@ -4,6 +4,7 @@ import (
 	"html/template"
 	"io/fs"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -33,7 +34,7 @@ func TestParseTemplates(t *testing.T) {
 		pages, _ := fs.Glob(templatesFS, "templates/"+dir+"/*.html")
 		for _, page := range pages {
 			rel := strings.TrimPrefix(page, "templates/")
-			if slices.Contains(corePrintPages, rel) {
+			if slices.Contains(corePrintPages, rel) || strings.HasPrefix(path.Base(rel), "_") {
 				continue
 			}
 			want = append(want, "layout:"+rel)
@@ -57,10 +58,11 @@ func TestCoreTemplatesParse(t *testing.T) {
 		}
 		for _, page := range pages {
 			base := strings.TrimPrefix(page, "templates/")
-			if strings.HasSuffix(base, "_print.html") {
+			if strings.HasSuffix(base, "_print.html") || strings.HasPrefix(path.Base(base), "_") {
 				continue
 			}
-			files := []string{"templates/shared/layout.html", "templates/shared/partials.html", page}
+			partials, _ := fs.Glob(templatesFS, "templates/"+dir+"/_*.html")
+			files := append([]string{"templates/shared/layout.html", "templates/shared/partials.html", page}, partials...)
 			if dir == "records" {
 				files = append(files, "templates/shared/audit_log.html")
 			}

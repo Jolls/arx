@@ -1,0 +1,120 @@
+{{define "settings_tab_preferences"}}
+    <div class="settings-tab-panel" id="tab-preferences">
+    <form method="post" action="/settings/preferences">
+        <input type="hidden" name="csrf_token" value="{{.CsrfToken}}">
+        <div class="detail-section">
+            <h3>PO Defaults</h3>
+            <p class="text-muted small mt-1 mb-3">
+                Your personal defaults for new purchase orders. When set, they pre-fill the
+                receiver and contact on new POs/RFQs. Leave a field blank to pick manually each time.
+            </p>
+            <div class="detail-row align-items-center py-2">
+                <strong>Default Receiver {{template "search_help_btn"}}</strong>
+                {{if .POSuppliers}}
+                <div class="position-relative" style="min-width:260px;">
+                    <input type="text" id="po_default_receiver_name" class="form-control"
+                           data-typeahead="supplier" data-typeahead-id="po_default_receiver_id"
+                           style="font-size:0.9em;" value="{{.PODefaultReceiverName}}"
+                           placeholder="Type to search…" autocomplete="off">
+                    <input type="hidden" name="po_default_receiver_id" id="po_default_receiver_id"
+                           value="{{.PODefaultReceiverID}}">
+                </div>
+                {{else}}
+                <input type="number" name="po_default_receiver_id" value="{{.PODefaultReceiverID}}"
+                       placeholder="Supplier ID"
+                       class="form-control" style="width:120px;">
+                {{end}}
+            </div>
+            <div class="detail-row align-items-center py-2">
+                <strong>Default Contact</strong>
+                {{if .POContacts}}
+                <select name="po_default_contact_id"
+                        class="form-select w-auto" style="font-size:0.9em; min-width:260px;">
+                    <option value="0">— none —</option>
+                    {{range .POContacts}}
+                    <option value="{{.ID}}" {{if eq .ID $.PODefaultContactID}}selected{{end}}>
+                        {{.Name}} ({{.ID}})
+                    </option>
+                    {{end}}
+                </select>
+                {{else}}
+                <input type="number" name="po_default_contact_id" value="{{.PODefaultContactID}}"
+                       placeholder="Contact ID"
+                       class="form-control" style="width:120px;">
+                {{end}}
+            </div>
+        </div>
+        <div class="mt-4">
+            <button type="submit" class="btn btn-primary px-4">
+                Save Preferences
+            </button>
+        </div>
+    </form>
+
+    <form method="post" action="/settings/accent-color">
+        <input type="hidden" name="csrf_token" value="{{.CsrfToken}}">
+        <div class="detail-section mt-4">
+            <h3>Accent Color</h3>
+            <p class="text-muted small mb-3">
+                Controls the color of tabs, links, and buttons throughout the app, for you only.
+            </p>
+            <div class="d-flex gap-3 flex-wrap mb-2">
+                {{range .AccentThemes}}
+                <label class="d-flex align-items-center gap-1" style="cursor:pointer;">
+                    <input type="radio" name="accent_color" value="{{.Key}}" class="form-check-input mt-0"
+                           {{if eq $.AccentColor .Key}}checked{{end}} data-settings="auto-submit">
+                    <span class="accent-swatch-{{.Key}} d-inline-block rounded-circle" style="width:18px; height:18px;"></span>
+                    {{.Label}}
+                </label>
+                {{end}}
+            </div>
+        </div>
+    </form>
+
+    <form method="post" action="/settings/timezone">
+        <input type="hidden" name="csrf_token" value="{{.CsrfToken}}">
+        <div class="detail-section mt-4">
+            <h3>Timezone</h3>
+            <p class="text-muted small mb-3">
+                Your local timezone, for you only. Audit timestamps are recorded in UTC; this
+                controls which calendar day they show up on — for example in the form
+                definition history timeline.
+            </p>
+            <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
+                <select name="timezone" class="form-select w-auto" data-settings="auto-submit">
+                    {{range .Timezones}}
+                    <option value="{{.Key}}" {{if eq $.Timezone .Key}}selected{{end}}>{{.Label}}</option>
+                    {{end}}
+                </select>
+            </div>
+        </div>
+    </form>
+    <form method="post" action="/settings/default-route">
+        <input type="hidden" name="csrf_token" value="{{.CsrfToken}}">
+        <div class="detail-section mt-4">
+            <h3>Landing Page</h3>
+            <p class="text-muted small mb-3">
+                Which page you land on after logging in, for you only.
+            </p>
+            <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
+                <select name="landing_choice" id="landing_choice" class="form-select w-auto"
+                        data-settings="landing-choice">
+                    {{range .LandingPresets}}
+                    <option value="{{.Path}}" {{if and (not $.LandingRouteIsCustom) (eq $.LandingRoute .Path)}}selected{{end}}>{{.Label}}</option>
+                    {{end}}
+                    <option value="custom" {{if .LandingRouteIsCustom}}selected{{end}}>Custom link…</option>
+                </select>
+                <button type="submit" class="btn btn-sm btn-primary">Save</button>
+            </div>
+            <div id="landing_custom_wrap" class="mb-2{{if not .LandingRouteIsCustom}} d-none{{end}}">
+                <input type="text" name="custom_route" class="form-control" style="max-width:520px;"
+                       value="{{if .LandingRouteIsCustom}}{{.LandingRoute}}{{end}}"
+                       placeholder="/parts?f.col-pn=as&amp;f.col-cat=ASM">
+                <p class="text-muted small mt-1 mb-0">
+                    Paste a link from any list view (with filters applied) to land on that exact view.
+                </p>
+            </div>
+        </div>
+    </form>
+    </div><!-- /tab-preferences -->
+{{end}}
