@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io/fs"
 	"os/exec"
 	"slices"
 	"strings"
@@ -52,19 +51,16 @@ func TestSupplierDetailTabs_PartsOrdered(t *testing.T) {
 		`href="/supplier/7/attachments"`)
 }
 
-// runAppJS evaluates script under node with app.js source available.
+// runAppJS evaluates script under node with app.js + list.js source available.
 func runAppJS(t *testing.T, build func(src string) string) string {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node not on PATH")
 	}
-	b, err := fs.ReadFile(staticFS, "static/shared/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := readStatic(t, "static/shared/app.js") + "\n" + readStatic(t, "static/shared/list.js")
 	cmd := exec.Command(node)
-	cmd.Stdin = strings.NewReader(build(string(b)))
+	cmd.Stdin = strings.NewReader(build(src))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, out)

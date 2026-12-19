@@ -147,11 +147,12 @@
         </div>
     </div>
 </div>
+<script src="/static/reports/dashboard.js?v={{.AppVersion}}"></script>
 {{end}}
 
 {{/* Lazy-loaded dashboard card fragments (#435). Each holds only the contents that go
      inside its placeholder's .card-body — no card-header, no card-body wrapper — so the
-     client (arx_go/static/shared/app.js) can swap just that inner HTML, success or
+     client (arx_go/static/reports/dashboard.js) can swap just that inner HTML, success or
      failure, while the placeholder's header and wrapper stay in the DOM throughout. */}}
 
 {{define "dashboard_card_top_failures"}}

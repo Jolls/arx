@@ -14,7 +14,7 @@ func jsFunc(t *testing.T, src, name string) string {
 	t.Helper()
 	start := strings.Index(src, "\nfunction "+name+"(")
 	if start < 0 {
-		t.Fatalf("function %s not found in app.js", name)
+		t.Fatalf("function %s not found in source", name)
 	}
 	end := strings.Index(src[start:], "\n}\n")
 	if end < 0 {
@@ -55,7 +55,7 @@ func runFilterCases(t *testing.T, cases []filterCase) {
 	if err != nil {
 		t.Skip("node not on PATH")
 	}
-	b, err := fs.ReadFile(staticFS, "static/shared/app.js")
+	b, err := fs.ReadFile(staticFS, "static/shared/list.js")
 	if err != nil {
 		t.Fatal(err)
 	}

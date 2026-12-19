@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-// treeSources is app.js plus tree.js (when present), so the builders are found before and
+// treeSources is the shared JS plus tree.js (when present), so the builders are found before and
 // after they move (#517).
 func treeSources(t *testing.T) string {
 	t.Helper()
-	src := readAppJS(t)
+	src := readAllSharedJS(t)
 	if b, err := fs.ReadFile(staticFS, "static/shared/tree.js"); err == nil {
 		src += "\n" + string(b)
 	}
@@ -280,7 +280,7 @@ func TestTreeWiring(t *testing.T) {
 			}
 		}
 	}
-	if strings.Contains(readAppJS(t), "bom-sub-row") {
+	if strings.Contains(readAllSharedJS(t), "bom-sub-row") {
 		t.Error("app.js should no longer hold tree code (bom-sub-row)")
 	}
 	layout := readTemplate(t, "templates/shared/layout.html")

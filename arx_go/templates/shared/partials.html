@@ -192,7 +192,7 @@
 {{if .}}<span class="text-truncate d-inline-block" style="max-width:280px;" title="{{.}}">{{.}}</span>{{else}}<span class="text-muted">&mdash;</span>{{end}}
 {{end}}
 
-{{/* Pager + "Total matching" footer for client-rendered list pages. shared/app.js
+{{/* Pager + "Total matching" footer for client-rendered list pages. shared/list.js
      renderRows fills .pagination-info/.record-count and toggles .page-nav.prev/.next. */}}
 {{define "list_pager"}}
 <nav aria-label="Pagination" class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">

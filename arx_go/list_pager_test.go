@@ -11,7 +11,7 @@ import (
 )
 
 // listPagerPages are the 15 list pages whose rows render client-side through
-// shared/app.js renderRows, which finds the pager by class (#517, F2#6).
+// shared/list.js renderRows, which finds the pager by class (#517, F2#6).
 var listPagerPages = []string{
 	"contacts/contacts.html",
 	"parts/index.html", "parts/all_builds.html", "parts/all_lots.html", "parts/all_units.html",
@@ -114,13 +114,13 @@ func TestListPager_NoPageKeepsOwnCopy(t *testing.T) {
 	}
 }
 
-// app.js binds the pager buttons through one delegated listener.
-func TestAppJS_PageNavDelegated(t *testing.T) {
-	b, err := fs.ReadFile(staticFS, "static/shared/app.js")
+// list.js binds the pager buttons through one delegated listener.
+func TestListJS_PageNavDelegated(t *testing.T) {
+	b, err := fs.ReadFile(staticFS, "static/shared/list.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(b), `closest('[data-page-nav]')`) {
-		t.Error("app.js has no delegated [data-page-nav] listener")
+		t.Error("list.js has no delegated [data-page-nav] listener")
 	}
 }

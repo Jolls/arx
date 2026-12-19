@@ -99,10 +99,10 @@ func TestPopoutPartThumbFragment(t *testing.T) {
 }
 
 func TestPopoutJS_ThumbMechanismRemoved(t *testing.T) {
-	src := readAppJS(t)
+	src := readAllSharedJS(t)
 	for _, bad := range []string{"pn-thumb"} {
 		if strings.Contains(src, bad) {
-			t.Errorf("app.js still contains %q", bad)
+			t.Errorf("shared JS still contains %q", bad)
 		}
 	}
 	css, err := fs.ReadFile(staticFS, "static/app.css")
@@ -140,10 +140,10 @@ func TestBreadcrumbThumbUsesPopout(t *testing.T) {
 	}
 }
 
-// The All Units/Builds rows are built client-side (#411), so the triggers are checked in app.js.
+// The All Units/Builds rows are built client-side (#411), so the triggers are checked in list.js.
 func TestUnitAndBuildCellTriggers(t *testing.T) {
-	src := readAppJS(t)
-	requireAll(t, "app.js", src, []string{
+	src := readStatic(t, "static/shared/list.js")
+	requireAll(t, "list.js", src, []string{
 		"data-popout-url=\"/popout/unit/${r.id}\"",
 		"data-popout-url=\"/popout/build/${r.id}\" href=\"/part/${r.partId}/${r.outLotId ? 'lots/' + r.outLotId : 'build'}\">${r.id}<",
 	}, nil)

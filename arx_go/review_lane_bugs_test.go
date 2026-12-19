@@ -53,13 +53,13 @@ func TestImgHoverWiring_SharedOnly(t *testing.T) {
 		}
 		return string(b)
 	}
-	shared := read("static/shared/app.js")
+	shared := read("static/shared/img-hover.js")
 	if !strings.Contains(shared, "\nfunction wireImgHoverPreview(") || !strings.Contains(shared, ".forEach(wireImgHoverPreview)") {
-		t.Error("static/shared/app.js should define and apply wireImgHoverPreview")
+		t.Error("static/shared/img-hover.js should define and apply wireImgHoverPreview")
 	}
 	for _, p := range []string{"static/records/app.js", "static/parts/paste_attachment.js"} {
 		if s := read(p); strings.Contains(s, "img-hover-wrap") || strings.Contains(s, "function wireImgHoverPreview") {
-			t.Errorf("%s still wires hover previews; it should live only in shared/app.js", p)
+			t.Errorf("%s still wires hover previews; it should live only in shared/img-hover.js", p)
 		}
 	}
 	if !strings.Contains(read("static/records/paste_result_image.js"), "wireImgHoverPreview(preview)") {

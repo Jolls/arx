@@ -35,7 +35,7 @@ type exportRow struct {
 	Text   []string
 }
 
-// runExportCSV runs app.js exportCSV() for rowsURL over rows; filters holds one raw filter
+// runExportCSV runs list.js exportCSV() for rowsURL over rows; filters holds one raw filter
 // string per column slot ("" = no filter). Returns the downloaded filename ("" if none) and CSV.
 func runExportCSV(t *testing.T, rowsURL string, rows []exportRow, filters []string) (string, string) {
 	t.Helper()
@@ -43,7 +43,7 @@ func runExportCSV(t *testing.T, rowsURL string, rows []exportRow, filters []stri
 	if err != nil {
 		t.Skip("node not on PATH")
 	}
-	b, err := fs.ReadFile(staticFS, "static/shared/app.js")
+	b, err := fs.ReadFile(staticFS, "static/shared/list.js")
 	if err != nil {
 		t.Fatal(err)
 	}
