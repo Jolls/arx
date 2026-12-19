@@ -1,0 +1,107 @@
+{{define "settings_tab_users"}}
+    <div class="settings-tab-panel" id="tab-users">
+
+    <div class="detail-section">
+        <h3>Users</h3>
+        {{if .UsersError}}
+        <div class="alert alert-danger" role="alert">
+            {{.UsersError}}
+        </div>
+        {{end}}
+        <div class="table-responsive-sm">
+        <table class="table table-sm align-middle mb-3">
+            <thead>
+                <tr>
+                    <th>Username</th>
+                    <th>Display Name</th>
+                    <th class="text-center">Active</th>
+                    <th class="text-center"><span data-bs-toggle="tooltip" title="May approve or reject purchase orders">PO Approver</span></th>
+                    <th class="text-center"><span data-bs-toggle="tooltip" title="May approve test records and unlock approved ones">TR Reviewer</span></th>
+                    <th class="text-center"><span data-bs-toggle="tooltip" title="May manage user accounts (create, reset passwords, toggle rights)">Admin</span></th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            {{range .Users}}
+                <tr>
+                    <td class="font-monospace">{{.Username}}</td>
+                    <td>{{.DisplayName}}</td>
+                    <td class="text-center">
+                        {{if .IsActive}}<span class="text-success">&#10003;</span>{{else}}<span class="text-danger">&#10007;</span>{{end}}
+                    </td>
+                    <td class="text-center">
+                        {{if .CanApprovePO}}<span class="text-success">&#10003;</span>{{else}}<span class="text-muted">&#10007;</span>{{end}}
+                    </td>
+                    <td class="text-center">
+                        {{if .CanApproveRecords}}<span class="text-success">&#10003;</span>{{else}}<span class="text-muted">&#10007;</span>{{end}}
+                    </td>
+                    <td class="text-center">
+                        {{if .IsAdmin}}<span class="text-success">&#10003;</span>{{else}}<span class="text-muted">&#10007;</span>{{end}}
+                    </td>
+                    <td class="d-flex gap-1 flex-wrap">
+                        <form method="post" action="/settings/users/{{.ID}}/password" class="m-0">
+                            <input type="hidden" name="csrf_token" value="{{$.CsrfToken}}">
+                            <input type="hidden" name="password" class="new-pw-field">
+                            <button type="submit" class="btn btn-secondary btn-sm"
+                                    data-settings="reset-pw">Reset password</button>
+                        </form>
+                        <form method="post" action="/settings/users/{{.ID}}/toggle-approve" class="m-0">
+                            <input type="hidden" name="csrf_token" value="{{$.CsrfToken}}">
+                            <button type="submit" class="btn btn-secondary btn-sm">
+                                {{if .CanApprovePO}}Revoke PO approver{{else}}Make PO approver{{end}}
+                            </button>
+                        </form>
+                        <form method="post" action="/settings/users/{{.ID}}/toggle-approve-records" class="m-0">
+                            <input type="hidden" name="csrf_token" value="{{$.CsrfToken}}">
+                            <button type="submit" class="btn btn-secondary btn-sm">
+                                {{if .CanApproveRecords}}Revoke TR reviewer{{else}}Make TR reviewer{{end}}
+                            </button>
+                        </form>
+                        {{if ne .ID $.CurrentUser.ID}}
+                        <form method="post" action="/settings/users/{{.ID}}/toggle-admin" class="m-0">
+                            <input type="hidden" name="csrf_token" value="{{$.CsrfToken}}">
+                            <button type="submit" class="btn btn-secondary btn-sm">
+                                {{if .IsAdmin}}Revoke admin{{else}}Make admin{{end}}
+                            </button>
+                        </form>
+                        {{end}}
+                        <form method="post" action="/settings/users/{{.ID}}/toggle-active" class="m-0">
+                            <input type="hidden" name="csrf_token" value="{{$.CsrfToken}}">
+                            <button type="submit" class="btn btn-secondary btn-sm">
+                                {{if .IsActive}}Deactivate{{else}}Activate{{end}}
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+            {{else}}
+                <tr><td colspan="7" class="text-muted">No users yet.</td></tr>
+            {{end}}
+            </tbody>
+        </table>
+        </div>
+
+        <form method="post" action="/settings/users">
+            <input type="hidden" name="csrf_token" value="{{.CsrfToken}}">
+            <div class="d-flex align-items-end flex-wrap gap-2">
+                <div>
+                    <label class="text-muted d-block mb-1 small">Username</label>
+                    <input type="text" name="username" autocomplete="off"
+                           class="form-control font-monospace" style="width:160px;">
+                </div>
+                <div>
+                    <label class="text-muted d-block mb-1 small">Display Name</label>
+                    <input type="text" name="display_name" autocomplete="off"
+                           class="form-control" style="width:200px;">
+                </div>
+                <div>
+                    <label class="text-muted d-block mb-1 small">Password</label>
+                    <input type="password" name="password" autocomplete="new-password"
+                           class="form-control" style="width:180px;">
+                </div>
+                <button type="submit" class="btn btn-primary">Add User</button>
+            </div>
+        </form>
+    </div>
+
+    </div><!-- /tab-users -->
+{{end}}

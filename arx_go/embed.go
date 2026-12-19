@@ -2,7 +2,10 @@ package main
 
 import "embed"
 
-//go:embed templates
+// all: keeps the _-prefixed partials (e.g. settings/_tab_*.html), which a plain
+// directory embed skips.
+//
+//go:embed all:templates
 var templatesFS embed.FS
 
 //go:embed static

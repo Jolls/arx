@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"path"
 	"strings"
 )
 
@@ -42,8 +43,16 @@ func parseTemplates(fsys fs.FS) (map[string]*template.Template, error) {
 		if err != nil {
 			return nil, err
 		}
+		// A _-prefixed file is a partial for its folder's pages, not a page itself.
+		dirPartials, err := fs.Glob(fsys, "templates/"+dir+"/_*.html")
+		if err != nil {
+			return nil, err
+		}
 		for _, page := range pages {
 			rel := strings.TrimPrefix(page, "templates/")
+			if strings.HasPrefix(path.Base(rel), "_") {
+				continue
+			}
 			switch rel {
 			case "shared/layout.html", "shared/partials.html", "shared/audit_log.html":
 				continue
@@ -61,7 +70,7 @@ func parseTemplates(fsys fs.FS) (map[string]*template.Template, error) {
 			if standalone[rel] {
 				continue
 			}
-			files := []string{"templates/shared/layout.html", "templates/shared/partials.html", page}
+			files := append([]string{"templates/shared/layout.html", "templates/shared/partials.html", page}, dirPartials...)
 			if dir == "records" {
 				files = append(files, "templates/shared/audit_log.html")
 			}

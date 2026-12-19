@@ -1,0 +1,96 @@
+{{define "settings_tab_connection"}}
+    <div class="settings-tab-panel" id="tab-connection">
+
+    <form method="POST" action="/settings">
+    <input type="hidden" name="csrf_token" value="{{.CsrfToken}}">
+
+    <!-- ── Database Connection ───────────────────────────────────────── -->
+    <div class="detail-section">
+        <h3 class="d-flex flex-wrap align-items-center gap-2">
+            Database Connection
+            {{if .Connected}}
+            <span class="badge rounded-pill text-bg-success fw-normal">&#10003; Connected</span>
+            {{else}}
+            <span class="badge rounded-pill text-bg-danger fw-normal">&#10007; Not connected</span>
+            {{end}}
+            <span class="badge rounded-pill text-bg-secondary fw-normal">{{.ActiveDBName}}{{if .TestMode}} &mdash; TEST MODE{{end}}</span>
+        </h3>
+
+        <div class="detail-row align-items-center py-2">
+            <strong>Test Mode</strong>
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" name="test_mode" value="1" id="test_mode_toggle" {{if .TestMode}}checked{{end}}
+                       data-settings="test-mode">
+                <label class="form-check-label" for="test_mode_toggle" style="cursor:pointer;">
+                    Connect to <code>{{.TestDBName}}</code> instead of <code>{{.DBName}}</code> <span class="fw-semibold text-danger">(writes go to test data)</span>
+                </label>
+            </div>
+        </div>
+
+        {{if not .ConnectionOnly}}
+        <div class="detail-row align-items-center py-2">
+            <strong>Debug Mode</strong>
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" name="debug_mode" value="1" id="debug_mode_toggle" {{if .DebugMode}}checked{{end}}>
+                <label class="form-check-label" for="debug_mode_toggle" style="cursor:pointer;">
+                    Log SQL queries to the terminal
+                </label>
+            </div>
+        </div>
+        {{end}}
+
+        {{if .ConnectionOnly}}
+        <p class="text-muted small">
+            Signed out: you can change the password and Test Mode, and you must type the password to save. Sign in as an admin to change the server, database or user.
+        </p>
+        {{end}}
+        {{template "settings_input_row" (dict "Label" "DB Server" "Name" "db_server" "Value" .DBServer "RO" .ConnectionOnly "Ph" "yourserver.database.windows.net" "Mono" true "W" 360)}}
+        {{template "settings_input_row" (dict "Label" "Prod DB Name" "Name" "db_name" "Value" .DBName "RO" .ConnectionOnly "Ph" "ArxProd" "Mono" true "W" 240)}}
+        {{template "settings_input_row" (dict "Label" "Username" "Name" "db_user" "Value" .DBUser "RO" .ConnectionOnly "Ph" "dbuser" "Auto" "username" "Mono" true "W" 240)}}
+        {{template "settings_input_row" (dict "Label" "Password" "Name" "db_password" "ID" "db_password" "Type" "password" "Ph" (or (and .PasswordOptional "Leave blank to keep current") "Required to connect") "Auto" "current-password" "W" 280 "ShowPw" true)}}
+
+        <h4 class="mt-4 mb-1 fs-6">Test Connection</h4>
+        <p class="text-muted small mb-3">
+            Used only when Test Mode is on. Leave a field blank to inherit the
+            production value &mdash; set these to point Test Mode at a separate
+            server (e.g. a separate dev host).
+        </p>
+        {{template "settings_input_row" (dict "Label" "Server" "Name" "test_db_server" "Value" .TestDBServer "RO" .ConnectionOnly "Ph" "(inherit prod server)" "Mono" true "W" 360)}}
+        {{template "settings_input_row" (dict "Label" "Test DB Name" "Name" "test_db_name" "Value" .TestDBName "RO" .ConnectionOnly "Ph" "ArxDev" "Mono" true "W" 240)}}
+        {{template "settings_input_row" (dict "Label" "Username" "Name" "test_db_user" "Value" .TestDBUser "RO" .ConnectionOnly "Ph" "(inherit prod user)" "Auto" "off" "Mono" true "W" 240)}}
+        {{template "settings_input_row" (dict "Label" "Password" "Name" "test_db_password" "ID" "test_db_password" "Type" "password" "Ph" (or (and .TestDBPasswordSet "Leave blank to keep current") "Blank inherits prod password") "Auto" "off" "W" 280 "ShowPw" true)}}
+    </div>
+
+    <!-- ── File Paths ────────────────────────────────────────────────── -->
+    {{if not .ConnectionOnly}}
+    <div class="detail-section mt-4">
+        <h3>File Paths</h3>
+        <p class="text-muted small mt-1 mb-3">
+            Override the default paths from your .env file. Changes are saved to
+            <code>config/local.json</code> and take effect immediately.
+            A path under your user folder (e.g. OneDrive) is stored portably so it
+            still resolves correctly for other users of a shared Arx.exe.
+        </p>
+
+        {{template "settings_input_row" (dict "Label" "DOC_CONTROL_ROOT" "Name" "doc_control_root" "ID" "doc_control_root" "Value" .DocControlRoot "Ph" `e.g. C:\DocControl` "Mono" true "Browse" true)}}
+        {{template "settings_input_row" (dict "Label" "PO_FOLDER_ROOT" "Name" "po_folder_root" "ID" "po_folder_root" "Value" .POFolderRoot "Ph" `e.g. C:\PurchaseOrders` "Mono" true "Browse" true)}}
+        {{template "settings_input_row" (dict "Label" "SUPPLIER_FILES_ROOT" "Name" "supplier_files_root" "ID" "supplier_files_root" "Value" .SupplierFilesRoot "Ph" `e.g. C:\SupplierDocs (blank = use DOC_CONTROL_ROOT)` "Mono" true "Browse" true)}}
+        {{template "settings_input_row" (dict "Label" "IMAGE_ROOT" "Name" "image_root" "ID" "image_root" "Value" .ImageRoot "Ph" `e.g. C:\Images (used by Test Records)` "Mono" true "Browse" true)}}
+    </div>
+    {{end}}
+
+    <!-- ── Save button ───────────────────────────────────────────────── -->
+    <div class="mt-4 d-flex align-items-center gap-3">
+        <button type="submit" class="btn btn-primary px-4">
+            Save Settings
+        </button>
+        {{if .ConnectionOnly}}
+        <a href="/login" class="text-muted text-decoration-none small">&#8592; Back to sign in</a>
+        {{else if .Connected}}
+        <a href="/" class="text-muted text-decoration-none small">&#8592; Back to app</a>
+        {{end}}
+    </div>
+    </form>
+
+    </div><!-- /tab-connection -->
+{{end}}
