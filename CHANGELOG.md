@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.158] - 2026-12-18
+### Fixed
+- PO edit: typing over a line's part number without picking from the dropdown now clears its Part ID, so the line can't stay linked to the previous part (and receive inventory against it); rewording the description keeps the link ([#543](https://github.com/Jolls/arx/issues/543))
+
 ## [0.8.157] - 2026-12-18
 ### Changed
 - `static/shared/app.js` is split into one file per feature (`list.js`, `columns.js`, `popout.js`, `section-tabs.js`, `scroll-regions.js`, `detail-tabs.js`, `img-hover.js`, and `static/reports/dashboard.js` for the dashboard cards); `app.js` keeps only `escHtml`, `fetchJSON` and the dropdown helper, with no behaviour change ([#562](https://github.com/Jolls/arx/issues/562))

@@ -77,7 +77,7 @@ var typeaheadPageKinds = map[string]map[string]int{
 	"templates/parts/part_pricing_form.html": {`data-typeahead="supplier"`: 1},
 	"templates/parts/part_sourcing.html":     {`data-typeahead="supplier"`: 2, `data-typeahead-supplier-only`: 2},
 	"templates/settings/_tab_preferences.html": {`data-typeahead="supplier"`: 1},
-	"templates/pos/po_edit.html":             {`data-typeahead="supplier"`: 2, `data-typeahead="part"`: 6},
+	"templates/pos/po_edit.html":             {`data-typeahead="supplier"`: 2, `data-typeahead="part"`: 6, `data-typeahead-clear-field="POLPNID"`: 3},
 	"templates/parts/part_bom_edit.html":     {`data-typeahead="part"`: 4, `data-typeahead-clear-field="PLPNID"`: 4},
 	"templates/records/record_new.html":      {`data-typeahead="local"`: 1},
 }
@@ -213,5 +213,30 @@ func TestSearchDropdownCSSPresent(t *testing.T) {
 		if !strings.Contains(css, sel) {
 			t.Errorf("app.css: missing %s", sel)
 		}
+	}
+}
+
+// Retyping a PO line's part number unlinks it until a part is picked; rewording the description
+// keeps the link (#543).
+func TestPOEditClearsPartIDOnPartNumberOnly(t *testing.T) {
+	src := readTemplate(t, "templates/pos/po_edit.html")
+	const attr = `data-typeahead-clear-field="POLPNID"`
+	pn, desc := 0, 0
+	for _, tag := range regexp.MustCompile(`<input[^>]*>`).FindAllString(src, -1) {
+		switch {
+		case strings.Contains(tag, `[POLPNPartNumber]"`):
+			pn++
+			if !strings.Contains(tag, attr) {
+				t.Errorf("part number input lacks %s: %s", attr, tag)
+			}
+		case strings.Contains(tag, `[POLDesc]"`):
+			desc++
+			if strings.Contains(tag, attr) {
+				t.Errorf("description input must not clear POLPNID: %s", tag)
+			}
+		}
+	}
+	if pn != 3 || desc != 3 {
+		t.Errorf("found %d part number and %d description inputs, want 3 each", pn, desc)
 	}
 }

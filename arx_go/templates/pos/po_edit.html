@@ -289,7 +289,7 @@
                         {{range $i, $item := .DuplicateItems}}
                         <tr class="new-line">
                             <td><input type="number" name="new_pol[dup{{$i}}][POLItem]" value="{{$item.LineNumber}}" class="form-control form-control-sm" style="width:48px;"></td>
-                            <td><input type="text"   name="new_pol[dup{{$i}}][POLPNPartNumber]" value="{{$item.PartNumberSnapshot}}" class="form-control form-control-sm" data-typeahead="part"></td>
+                            <td><input type="text"   name="new_pol[dup{{$i}}][POLPNPartNumber]" value="{{$item.PartNumberSnapshot}}" class="form-control form-control-sm" data-typeahead="part" data-typeahead-clear-field="POLPNID"></td>
                             <td><input type="text"   name="new_pol[dup{{$i}}][POLRev]" value="{{$item.RevisionSnapshot}}" class="form-control form-control-sm" style="width:56px;"></td>
                             <td><input type="text"   name="new_pol[dup{{$i}}][POLDesc]" value="{{$item.Description}}" class="form-control form-control-sm" data-typeahead="part" data-typeahead-by="desc"></td>
                             <td><input type="text"   name="new_pol[dup{{$i}}][VendorPN]" value="{{$item.VendorPartNumber}}" class="form-control form-control-sm"></td>
@@ -305,7 +305,7 @@
                         {{range .POItems}}
                         <tr data-polid="{{.ID}}">
                             <td><input type="number" name="pol[{{.ID}}][POLItem]" value="{{.LineNumber}}" class="form-control form-control-sm" style="width:48px;"></td>
-                            <td><input type="text"   name="pol[{{.ID}}][POLPNPartNumber]" value="{{.PartNumberSnapshot}}" class="form-control form-control-sm" data-typeahead="part"></td>
+                            <td><input type="text"   name="pol[{{.ID}}][POLPNPartNumber]" value="{{.PartNumberSnapshot}}" class="form-control form-control-sm" data-typeahead="part" data-typeahead-clear-field="POLPNID"></td>
                             <td><input type="text"   name="pol[{{.ID}}][POLRev]" value="{{.RevisionSnapshot}}" class="form-control form-control-sm" style="width:56px;"></td>
                             <td><input type="text"   name="pol[{{.ID}}][POLDesc]" value="{{.Description}}" class="form-control form-control-sm" data-typeahead="part" data-typeahead-by="desc"></td>
                             <td><input type="text"   name="pol[{{.ID}}][VendorPN]" value="{{.VendorPartNumber}}" class="form-control form-control-sm"></td>
@@ -339,7 +339,7 @@
 <template id="new-line-tpl">
     <tr class="new-line">
         <td><input type="number" name="new_pol[IDX][POLItem]" class="form-control form-control-sm" style="width:48px;" placeholder="#"></td>
-        <td><input type="text"   name="new_pol[IDX][POLPNPartNumber]" class="form-control form-control-sm" placeholder="Part number" data-typeahead="part"></td>
+        <td><input type="text"   name="new_pol[IDX][POLPNPartNumber]" class="form-control form-control-sm" placeholder="Part number" data-typeahead="part" data-typeahead-clear-field="POLPNID"></td>
         <td><input type="text"   name="new_pol[IDX][POLRev]" class="form-control form-control-sm" style="width:56px;" placeholder="Rev"></td>
         <td><input type="text"   name="new_pol[IDX][POLDesc]" class="form-control form-control-sm" placeholder="Description" data-typeahead="part" data-typeahead-by="desc"></td>
         <td><input type="text"   name="new_pol[IDX][VendorPN]" class="form-control form-control-sm" placeholder="Vendor PN"></td>
@@ -463,7 +463,7 @@ function refreshContacts(supplierId, sel) {
 }
 
 // After a line's part is picked (typeahead:select), fill the line and its supplier-part defaults.
-// Typing in the part fields does not clear POLPNID (#543).
+// Typing in the part number clears POLPNID (data-typeahead-clear-field); typing in the description does not (#543).
 function onPartSelected(row, p) {
     const pnInput     = row.querySelector('[name$="[POLPNPartNumber]"]');
     const revInput    = row.querySelector('[name$="[POLRev]"]');
