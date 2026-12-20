@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.161] - 2026-12-20
+### Changed
+- Docs brought in line with the code after the [#505](https://github.com/Jolls/arx/issues/505) epic: CLAUDE.md's `internal/` package list, plus stale identifiers in `SQL/SCHEMA.md`, `docs/conventions.md` and one test comment ([#505](https://github.com/Jolls/arx/issues/505))
+
+### Removed
+- Dead code found by the whole-epic sweep after [#505](https://github.com/Jolls/arx/issues/505): `folderpick.BrowseFolder` and `recordFilters.StatusWIP`, neither called outside tests ([#505](https://github.com/Jolls/arx/issues/505))
+
 ## [0.8.160] - 2026-12-20
 ### Changed
 - **Breaking: schema v14. Every user must upgrade the exe once the migration runs.** The `part` text columns (revision, description, detail, requested_by, notes, user fields 1–10) and `purchase_order.internal_notes` are `NOT NULL DEFAULT ''`, and the queries no longer wrap them in `COALESCE` ([#526](https://github.com/Jolls/arx/issues/526))

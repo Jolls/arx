@@ -108,7 +108,7 @@ IMAGE_ROOT\<form part_number>\SN<Serial>_rID<recordID>_tID<testID>_YYYYMMDD_HHMM
   no `" (2)"`-style auto-suffix like the part-attachment Photo flow.
 - **Legacy files** written by the old VBA app use the dashed shape
   `SN-..._rID-..._tID-...` and are not migrated — `imageResult()` in
-  `render_tr.go` recognizes both the old dashed and new no-dash shapes, so
+  `render_records.go` recognizes both the old dashed and new no-dash shapes, so
   both keep rendering.
 - The old VBA convention gated picture-paste on a step's `parameter` field
   starting with `"Screenshot/File"`; the Go app instead uses the dedicated

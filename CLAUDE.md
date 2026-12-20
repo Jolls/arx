@@ -18,7 +18,7 @@
 
 Parts master/purchasing system for engineering/manufacturing shop. One Go binary (`arx_go/Arx.exe`):
 - `arx_go/` — catalog, suppliers, POs, test records. Port 4568. `package main`.
-- `internal/` — config/DB/URL utils, sqlc-generated queries, domain services. `package config / db / urlutil / folderpick / migrate / dbq / contacts / parts`.
+- `internal/` — config/DB/URL utils, sqlc-generated queries, domain services. Infrastructure: `config / appconfig / db / dbq / migrate / urlutil / folderpick / docfiles`; domain services: `attachments / auth / contacts / digikey / inventory / parts / purchasing / records / reports / settings`.
 
 Archived/removed, ignore in history: Ruby Sinatra apps, VBA workbooks (`archive/`), old separate `parts_master_go/`/`test_records_go/`.
 
@@ -37,7 +37,7 @@ WSL: a native Linux Go toolchain (not the Windows `go.exe`) works directly again
 - No bulk file rewrites (`gofmt -w`, `sed -i`). Repo is NOT gofmt-clean. `.gitattributes` normalizes source files to LF in-repo (`* text=auto eol=lf`, plus explicit `eol=lf` for `.go`/`.sql`/`.md`/etc., `eol=crlf` for `.bat`/`.ps1`/`.cmd`), but a whole-file rewrite still reflows unrelated code and produces a noisy diff that violates surgical-change discipline — edit via the Edit tool instead (`replace_all` per file for bulk renames). Verify builds with `build.bat`, not gofmt.
 
 ## Key facts
-arx_go: package main, port 4568, stdlib net/http.ServeMux router, fyne.io/systray, templates `templates/{contacts,parts,pos,records,reports,settings,shared,suppliers}/` embedded (one nav tab per subfolder, shared layout). internal: package config/db/urlutil/folderpick/migrate/dbq/contacts/parts.
+arx_go: package main, port 4568, stdlib net/http.ServeMux router, fyne.io/systray, templates `templates/{contacts,parts,pos,records,reports,settings,shared,suppliers}/` embedded (one nav tab per subfolder, shared layout). internal: one package per directory (see the list above).
 
 ## Config load order (later wins)
 1. `.env` (godotenv, from `../.env` then `.env`) 2. env vars 3. `config/local.json` (always wins; gitignored) 4. per-user secrets store.
