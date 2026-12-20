@@ -247,24 +247,3 @@ func (s *Service) CompaniesWithDeletedPrimary(ctx context.Context) ([]Labeled, e
 	rows, err := s.q.ListCompaniesWithDeletedPrimary(ctx)
 	return db.MapRows(rows, func(r dbq.ListCompaniesWithDeletedPrimaryRow) Labeled { return Labeled(r) }), err
 }
-
-// POActiveState is a PO's stored status and is_active flag (NULL reads as "" / false).
-type POActiveState struct {
-	ID       int
-	Number   string
-	Status   string
-	IsActive bool
-}
-
-// POActiveDrift lists POs whose is_active disagrees with what their status implies.
-func (s *Service) POActiveDrift(ctx context.Context) ([]POActiveState, error) {
-	rows, err := s.q.ListPOActiveDrift(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]POActiveState, len(rows))
-	for i, r := range rows {
-		out[i] = POActiveState(r)
-	}
-	return out, nil
-}

@@ -36,17 +36,15 @@ func TestSplitCSV(t *testing.T) {
 	}
 }
 
-// TestPOActiveStatusListsAgree guards #520: CreatePO and SetPOStatus derive
-// purchase_order.is_active from status in SQL, and ListPOActiveDrift (Settings →
-// Utilities) re-derives it to find drifted rows. Each query carries its own copy
-// of the open-status list; if they disagree, the drift check flags fresh rows.
+// TestPOActiveStatusListsAgree guards #520: CreatePO and SetPOStatus each derive
+// purchase_order.is_active from status in SQL with their own copy of the
+// open-status list; they must agree.
 func TestPOActiveStatusListsAgree(t *testing.T) {
 	statusList := regexp.MustCompile(`IN \(('[^)]*)\)`)
 	first := ""
 	for _, q := range []struct{ file, name string }{
 		{"purchasing/purchasing.sql", "CreatePO"},
 		{"purchasing/purchasing.sql", "SetPOStatus"},
-		{"reports/reports.sql", "ListPOActiveDrift"},
 	} {
 		b, err := os.ReadFile(filepath.Join("..", "internal", q.file))
 		if err != nil {

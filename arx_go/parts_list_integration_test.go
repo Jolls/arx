@@ -41,8 +41,7 @@ func seedPartsList(t *testing.T, h *Handler) (full, bare, off string, ids [3]int
 	insert(0, partSeed{full, map[string]any{"revision": "B", "description": "full desc", "detail": "full detail",
 		"requested_by": "JJ", "created_date": "2026-01-02", "category": "BUY", "modified_date": "2026-03-04",
 		"is_active": true, "stock_on_hand": 1, "reorder_min": 5}})
-	insert(1, partSeed{bare, map[string]any{"revision": nil, "description": nil, "detail": nil, "requested_by": nil,
-		"created_date": nil, "category": nil, "modified_date": nil, "is_active": nil}})
+	insert(1, partSeed{bare, map[string]any{"created_date": nil, "category": nil, "modified_date": nil, "is_active": nil}})
 	insert(2, partSeed{off, map[string]any{"created_date": "2026-05-06", "category": "RAW", "modified_date": "2026-05-07",
 		"is_active": false, "stock_on_hand": 9, "reorder_min": 5}})
 

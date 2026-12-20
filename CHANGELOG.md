@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.160] - 2026-12-20
+### Changed
+- **Breaking: schema v14. Every user must upgrade the exe once the migration runs.** The `part` text columns (revision, description, detail, requested_by, notes, user fields 1–10) and `purchase_order.internal_notes` are `NOT NULL DEFAULT ''`, and the queries no longer wrap them in `COALESCE` ([#526](https://github.com/Jolls/arx/issues/526))
+
+### Removed
+- The trigger-maintained count columns `company.supplier_part_count`/`po_count` and `part.attachment_count`/`po_line_count`, with their 4 trigger functions and 12 triggers. The migration refuses to run while a named query mentions one of them ([#526](https://github.com/Jolls/arx/issues/526))
+- The Settings → Utilities "Purchase order is_active drift" check: the schema v14 gate guarantees the #520 backfill has run ([#526](https://github.com/Jolls/arx/issues/526))
+
 ## [0.8.159] - 2026-12-19
 ### Changed
 - Test-record types live in `internal/records` (one type per entity: `Record`, `TestForm`, `Listed`, `TestResult`, `RecordResultSnapshot`), `arx_go/models` is gone, and vendor attachments use `attachments.CompanyAttachment` ([#524](https://github.com/Jolls/arx/issues/524))

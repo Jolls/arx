@@ -1,6 +1,4 @@
 -- company: supplier, manufacturer, and vendor records.
--- supplier_part_count and po_count are denormalized counts, kept in sync by triggers
--- (SQL/triggers.sql — run last, after all tables exist).
 
 DROP TABLE IF EXISTS company CASCADE;
 
@@ -12,8 +10,6 @@ CREATE TABLE company (
   is_active         BOOLEAN        DEFAULT TRUE,
   is_supplier       BOOLEAN        DEFAULT TRUE,      -- Can sell parts to you.
   is_manufacturer   BOOLEAN        DEFAULT FALSE,     -- Makes parts; may also be a supplier.
-  supplier_part_count INTEGER      DEFAULT 0,         -- Denormalized count of supplier_part rows.
-  po_count          INTEGER        DEFAULT 0,         -- Denormalized count of PO rows.
   supplier_code     VARCHAR(12),                      -- folder stub for supplier/PO folders
   default_contact        INTEGER   NULL,              -- FK to contact.id. NULL = none assigned.
   primary_attachment_id  INTEGER   NULL,              -- FK to company_attachment.supplier_attachment_id.

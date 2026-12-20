@@ -42,7 +42,7 @@ func (q *Queries) CountPOsReceivedThisMonth(ctx context.Context, today time.Time
 }
 
 const listActiveFormOptions = `-- name: ListActiveFormOptions :many
-SELECT f.id, pn.part_number, COALESCE(pn.description, '') AS description
+SELECT f.id, pn.part_number, pn.description
 FROM form f
 JOIN part pn ON f.part_number_id = pn.id
 WHERE pn.category = 'FORM' AND pn.is_active = TRUE AND f.is_active = TRUE
@@ -189,51 +189,6 @@ func (q *Queries) ListCompanyAttachmentLinks(ctx context.Context) ([]ListCompany
 	return items, nil
 }
 
-const listPOActiveDrift = `-- name: ListPOActiveDrift :many
-SELECT id, number, COALESCE(status, '') AS status, COALESCE(is_active, FALSE) AS is_active
-FROM purchase_order
-WHERE COALESCE(is_active, FALSE) <> (COALESCE(status, '') IN ('rfq', 'draft', 'open', 'sent', 'partially_received'))
-`
-
-type ListPOActiveDriftRow struct {
-	ID       int
-	Number   string
-	Status   string
-	IsActive bool
-}
-
-// POs whose stored is_active disagrees with the value CreatePO/SetPOStatus derive from status
-// (same status list as purchasing.sql). Catches rows written before that, by older exes or by hand.
-// status and is_active are nullable on legacy rows: NULL reads as ” / FALSE rather than
-// aborting the whole check (#246).
-func (q *Queries) ListPOActiveDrift(ctx context.Context) ([]ListPOActiveDriftRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPOActiveDrift)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPOActiveDriftRow
-	for rows.Next() {
-		var i ListPOActiveDriftRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Number,
-			&i.Status,
-			&i.IsActive,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPartAttachmentLinks = `-- name: ListPartAttachmentLinks :many
 
 SELECT COALESCE(f.file_name, '') AS link, p.id, p.part_number AS label
@@ -272,7 +227,7 @@ func (q *Queries) ListPartAttachmentLinks(ctx context.Context) ([]ListPartAttach
 }
 
 const listPartsMissingDefaultSupplier = `-- name: ListPartsMissingDefaultSupplier :many
-SELECT part_number, COALESCE(description, '') AS description, COALESCE(category, '') AS category
+SELECT part_number, description, COALESCE(category, '') AS category
 FROM part
 WHERE is_active = TRUE AND category = 'BUY' AND default_supplier_id IS NULL
 ORDER BY part_number ASC
@@ -309,7 +264,7 @@ func (q *Queries) ListPartsMissingDefaultSupplier(ctx context.Context) ([]ListPa
 
 const listPartsNoAttachments = `-- name: ListPartsNoAttachments :many
 
-SELECT part_number, COALESCE(description, '') AS description, COALESCE(category, '') AS category
+SELECT part_number, description, COALESCE(category, '') AS category
 FROM part p
 WHERE is_active = TRUE AND category IN ('BUY','ASM','DWG')
   AND NOT EXISTS (SELECT 1 FROM part_attachment f WHERE f.part_id = p.id AND f.is_active)
@@ -347,7 +302,7 @@ func (q *Queries) ListPartsNoAttachments(ctx context.Context) ([]ListPartsNoAtta
 }
 
 const listPartsStaleRollup = `-- name: ListPartsStaleRollup :many
-SELECT part_number, COALESCE(description, '') AS description, COALESCE(category, '') AS category
+SELECT part_number, description, COALESCE(category, '') AS category
 FROM part
 WHERE is_active = TRUE AND (last_rollup_cost IS NULL OR last_rollup_at IS NULL)
 ORDER BY part_number ASC
@@ -460,7 +415,7 @@ func (q *Queries) ListPendingApprovalPOs(ctx context.Context, rowLimit int) ([]L
 }
 
 const listRecentModifiedParts = `-- name: ListRecentModifiedParts :many
-SELECT id, part_number, COALESCE(description, '') AS description, modified_date::date AS modified_date
+SELECT id, part_number, description, modified_date::date AS modified_date
 FROM part WHERE modified_date IS NOT NULL ORDER BY modified_date DESC LIMIT $1::int
 `
 

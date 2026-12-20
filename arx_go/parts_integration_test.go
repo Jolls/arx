@@ -83,21 +83,64 @@ func TestIntegration_DeadSchemaObjectsGone(t *testing.T) {
 	}
 
 	company := columns("company")
-	for _, c := range []string{"notes", "supplier_code", "supplier_part_count", "po_count"} {
+	for _, c := range []string{"notes", "supplier_code"} {
 		if !company[c] {
 			t.Errorf("company.%s missing", c)
 		}
 	}
-	for _, c := range []string{"suweb", "sucontact1", "sunotes", "susuppliercode", "sunumoflnks", "sunumofpos"} {
+	for _, c := range []string{"suweb", "sucontact1", "sunotes", "susuppliercode", "sunumoflnks", "sunumofpos",
+		"supplier_part_count", "po_count"} {
 		if company[c] {
 			t.Errorf("company.%s still present", c)
 		}
 	}
-	if columns("part")["is_lot_tracked"] {
-		t.Error("part.is_lot_tracked still present")
+	part := columns("part")
+	for _, c := range []string{"is_lot_tracked", "attachment_count", "po_line_count"} {
+		if part[c] {
+			t.Errorf("part.%s still present", c)
+		}
 	}
 
+	// #526: the count triggers and their functions are gone.
 	var n int
+	if err := h.queryRowContext(ctx,
+		`SELECT (SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal
+		           AND tgname ~* '^trg_(supplier_part_company|PO_company|FIL_part|POL_part)_count')
+		      + (SELECT COUNT(*) FROM pg_proc WHERE lower(proname) IN
+		           ('trg_supplier_part_company_count','trg_po_company_count','trg_fil_part_count','trg_pol_part_count'))`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("%d count triggers/functions still present", n)
+	}
+
+	// #526: the DEFAULT '' text columns are NOT NULL.
+	rows, err := h.queryContext(ctx,
+		`SELECT lower(table_name) || '.' || lower(column_name) FROM information_schema.columns
+		 WHERE lower(table_name) IN ('part','purchase_order') AND is_nullable = 'YES'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nullable := map[string]bool{}
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		nullable[c] = true
+	}
+	rows.Close()
+	notNull := []string{"part.revision", "part.description", "part.detail", "part.requested_by", "part.notes",
+		"purchase_order.internal_notes"}
+	for i := 1; i <= 10; i++ {
+		notNull = append(notNull, fmt.Sprintf("part.user_field_%d", i))
+	}
+	for _, c := range notNull {
+		if nullable[c] {
+			t.Errorf("%s is still nullable", c)
+		}
+	}
+
 	if err := h.queryRowContext(ctx,
 		`SELECT COUNT(*) FROM information_schema.tables WHERE lower(table_name) IN ('logs','release_notes')`).Scan(&n); err != nil {
 		t.Fatal(err)
@@ -112,8 +155,8 @@ func TestIntegration_DeadSchemaObjectsGone(t *testing.T) {
 //
 //  1. Create a part (identity INSERT with RETURNING id)
 //  2. Update the part description
-//  3. Add an attachment (triggers trg_FIL_part_count → PN.AttachmentCount = 1)
-//  4. Soft-delete the attachment (trigger → PN.AttachmentCount = 0)
+//  3. Add an attachment (1 active attachment)
+//  4. Soft-delete the attachment (0 active)
 //  5. Hard-delete the test rows (cleanup)
 func TestIntegration_PartLifecycle(t *testing.T) {
 	h := liveHandler(t)
@@ -171,7 +214,7 @@ func TestIntegration_PartLifecycle(t *testing.T) {
 		t.Errorf("PartUpdate: description = %q, want %q", gotDescription, newDescription)
 	}
 
-	// ── 3. Attachment create + trigger check ───────────────────────────────────
+	// ── 3. Attachment create + count check ─────────────────────────────────────
 	attVals := url.Values{
 		"FILFileName": {"http://example.test/itest"},
 		"FILPNRev":    {"A"},
@@ -183,13 +226,13 @@ func TestIntegration_PartLifecycle(t *testing.T) {
 
 	var filLinks int
 	err = h.queryRowContext(ctx,
-		`SELECT attachment_count FROM part WHERE id=$1`, pnID,
+		`SELECT COUNT(*) FROM part_attachment WHERE part_id=$1 AND is_active`, pnID,
 	).Scan(&filLinks)
 	if err != nil {
-		t.Fatalf("SELECT AttachmentCount after attach create: %v", err)
+		t.Fatalf("SELECT active attachments after attach create: %v", err)
 	}
 	if filLinks != 1 {
-		t.Errorf("AttachmentCount after attach create = %d, want 1", filLinks)
+		t.Errorf("active attachments after attach create = %d, want 1", filLinks)
 	}
 
 	// Capture the new ID for the delete step.
@@ -214,7 +257,7 @@ func TestIntegration_PartLifecycle(t *testing.T) {
 		t.Errorf("attachment category after create = %q, want %q", attCategory, "integration-test-category")
 	}
 
-	// ── 4. Attachment soft-delete + trigger check ──────────────────────────────
+	// ── 4. Attachment soft-delete + count check ────────────────────────────────
 	rec = httptest.NewRecorder()
 	h.PartAttachmentDelete(rec, withPath(
 		postForm(fmt.Sprintf("/part/%d/attachments/%d/delete", pnID, filID), url.Values{}),
@@ -222,12 +265,12 @@ func TestIntegration_PartLifecycle(t *testing.T) {
 	assert302(t, "PartAttachmentDelete", rec)
 
 	err = h.queryRowContext(ctx,
-		`SELECT attachment_count FROM part WHERE id=$1`, pnID,
+		`SELECT COUNT(*) FROM part_attachment WHERE part_id=$1 AND is_active`, pnID,
 	).Scan(&filLinks)
 	if err != nil {
-		t.Fatalf("SELECT AttachmentCount after attach delete: %v", err)
+		t.Fatalf("SELECT active attachments after attach delete: %v", err)
 	}
 	if filLinks != 0 {
-		t.Errorf("AttachmentCount after attach delete = %d, want 0", filLinks)
+		t.Errorf("active attachments after attach delete = %d, want 0", filLinks)
 	}
 }

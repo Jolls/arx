@@ -133,7 +133,7 @@ END $$;
     -- company_logo is intentionally NOT seeded here (it's a large base64 data URI that would
     -- swamp this file's diff) — run SQL/seed_company_logo.sql separately, after this script.
     INSERT INTO app_config (setting_key, setting_value, updated_at) VALUES
-        ('schema_version', '13', '2020-01-01T00:00:00');
+        ('schema_version', '14', '2020-01-01T00:00:00');
     -- named_queries drive spec_nom auto-fill (query:name(@param=…) tokens). This is app
     -- config, not throwaway test data; a text change here also needs a migration that
     -- patches existing databases (see migrations/20260926120000_28_named_queries_postgres_text.sql).

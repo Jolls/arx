@@ -418,11 +418,11 @@ func (q *Queries) GetMfgPart(ctx context.Context, arg GetMfgPartParams) (GetMfgP
 }
 
 const getPart = `-- name: GetPart :one
-SELECT p.id, p.part_number, COALESCE(p.revision, '') AS revision, COALESCE(p.description, '') AS description,
-       COALESCE(p.detail, '') AS detail, COALESCE(p.category, '') AS category,
+SELECT p.id, p.part_number, p.revision, p.description,
+       p.detail, COALESCE(p.category, '') AS category,
        EXISTS(SELECT 1 FROM bom c WHERE c.parent_part_id = p.id) AS has_bom,
        p.release_status, COALESCE(p.is_active, FALSE) AS is_active,
-       COALESCE(p.requested_by, '') AS requested_by, COALESCE(p.notes, '') AS notes,
+       p.requested_by, p.notes,
        p.created_date, p.modified_date, p.primary_attachment_id,
        COALESCE(p.current_cost, 0) AS current_cost, COALESCE(p.last_rollup_cost, 0) AS last_rollup_cost,
        p.last_rollup_at, (SELECT COUNT(*) FROM part_attachment f WHERE f.part_id = p.id AND f.is_active)::int AS attachment_count,
@@ -430,11 +430,11 @@ SELECT p.id, p.part_number, COALESCE(p.revision, '') AS revision, COALESCE(p.des
        p.uom_id, COALESCE(u.abbreviation, '') AS unit_abbr, p.stock_on_hand, p.reorder_min, p.tracking_mode,
        p.default_supplier_id, COALESCE(dc.name, '') AS default_supplier_name,
        p.price_id, COALESCE(pr.price_ea, 0) AS price_ea, COALESCE(pc.name, '') AS price_supplier_name,
-       COALESCE(p.user_field_1, '') AS user_field_1, COALESCE(p.user_field_2, '') AS user_field_2,
-       COALESCE(p.user_field_3, '') AS user_field_3, COALESCE(p.user_field_4, '') AS user_field_4,
-       COALESCE(p.user_field_5, '') AS user_field_5, COALESCE(p.user_field_6, '') AS user_field_6,
-       COALESCE(p.user_field_7, '') AS user_field_7, COALESCE(p.user_field_8, '') AS user_field_8,
-       COALESCE(p.user_field_9, '') AS user_field_9, COALESCE(p.user_field_10, '') AS user_field_10
+       p.user_field_1, p.user_field_2,
+       p.user_field_3, p.user_field_4,
+       p.user_field_5, p.user_field_6,
+       p.user_field_7, p.user_field_8,
+       p.user_field_9, p.user_field_10
 FROM part p LEFT JOIN uom u ON u.uom_id = p.uom_id
 LEFT JOIN company dc ON dc.id = p.default_supplier_id
 LEFT JOIN price pr ON pr.id = p.price_id
@@ -532,7 +532,7 @@ func (q *Queries) GetPart(ctx context.Context, id int) (GetPartRow, error) {
 }
 
 const getPartBasic = `-- name: GetPartBasic :one
-SELECT p.id, p.part_number, COALESCE(p.description, '') AS description, COALESCE(p.category, '') AS category,
+SELECT p.id, p.part_number, p.description, COALESCE(p.category, '') AS category,
        EXISTS(SELECT 1 FROM bom c WHERE c.parent_part_id = p.id) AS has_bom,
        p.primary_attachment_id, p.stock_on_hand, p.tracking_mode,
        COALESCE((SELECT MIN(a.file_name) FROM part_attachment a
@@ -610,7 +610,7 @@ func (q *Queries) GetPartByConfigKey(ctx context.Context, settingKey string) (Ge
 }
 
 const getPartByNumber = `-- name: GetPartByNumber :one
-SELECT id, part_number, COALESCE(description, '') AS description FROM part WHERE part_number = $1
+SELECT id, part_number, description FROM part WHERE part_number = $1
 `
 
 type GetPartByNumberRow struct {
@@ -667,7 +667,7 @@ func (q *Queries) GetPartPrice(ctx context.Context, arg GetPartPriceParams) (Get
 }
 
 const getPartRevision = `-- name: GetPartRevision :one
-SELECT COALESCE(revision, '')::text AS revision FROM part WHERE id = $1
+SELECT revision::text AS revision FROM part WHERE id = $1
 `
 
 func (q *Queries) GetPartRevision(ctx context.Context, id int) (string, error) {
@@ -958,8 +958,8 @@ func (q *Queries) ListActivePrices(ctx context.Context, partID int) ([]ListActiv
 }
 
 const listBOMComponents = `-- name: ListBOMComponents :many
-SELECT pn.id, pl.qty, pn.part_number, COALESCE(pn.description, '') AS description,
-       COALESCE(pn.revision, '') AS revision, COALESCE(pn.category, '') AS category,
+SELECT pn.id, pl.qty, pn.part_number, pn.description,
+       pn.revision, COALESCE(pn.category, '') AS category,
        pn.stock_on_hand, pn.reorder_min, pn.default_supplier_id,
        EXISTS(SELECT 1 FROM bom c WHERE c.parent_part_id = pn.id) AS has_bom
 FROM bom pl
@@ -1018,7 +1018,7 @@ func (q *Queries) ListBOMComponents(ctx context.Context, parentPartID int) ([]Li
 
 const listBOMEdges = `-- name: ListBOMEdges :many
 SELECT pl.id, pl.line_number, pl.qty, pl.component_part_id,
-       pn.part_number, COALESCE(pn.description, '') AS description
+       pn.part_number, pn.description
 FROM bom pl
 JOIN part pn ON pl.component_part_id = pn.id
 WHERE pl.parent_part_id = $1
@@ -1068,8 +1068,8 @@ func (q *Queries) ListBOMEdges(ctx context.Context, parentPartID int) ([]ListBOM
 
 const listBOMLines = `-- name: ListBOMLines :many
 SELECT pl.id, pl.line_number, pl.qty, pl.component_part_id,
-       pn.part_number, COALESCE(pn.description, '') AS description,
-       COALESCE(pn.revision, '') AS revision, COALESCE(pn.category, '') AS category,
+       pn.part_number, pn.description,
+       pn.revision, COALESCE(pn.category, '') AS category,
        COALESCE(pn.current_cost, 0) AS current_cost, COALESCE(pn.last_rollup_cost, 0) AS last_rollup_cost,
        COALESCE((SELECT MIN(p.price_ea) FROM price p
         WHERE p.part_id = pn.id AND p.is_active = TRUE AND p.supplier_id = pn.default_supplier_id), 0)::numeric AS preferred_price,
@@ -1199,7 +1199,7 @@ func (q *Queries) ListBOMTree(ctx context.Context, rootID int) ([]ListBOMTreeRow
 }
 
 const listBuildCostParts = `-- name: ListBuildCostParts :many
-SELECT id, part_number, COALESCE(description, '') AS description, default_supplier_id
+SELECT id, part_number, description, default_supplier_id
 FROM part WHERE id = ANY(string_to_array($1::text, ',')::int[])
 `
 
@@ -1666,9 +1666,9 @@ func (q *Queries) ListPartPrices(ctx context.Context, partID int) ([]ListPartPri
 }
 
 const listParts = `-- name: ListParts :many
-SELECT p.id, p.part_number, COALESCE(p.revision, '') AS revision,
-       COALESCE(p.description, '') AS description, COALESCE(p.detail, '') AS detail,
-       COALESCE(p.requested_by, '') AS requested_by, p.created_date,
+SELECT p.id, p.part_number, p.revision,
+       p.description, p.detail,
+       p.requested_by, p.created_date,
        COALESCE(p.category, '') AS category, p.modified_date,
        COALESCE(p.is_active, TRUE) AS is_active,
        (SELECT COUNT(*) FROM part_attachment f WHERE f.part_id = p.id AND f.is_active)::int AS attachment_count,
@@ -1738,9 +1738,9 @@ func (q *Queries) ListParts(ctx context.Context, thumbCategory string) ([]ListPa
 }
 
 const listPartsExport = `-- name: ListPartsExport :many
-SELECT p.id, p.part_number, COALESCE(p.revision, '') AS revision,
-       COALESCE(p.description, '') AS description, COALESCE(p.detail, '') AS detail,
-       COALESCE(p.requested_by, '') AS requested_by, p.created_date,
+SELECT p.id, p.part_number, p.revision,
+       p.description, p.detail,
+       p.requested_by, p.created_date,
        COALESCE(p.category, '') AS category, p.modified_date,
        COALESCE(p.is_active, TRUE) AS is_active
 FROM part p ORDER BY p.part_number
@@ -1933,8 +1933,8 @@ func (q *Queries) ListUOMs(ctx context.Context) ([]Uom, error) {
 
 const listWhereUsed = `-- name: ListWhereUsed :many
 SELECT pl.line_number, pl.qty, pl.parent_part_id,
-       pn.part_number, COALESCE(pn.description, '') AS description,
-       COALESCE(pn.revision, '') AS revision, COALESCE(pn.category, '') AS category
+       pn.part_number, pn.description,
+       pn.revision, COALESCE(pn.category, '') AS category
 FROM bom pl
 JOIN part pn ON pl.parent_part_id = pn.id
 WHERE pl.component_part_id = $1
@@ -1998,8 +1998,8 @@ func (q *Queries) PreferredSupplierMinPrice(ctx context.Context, partID int) (*d
 }
 
 const searchParts = `-- name: SearchParts :many
-SELECT id, part_number, COALESCE(revision, '') AS revision,
-       COALESCE(description, '') AS description, COALESCE(detail, '') AS detail
+SELECT id, part_number, revision,
+       description, detail
 FROM part
 WHERE CASE WHEN $1::bool
            THEN description ILIKE $2::text ESCAPE '\' OR detail ILIKE $2::text ESCAPE '\'

@@ -13,7 +13,7 @@ import (
 
 // TestIntegration_BuildRFQPlan_Graph pins buildRFQPlan over a live BOM: needs sum
 // across paths, sub-assemblies net stock before exploding, purchased parts are
-// leaves, NULL text columns read as blank, and lines group by default supplier.
+// leaves, blank text columns read as blank, and lines group by default supplier.
 func TestIntegration_BuildRFQPlan_Graph(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
@@ -46,7 +46,7 @@ func TestIntegration_BuildRFQPlan_Graph(t *testing.T) {
 	root, _ := seed("ROOT", "ASM", "root", "A", nil, nil, 0)
 	b1, b1PN := seed("B1", "BUY", "bought one", "B", 5.0, 1001, 1)
 	sub, _ := seed("SUB", "MFG", "sub", "A", nil, nil, 1)
-	c, cPN := seed("C", "RAW", nil, nil, nil, nil, 0)
+	c, cPN := seed("C", "RAW", "", "", nil, nil, 0)
 	u, _ := seed("U", nil, "uncategorized", "A", nil, nil, 0)
 	p, _ := seed("P", "BUY", "bought with bom", "A", nil, 1001, 100)
 	d, _ := seed("D", "BUY", "under a bought part", "A", nil, 1001, 0)

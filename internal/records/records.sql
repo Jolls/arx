@@ -14,7 +14,7 @@ WHERE r.id = sqlc.arg(id);
 -- name: ListActiveForms :many
 -- The records index: every active form whose part is an active FORM-category part.
 SELECT f.id, f.part_number_id, f.is_locked, f.revision, pn.part_number,
-       COALESCE(pn.description, '') AS description
+       pn.description
 FROM form f
 JOIN part pn ON f.part_number_id = pn.id
 WHERE pn.category = 'FORM' AND pn.is_active = TRUE AND f.is_active = TRUE
@@ -23,7 +23,7 @@ ORDER BY pn.part_number ASC;
 -- name: GetFormHeader :one
 -- A form with its part's number/description; every page that shows a form header reads this.
 SELECT f.id, f.part_number_id, f.is_locked, COALESCE(f.test_order, '') AS test_order, f.revision,
-       pn.part_number, COALESCE(pn.description, '') AS description,
+       pn.part_number, pn.description,
        COALESCE(f.record_types, '') AS record_types, COALESCE(f.instrument_types, '') AS instrument_types,
        f.serial_prefix, f.serial_pad, f.recurrence_days
 FROM form f
@@ -97,7 +97,7 @@ WHERE t.form_id = sqlc.arg(form_id);
 
 -- name: ListFormPartOptions :many
 -- FORM-category parts that don't already have an active form (new / duplicate form PN picker).
-SELECT id, part_number, COALESCE(description, '') AS description
+SELECT id, part_number, description
 FROM part
 WHERE category = 'FORM' AND is_active = TRUE
   AND NOT EXISTS (SELECT 1 FROM form WHERE part_number_id = part.id AND is_active = TRUE)
@@ -105,7 +105,7 @@ ORDER BY part_number;
 
 -- name: ListSourceForms :many
 -- Active forms to copy steps from (new-form page).
-SELECT f.id, pn.part_number, COALESCE(pn.description, '') AS description
+SELECT f.id, pn.part_number, pn.description
 FROM form f
 JOIN part pn ON f.part_number_id = pn.id
 WHERE f.is_active = TRUE
@@ -165,7 +165,7 @@ SELECT r.id, COALESCE(r.part_id, 0)::int AS part_id, COALESCE(r.serial_number, '
        COALESCE(r.subject_pn_description, '') AS subject_pn_description,
        r.record_date, COALESCE(r.record_type, '') AS record_type, r.is_locked, r.is_approved,
        r.form_revision, r.form_id, fp.part_number AS form_part_number,
-       COALESCE(fp.description, '') AS form_description
+       fp.description AS form_description
 FROM form_record r
 JOIN form f ON f.id = r.form_id
 JOIN part fp ON fp.id = f.part_number_id
@@ -263,7 +263,7 @@ WHERE p.id = sqlc.arg(id);
 
 -- name: ListBOMParts :many
 -- Components under a part in the BOM (the new-record subject picker).
-SELECT pn.id, pn.part_number, COALESCE(pn.description, '') AS description
+SELECT pn.id, pn.part_number, pn.description
 FROM bom pl
 JOIN part pn ON pl.component_part_id = pn.id
 WHERE pl.parent_part_id = sqlc.arg(parent_part_id)
@@ -289,7 +289,7 @@ SELECT pg_advisory_xact_lock(sqlc.arg(namespace)::int, sqlc.arg(form_id)::int);
 
 -- name: GetPartLabel :one
 -- The part number / description denormalized onto a new record as its subject.
-SELECT part_number, COALESCE(description, '') AS description
+SELECT part_number, description
 FROM part
 WHERE id = sqlc.arg(id);
 

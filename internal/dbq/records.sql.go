@@ -167,7 +167,7 @@ func (q *Queries) GetActiveNamedQuery(ctx context.Context, name string) (GetActi
 
 const getFormHeader = `-- name: GetFormHeader :one
 SELECT f.id, f.part_number_id, f.is_locked, COALESCE(f.test_order, '') AS test_order, f.revision,
-       pn.part_number, COALESCE(pn.description, '') AS description,
+       pn.part_number, pn.description,
        COALESCE(f.record_types, '') AS record_types, COALESCE(f.instrument_types, '') AS instrument_types,
        f.serial_prefix, f.serial_pad, f.recurrence_days
 FROM form f
@@ -262,7 +262,7 @@ func (q *Queries) GetFormStepFormat(ctx context.Context, arg GetFormStepFormatPa
 }
 
 const getPartLabel = `-- name: GetPartLabel :one
-SELECT part_number, COALESCE(description, '') AS description
+SELECT part_number, description
 FROM part
 WHERE id = $1
 `
@@ -723,7 +723,7 @@ func (q *Queries) IsFormPart(ctx context.Context, id int) (bool, error) {
 const listActiveForms = `-- name: ListActiveForms :many
 
 SELECT f.id, f.part_number_id, f.is_locked, f.revision, pn.part_number,
-       COALESCE(pn.description, '') AS description
+       pn.description
 FROM form f
 JOIN part pn ON f.part_number_id = pn.id
 WHERE pn.category = 'FORM' AND pn.is_active = TRUE AND f.is_active = TRUE
@@ -817,7 +817,7 @@ func (q *Queries) ListActiveNamedQueries(ctx context.Context) ([]ListActiveNamed
 }
 
 const listBOMParts = `-- name: ListBOMParts :many
-SELECT pn.id, pn.part_number, COALESCE(pn.description, '') AS description
+SELECT pn.id, pn.part_number, pn.description
 FROM bom pl
 JOIN part pn ON pl.component_part_id = pn.id
 WHERE pl.parent_part_id = $1
@@ -1008,7 +1008,7 @@ func (q *Queries) ListFailureModes(ctx context.Context, arg ListFailureModesPara
 }
 
 const listFormPartOptions = `-- name: ListFormPartOptions :many
-SELECT id, part_number, COALESCE(description, '') AS description
+SELECT id, part_number, description
 FROM part
 WHERE category = 'FORM' AND is_active = TRUE
   AND NOT EXISTS (SELECT 1 FROM form WHERE part_number_id = part.id AND is_active = TRUE)
@@ -1639,7 +1639,7 @@ SELECT r.id, COALESCE(r.part_id, 0)::int AS part_id, COALESCE(r.serial_number, '
        COALESCE(r.subject_pn_description, '') AS subject_pn_description,
        r.record_date, COALESCE(r.record_type, '') AS record_type, r.is_locked, r.is_approved,
        r.form_revision, r.form_id, fp.part_number AS form_part_number,
-       COALESCE(fp.description, '') AS form_description
+       fp.description AS form_description
 FROM form_record r
 JOIN form f ON f.id = r.form_id
 JOIN part fp ON fp.id = f.part_number_id
@@ -1712,7 +1712,7 @@ func (q *Queries) ListScopedRecords(ctx context.Context, arg ListScopedRecordsPa
 }
 
 const listSourceForms = `-- name: ListSourceForms :many
-SELECT f.id, pn.part_number, COALESCE(pn.description, '') AS description
+SELECT f.id, pn.part_number, pn.description
 FROM form f
 JOIN part pn ON f.part_number_id = pn.id
 WHERE f.is_active = TRUE

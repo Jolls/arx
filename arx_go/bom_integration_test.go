@@ -79,7 +79,7 @@ func seedBOM(t *testing.T, h *Handler) (f bomFixture, cleanup func()) {
 	f.L1 = part("L1", map[string]any{"description": "l1 desc", "revision": "A", "category": "BUY",
 		"current_cost": 0.4, "default_supplier_id": 1001})
 	f.L2 = part("L2", map[string]any{"description": "labor desc", "revision": "", "category": "OPS", "current_cost": 35})
-	f.L3 = part("L3", map[string]any{"description": nil, "revision": nil, "category": nil, "current_cost": nil})
+	f.L3 = part("L3", map[string]any{"description": "", "revision": "", "category": nil, "current_cost": nil})
 	// L1's counts are read live: 2 active attachments (the inactive one is not counted) and 5 PO lines.
 	for i, active := range []bool{true, true, false} {
 		scan(`INSERT INTO part_attachment (part_id, file_name, category, is_active) VALUES ($1,$2,'Drawing',$3) RETURNING id`,

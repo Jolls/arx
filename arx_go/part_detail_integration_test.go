@@ -41,7 +41,7 @@ func seedPOLines(t *testing.T, h *Handler, number string, partID, n int, cleanup
 }
 
 // seedPartDetail seeds FULL (every column set, a uom, a BOM line, a primary
-// attachment and a LOCAL thumbnail) and BARE (every nullable column NULL).
+// attachment and a LOCAL thumbnail) and BARE (every nullable column NULL, text columns blank).
 // Returns the two ids and FULL's primary attachment id.
 func seedPartDetail(t *testing.T, h *Handler) (full, bare, primaryAtt int, cleanup func()) {
 	t.Helper()
@@ -85,11 +85,10 @@ func seedPartDetail(t *testing.T, h *Handler) (full, bare, primaryAtt int, clean
 		"release_status": "A", "is_active": true, "requested_by": "JJ", "notes": "full notes", "created_date": "2026-01-02",
 		"modified_date": "2026-03-04", "uom_id": 3, "current_cost": 1.25, "last_rollup_cost": 3.5,
 		"last_rollup_at": "2026-02-03T04:05:06Z", "stock_on_hand": 2.5, "reorder_min": 4, "tracking_mode": "lot"}
-	bareCols := map[string]any{"revision": nil, "description": nil, "detail": nil, "category": nil, "is_active": nil,
-		"requested_by": nil, "notes": nil, "created_date": nil, "modified_date": nil, "current_cost": nil}
+	bareCols := map[string]any{"category": nil, "is_active": nil,
+		"created_date": nil, "modified_date": nil, "current_cost": nil}
 	for i := 1; i <= 10; i++ {
 		fullCols[fmt.Sprintf("user_field_%d", i)] = fmt.Sprintf("u%d", i)
-		bareCols[fmt.Sprintf("user_field_%d", i)] = nil
 	}
 	part(&full, partSeed{base + "-A", fullCols})
 	part(&bare, partSeed{base + "-B", bareCols})
@@ -116,7 +115,7 @@ func partEditFields(p parts.Part) parts.Part {
 		UserField9: p.UserField9, UserField10: p.UserField10}
 }
 
-// TestIntegration_FetchPartFull_Fields pins the edit-form fields: NULL text
+// TestIntegration_FetchPartFull_Fields pins the edit-form fields: blank text
 // reads blank, NULL is_active reads inactive, NULL cost reads 0.
 func TestIntegration_FetchPartFull_Fields(t *testing.T) {
 	h := liveHandler(t)

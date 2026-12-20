@@ -92,7 +92,7 @@ FROM purchase_order
 WHERE supplier_id = sqlc.arg(supplier_id)::int;
 
 -- name: ListTopSupplierParts :many
-SELECT pn.id AS part_id, pn.part_number, COALESCE(pn.description, '') AS description
+SELECT pn.id AS part_id, pn.part_number, pn.description
 FROM supplier_part sp
 JOIN part pn ON sp.part_id = pn.id
 WHERE sp.supplier_id = sqlc.arg(supplier_id)::int
@@ -105,7 +105,7 @@ LIMIT sqlc.arg(n)::int;
 SELECT sp.id, sp.part_id, sp.preference, COALESCE(sp.supplier_pn, '') AS supplier_pn,
        COALESCE(sp.supplier_desc, '') AS supplier_desc, COALESCE(sp.lead_time, '') AS lead_time,
        sp.min_increment,
-       pn.part_number, COALESCE(pn.description, '') AS description, COALESCE(pn.revision, '') AS revision,
+       pn.part_number, pn.description, pn.revision,
        COALESCE(pn.category, '') AS category,
        sp.uom_id AS unit_id,
        COALESCE(pu.abbreviation, bu.abbreviation, '')::text AS unit_abbr,
@@ -172,7 +172,7 @@ SELECT id, number, COALESCE(status, '') AS status, COALESCE(approval_status, '')
        COALESCE(receiver_country, '') AS receiver_country, COALESCE(receiver_phone, '') AS receiver_phone,
        COALESCE(receiver_fax, '') AS receiver_fax,
        tax1, shipping_cost, misc_cost, total_cost,
-       COALESCE(notes, '') AS notes, COALESCE(internal_notes, '') AS internal_notes, rfq_group_id
+       COALESCE(notes, '') AS notes, internal_notes, rfq_group_id
 FROM purchase_order
 WHERE number = $1;
 

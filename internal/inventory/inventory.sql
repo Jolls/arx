@@ -75,7 +75,7 @@ VALUES (sqlc.arg(parent_lot_id), sqlc.arg(child_lot_id), sqlc.arg(qty_consumed))
 -- number of matching lots before n applies (the part dashboard Lots card shows it; a part with no lots
 -- returns no rows, so its total is 0).
 SELECT l.id, l.lot_number, COALESCE(l.vendor_lot_number, '') AS vendor_lot, l.part_id,
-       COALESCE(p.part_number, '') AS part_number, COALESCE(p.description, '') AS part_description,
+       COALESCE(p.part_number, '') AS part_number, p.description AS part_description,
        l.lot_description, COALESCE(l.notes, '') AS notes, l.created_at, l.is_active,
        COALESCE(po.number, '') AS po_number, (COUNT(*) OVER ())::int AS total_count
 FROM lot l JOIN part p ON p.id = l.part_id
@@ -106,7 +106,7 @@ WHERE id = sqlc.arg(id);
 -- name: ListTraceAncestors :many
 SELECT 'lot'::text AS node_type, l.id, l.lot_number AS number, COALESCE(l.vendor_lot_number, '') AS vendor_lot,
        COALESCE(l.notes, '') AS notes, (l.po_line_id IS NOT NULL)::boolean AS is_vendor_lot,
-       p.id AS part_id, COALESCE(p.part_number, '') AS part_number, COALESCE(p.description, '') AS part_description,
+       p.id AS part_id, COALESCE(p.part_number, '') AS part_number, p.description AS part_description,
        g.qty_consumed AS qty
 FROM genealogy g
 JOIN lot l ON l.id = g.parent_lot_id
@@ -115,7 +115,7 @@ WHERE g.child_lot_id = CASE WHEN sqlc.arg(near_type)::text = 'lot' THEN sqlc.arg
    OR g.child_unit_id = CASE WHEN sqlc.arg(near_type)::text = 'unit' THEN sqlc.arg(id)::int END
 UNION ALL
 SELECT 'unit'::text, u.id, u.serial_number, ''::text, ''::text, FALSE,
-       p.id, COALESCE(p.part_number, ''), COALESCE(p.description, ''), g.qty_consumed
+       p.id, COALESCE(p.part_number, ''), p.description, g.qty_consumed
 FROM genealogy g
 JOIN unit u ON u.id = g.parent_unit_id
 JOIN part p ON p.id = u.part_id
@@ -131,7 +131,7 @@ WHERE child_lot_id = ANY(string_to_array(sqlc.arg(ids)::text, ',')::int[]);
 -- name: ListTraceDescendants :many
 SELECT 'lot'::text AS node_type, l.id, l.lot_number AS number, COALESCE(l.vendor_lot_number, '') AS vendor_lot,
        COALESCE(l.notes, '') AS notes, (l.po_line_id IS NOT NULL)::boolean AS is_vendor_lot,
-       p.id AS part_id, COALESCE(p.part_number, '') AS part_number, COALESCE(p.description, '') AS part_description,
+       p.id AS part_id, COALESCE(p.part_number, '') AS part_number, p.description AS part_description,
        g.qty_consumed AS qty
 FROM genealogy g
 JOIN lot l ON l.id = g.child_lot_id
@@ -140,7 +140,7 @@ WHERE g.parent_lot_id = CASE WHEN sqlc.arg(near_type)::text = 'lot' THEN sqlc.ar
    OR g.parent_unit_id = CASE WHEN sqlc.arg(near_type)::text = 'unit' THEN sqlc.arg(id)::int END
 UNION ALL
 SELECT 'unit'::text, u.id, u.serial_number, ''::text, ''::text, FALSE,
-       p.id, COALESCE(p.part_number, ''), COALESCE(p.description, ''), g.qty_consumed
+       p.id, COALESCE(p.part_number, ''), p.description, g.qty_consumed
 FROM genealogy g
 JOIN unit u ON u.id = g.child_unit_id
 JOIN part p ON p.id = u.part_id
@@ -154,7 +154,7 @@ ORDER BY 1, 2;
 -- Newest first. A NULL id, part_id or lot_id leaves that filter off; a NULL n means no limit. total_count is
 -- the number of matching units before n applies (the part dashboard Units card shows it; no rows means 0).
 SELECT u.id, u.serial_number, u.part_id, COALESCE(p.part_number, '') AS part_number,
-       COALESCE(p.description, '') AS part_description, u.lot_id, COALESCE(l.lot_number, '') AS lot_number,
+       p.description AS part_description, u.lot_id, COALESCE(l.lot_number, '') AS lot_number,
        u.build_id, u.is_active, u.created_at, u.source, (COUNT(*) OVER ())::int AS total_count
 FROM unit u
 JOIN part p ON p.id = u.part_id
@@ -226,7 +226,7 @@ SELECT b.id, b.qty, b.build_date, b.username, COALESCE(b.note, '') AS note,
 FROM build b WHERE b.part_id = sqlc.arg(part_id) ORDER BY b.build_date DESC, b.id DESC;
 
 -- name: ListBuildComponents :many
-SELECT b.component_part_id, COALESCE(p.part_number, '') AS part_number, COALESCE(p.description, '') AS description,
+SELECT b.component_part_id, COALESCE(p.part_number, '') AS part_number, p.description,
        COALESCE(p.category, '') AS category, b.qty, p.stock_on_hand, p.tracking_mode
 FROM bom b JOIN part p ON b.component_part_id = p.id
 WHERE b.parent_part_id = sqlc.arg(parent_part_id)
@@ -261,7 +261,7 @@ WHERE id = sqlc.arg(id) AND part_id = sqlc.arg(part_id) AND is_locked = FALSE;
 -- name: ListBuilds :many
 -- Cross-part list (#362), newest first; a NULL row_limit means no limit (the dashboard Recent Builds card, #414,
 -- passes n). Output lot is NULL for builds of non-lot-tracked parts.
-SELECT b.id, b.part_id, COALESCE(p.part_number, '') AS part_number, COALESCE(p.description, '') AS part_description,
+SELECT b.id, b.part_id, COALESCE(p.part_number, '') AS part_number, p.description AS part_description,
        b.qty, b.build_date, b.output_lot_id, COALESCE(l.lot_number, '') AS lot_number, COALESCE(b.note, '') AS note
 FROM build b
 JOIN part p ON p.id = b.part_id
@@ -271,7 +271,7 @@ LIMIT sqlc.narg(row_limit)::int;
 
 -- name: GetBuildDetail :one
 -- Popout (#387): one build with its part and (nullable) output lot.
-SELECT b.id, b.part_id, COALESCE(p.part_number, '') AS part_number, COALESCE(p.description, '') AS part_description,
+SELECT b.id, b.part_id, COALESCE(p.part_number, '') AS part_number, p.description AS part_description,
        b.qty, b.build_date, b.username, b.output_lot_id, COALESCE(l.lot_number, '') AS lot_number
 FROM build b
 JOIN part p ON p.id = b.part_id
@@ -331,20 +331,20 @@ SELECT r.kind, r.id, r.part_id, r.part_number, r.part_description, COALESCE(r.ou
        r.name, r.po_number, r.matched_id, r.matched_name
 FROM (
     SELECT 'lot'::text AS kind, l.id, l.part_id, COALESCE(p.part_number, '')::text AS part_number,
-           COALESCE(p.description, '')::text AS part_description, NULL::int AS output_lot_id, l.lot_number::text AS name,
+           p.description::text AS part_description, NULL::int AS output_lot_id, l.lot_number::text AS name,
            ''::text AS po_number,
            COALESCE(l.id = sqlc.narg(id)::int, FALSE)::bool AS matched_id,
            (lower(l.lot_number) = lower(sqlc.arg(q)::text))::bool AS matched_name
     FROM lot l JOIN part p ON p.id = l.part_id
     WHERE l.id = sqlc.narg(id)::int OR lower(l.lot_number) = lower(sqlc.arg(q)::text)
     UNION ALL
-    SELECT 'unit'::text, u.id, u.part_id, COALESCE(p.part_number, '')::text, COALESCE(p.description, '')::text,
+    SELECT 'unit'::text, u.id, u.part_id, COALESCE(p.part_number, '')::text, p.description::text,
            NULL::int, u.serial_number::text, ''::text, COALESCE(u.id = sqlc.narg(id)::int, FALSE)::bool,
            (lower(u.serial_number) = lower(sqlc.arg(q)::text))::bool
     FROM unit u JOIN part p ON p.id = u.part_id
     WHERE u.id = sqlc.narg(id)::int OR lower(u.serial_number) = lower(sqlc.arg(q)::text)
     UNION ALL
-    SELECT 'build'::text, b.id, b.part_id, COALESCE(p.part_number, '')::text, COALESCE(p.description, '')::text,
+    SELECT 'build'::text, b.id, b.part_id, COALESCE(p.part_number, '')::text, p.description::text,
            b.output_lot_id, ''::text, ''::text, TRUE, FALSE
     FROM build b JOIN part p ON p.id = b.part_id
     WHERE b.id = sqlc.narg(id)::int
@@ -370,12 +370,12 @@ FROM (
     WHERE lower(ct.display_name) = lower(sqlc.arg(q)::text)
     UNION ALL
     SELECT 'mfg_part'::text, mp.part_id, mp.part_id, COALESCE(p.part_number, '')::text,
-           COALESCE(p.description, '')::text, NULL::int, mp.mfg_part_number::text, ''::text, FALSE, TRUE
+           p.description::text, NULL::int, mp.mfg_part_number::text, ''::text, FALSE, TRUE
     FROM mfg_part mp JOIN part p ON p.id = mp.part_id
     WHERE lower(mp.mfg_part_number) = lower(sqlc.arg(q)::text) AND mp.is_active
     UNION ALL
     SELECT 'supplier_part'::text, sp.part_id, sp.part_id, COALESCE(p.part_number, '')::text,
-           COALESCE(p.description, '')::text, NULL::int, sp.supplier_pn::text, ''::text, FALSE, TRUE
+           p.description::text, NULL::int, sp.supplier_pn::text, ''::text, FALSE, TRUE
     FROM supplier_part sp JOIN part p ON p.id = sp.part_id
     WHERE lower(sp.supplier_pn) = lower(sqlc.arg(q)::text)
     UNION ALL

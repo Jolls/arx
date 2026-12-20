@@ -111,7 +111,7 @@ func routeBudgets(h *Handler) []routeBudget {
 		row("settings", "/settings", h.Settings, "/settings", "tester", 2),
 		row("whats new", "/whats-new", h.WhatsNew, "/whats-new", "", 0),
 		row("settings backup", "/settings/backup", h.SettingsBackup, "/settings/backup", "", 31),
-		row("settings utilities", "/settings/utilities", h.UtilitiesReport, "/settings/utilities", "", 5),
+		row("settings utilities", "/settings/utilities", h.UtilitiesReport, "/settings/utilities", "", 4),
 		row("spend by supplier CSV", "/reports/spend/export-suppliers.csv", h.ReportsSpendBySupplierExportCSV, "/reports/spend/export-suppliers.csv", "", 1),
 		row("spend by part CSV", "/reports/spend/export-parts.csv", h.ReportsSpendByPartExportCSV, "/reports/spend/export-parts.csv", "", 1),
 		row("on-time CSV", "/reports/on-time/export.csv", h.ReportsOnTimeExportCSV, "/reports/on-time/export.csv", "", 1),
