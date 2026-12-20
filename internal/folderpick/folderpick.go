@@ -5,7 +5,6 @@ import (
 	"context"
 	"os/exec"
 	"strings"
-	"time"
 )
 
 // BrowseFolderContext opens a folder picker; ctx controls cancellation and timeout.
@@ -27,11 +26,4 @@ func BrowseFolderContext(ctx context.Context) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
-}
-
-// BrowseFolder opens a folder picker with a 5-minute timeout.
-func BrowseFolder() string {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	return BrowseFolderContext(ctx)
 }

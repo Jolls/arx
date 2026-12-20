@@ -50,7 +50,3 @@ func parseRecordFilters(q url.Values) recordFilters {
 
 	return f
 }
-
-// StatusWIP reports whether the WIP status filter is active. The records list
-// only shows the row-select column and bulk-lock toolbar in this mode.
-func (f recordFilters) StatusWIP() bool { return f.Status == "wip" }

@@ -44,12 +44,3 @@ func TestParseRecordFilters_ParsesGoodDates(t *testing.T) {
 		t.Errorf("to not parsed: %v / %q", f.To, f.ToStr)
 	}
 }
-
-func TestStatusWIP(t *testing.T) {
-	if !parseRecordFilters(url.Values{}).StatusWIP() {
-		t.Error("default should report StatusWIP() true")
-	}
-	if parseRecordFilters(url.Values{"status": {"all"}}).StatusWIP() {
-		t.Error("status=all should report StatusWIP() false")
-	}
-}
