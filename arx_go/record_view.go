@@ -10,38 +10,15 @@ import (
 	"strings"
 	"time"
 
-	"arx/arx_go/models"
 	"arx/internal/inventory"
 	"arx/internal/parts"
 	"arx/internal/records"
 )
 
-// testForm copies a form header into the model the templates render.
-func testForm(f records.FormHeader) models.TestForm {
-	return models.TestForm{
-		ID: f.ID, PartNumberID: f.PartNumberID, IsLocked: f.IsLocked, TestOrder: f.TestOrder,
-		PartNumber: f.PartNumber, Description: f.Description, RecordTypes: f.RecordTypes,
-		InstrumentTypes: f.InstrumentTypes, Revision: f.Revision, SerialPrefix: f.SerialPrefix, SerialPad: f.SerialPad,
-		RecurrenceDays: f.RecurrenceDays,
-	}
-}
-
-// testRecord copies a record row into the model the templates render.
-func testRecord(r records.Record) models.TestRecord {
-	return models.TestRecord{
-		ID: r.ID, FormID: r.FormID, PartNumberID: r.PartID, SerialNumber: r.SerialNumber,
-		SerialNumberPN: r.SubjectPartNumber, SerialNumberDesc: r.SubjectPNDescription, RecordDate: r.RecordDate,
-		RecordType: r.RecordType, Notes: r.Notes, InstrumentType: r.InstrumentType, IsLocked: r.IsLocked,
-		IsApproved: r.IsApproved, IsActive: r.IsActive, TestOrder: r.TestOrder,
-		LotID: r.LotID, BuildID: r.BuildID, UnitID: r.UnitID,
-		NextDueDate: r.NextDueDate, NextDueSuperseded: r.NextDueSuperseded,
-	}
-}
-
 // recordDueStatus is the badge status of a record's own next-due date (#447): "" unless it is a
 // locked unit record still current for its form and unit (a newer locked record supersedes it);
 // records without a unit aren't tracked, matching the dashboard and unit page.
-func recordDueStatus(rec models.TestRecord) string {
+func recordDueStatus(rec records.Record) string {
 	if rec.NextDueDate == nil || rec.UnitID == nil || !rec.IsLocked || rec.NextDueSuperseded {
 		return ""
 	}
@@ -82,25 +59,6 @@ func stepVisibleOnRecord(archived, hasResult bool) bool {
 	return !archived || hasResult
 }
 
-// stepFromResult builds a render step from a materialized snapshot row (#487). A saved record
-// renders entirely from these — the live form_row is never consulted for a materialized row.
-func stepFromResult(tid int, res *models.TestResult) *models.TestStep {
-	return &models.TestStep{
-		ID:            tid,
-		Type:          res.Type,
-		Parameter:     res.Parameter,
-		Specification: res.Specification,
-		SpecMin:       res.SpecMin,
-		SpecNom:       res.SpecNom,
-		SpecMax:       res.SpecMax,
-		SpecUnits:     res.SpecUnits,
-		PFType:        res.PFType,
-		Format:        res.Format,
-		HideFormula:   res.HideFormula,
-		DefaultResult: res.DefaultResult,
-	}
-}
-
 // RecordsList — GET /forms/{id}/records
 func (h *Handler) RecordsList(w http.ResponseWriter, r *http.Request) {
 	formID, ok := h.pathID(w, r, "id")
@@ -109,7 +67,7 @@ func (h *Handler) RecordsList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Load the form header.
-	hdr, err := h.records().GetFormHeader(r.Context(), formID)
+	form, err := h.records().GetFormHeader(r.Context(), formID)
 	if err == sql.ErrNoRows {
 		http.NotFound(w, r)
 		return
@@ -118,7 +76,6 @@ func (h *Handler) RecordsList(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "query error", err)
 		return
 	}
-	form := testForm(hdr)
 
 	lockedCount, _ := strconv.Atoi(r.URL.Query().Get("locked"))
 
@@ -136,6 +93,30 @@ func (h *Handler) RecordsList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// recordRow is one row of the form records table (RecordsRows); scopedRecordRow adds the form.
+type recordRow struct {
+	ID           int    `json:"id"`
+	PartNumberID int    `json:"pnId"`
+	SN           string `json:"sn"`
+	SNPN         string `json:"snPN"`
+	SNDesc       string `json:"snDesc"`
+	Date         string `json:"date"`
+	Type         string `json:"type"`
+	Status       string `json:"status"`
+	FormRev      string `json:"formRev"`
+}
+
+// recordRowFrom is a listed record's records-table row.
+func recordRowFrom(l records.Listed) recordRow {
+	rec := recordRow{ID: l.ID, PartNumberID: l.PartID, SN: l.SerialNumber, SNPN: l.SubjectPartNumber,
+		SNDesc: l.SubjectPnDescription, Type: l.RecordType, Status: recordStatus(l.IsLocked, l.IsApproved),
+		FormRev: l.FormRevLabel()}
+	if l.RecordDate != nil {
+		rec.Date = l.RecordDate.Format("2006-01-02 15:04")
+	}
+	return rec
+}
+
 // RecordsRows — GET /api/forms/{id}/records/rows
 // JSON rows for the shared client-side table (mirrors PartsRows/PORows/etc. in parts.go/pos.go).
 // Filtering/sorting/pagination are done client-side; this returns every active record
@@ -147,33 +128,15 @@ func (h *Handler) RecordsRows(w http.ResponseWriter, r *http.Request) {
 	}
 	start := time.Now()
 
-	type row struct {
-		ID           int    `json:"id"`
-		PartNumberID int    `json:"pnId"`
-		SN           string `json:"sn"`
-		SNPN         string `json:"snPN"`
-		SNDesc       string `json:"snDesc"`
-		Date         string `json:"date"`
-		Type         string `json:"type"`
-		Status       string `json:"status"`
-		FormRev      string `json:"formRev"`
-	}
-
 	listed, err := h.records().ListFormRecords(r.Context(), formID)
 	if err != nil {
 		serverError(w, "database error", err)
 		return
 	}
 
-	out := make([]row, 0)
+	out := make([]recordRow, 0)
 	for _, l := range listed {
-		rec := row{ID: l.ID, PartNumberID: l.PartID, SN: l.SerialNumber, SNPN: l.SubjectPartNumber,
-			SNDesc: l.SubjectPNDescription, Type: l.RecordType, Status: recordStatus(l.IsLocked, l.IsApproved),
-			FormRev: models.TestRecord{FormRevision: l.FormRevision}.FormRevLabel()}
-		if l.RecordDate != nil {
-			rec.Date = l.RecordDate.Format("2006-01-02 15:04")
-		}
-		out = append(out, rec)
+		out = append(out, recordRowFrom(l))
 	}
 	log.Printf("[rows] records form=%d: %d rows in %v", formID, len(out), time.Since(start))
 	writeJSON(w, out)
@@ -183,17 +146,9 @@ func (h *Handler) RecordsRows(w http.ResponseWriter, r *http.Request) {
 // (PartRecordsRows/LotRecordsRows/UnitRecordsRows, #875) — like RecordsRows'
 // row but spans multiple forms, so it carries the Form (test template) too.
 type scopedRecordRow struct {
-	ID           int    `json:"id"`
-	PartNumberID int    `json:"pnId"`
-	SN           string `json:"sn"`
-	SNPN         string `json:"snPN"`
-	SNDesc       string `json:"snDesc"`
-	Date         string `json:"date"`
-	Type         string `json:"type"`
-	Status       string `json:"status"`
-	FormRev      string `json:"formRev"`
-	FormID       int    `json:"formId"`
-	FormLabel    string `json:"formLabel"` // "<form part number> — <form description>"
+	recordRow
+	FormID    int    `json:"formId"`
+	FormLabel string `json:"formLabel"` // "<form part number> — <form description>"
 }
 
 // scopedRecordsRows returns every active form_record of a part, lot or unit
@@ -207,12 +162,7 @@ func (h *Handler) scopedRecordsRows(ctx context.Context, scope records.Scope, id
 
 	out := make([]scopedRecordRow, 0)
 	for _, l := range listed {
-		rec := scopedRecordRow{ID: l.ID, PartNumberID: l.PartID, SN: l.SerialNumber, SNPN: l.SubjectPartNumber,
-			SNDesc: l.SubjectPNDescription, Type: l.RecordType, Status: recordStatus(l.IsLocked, l.IsApproved),
-			FormRev: models.TestRecord{FormRevision: l.FormRevision}.FormRevLabel(), FormID: l.FormID}
-		if l.RecordDate != nil {
-			rec.Date = l.RecordDate.Format("2006-01-02 15:04")
-		}
+		rec := scopedRecordRow{recordRow: recordRowFrom(l), FormID: l.FormID}
 		rec.FormLabel = l.FormPartNumber
 		if l.FormDescription != "" {
 			rec.FormLabel += " — " + l.FormDescription
@@ -230,7 +180,7 @@ func (h *Handler) scopedRecordTypeOptions(ctx context.Context, scope records.Sco
 
 // loadRecordResults loads the materialized snapshot rows for a record, keyed by form_row_id (#487).
 // svc is h.records(), or a Service over the caller's tx when the read belongs to a write.
-func (h *Handler) loadRecordResults(ctx context.Context, svc *records.Service, recordID int) (map[int]*models.TestResult, error) {
+func (h *Handler) loadRecordResults(ctx context.Context, svc *records.Service, recordID int) (map[int]*records.TestResult, error) {
 	rows, err := svc.ListResults(ctx, recordID)
 	if err != nil {
 		return nil, err
@@ -238,19 +188,11 @@ func (h *Handler) loadRecordResults(ctx context.Context, svc *records.Service, r
 	return testResults(rows), nil
 }
 
-// testResults keys a record's result rows by form_row_id as render models.
-func testResults(rows []records.ResultRow) map[int]*models.TestResult {
-	results := map[int]*models.TestResult{}
+// testResults keys a record's result rows by form_row_id.
+func testResults(rows []records.TestResult) map[int]*records.TestResult {
+	results := map[int]*records.TestResult{}
 	for _, r := range rows {
-		res := models.TestResult{
-			ID: r.ID, RecordID: r.FormRecordID, TestID: r.FormRowID, Parameter: r.Parameter,
-			Specification: r.Specification, Result: r.Result, Comment: r.Comment,
-			SpecMin: r.SpecMin, SpecNom: r.SpecNom, SpecMax: r.SpecMax, SpecUnits: r.SpecUnits,
-			PFType: r.PfType, Format: r.Format, Type: r.Type, HideFormula: r.HideFormula,
-			DefaultResult: r.DefaultResult, EvalMin: r.EvalMin, EvalNom: r.EvalNom, EvalMax: r.EvalMax,
-			UpdatedAt: r.UpdatedAt, PassFail: r.PassFail,
-		}
-		results[res.TestID] = &res
+		results[r.FormRowID] = &r
 	}
 	return results
 }
@@ -263,7 +205,7 @@ func testResults(rows []records.ResultRow) map[int]*models.TestResult {
 // includeHidden=true keeps steps whose hide_formula currently evaluates to hidden, flagging them
 // ResultRow.Hidden instead of dropping them. The edit view passes true so client-side JS can toggle
 // visibility live as results change; the read-only/print views pass false.
-func (h *Handler) loadFrozenRows(ctx context.Context, record *models.TestRecord, form *models.TestForm, includeHidden bool) ([]models.ResultRow, *stepResolver, error) {
+func (h *Handler) loadFrozenRows(ctx context.Context, record *records.Record, form *records.TestForm, includeHidden bool) ([]records.ResultRow, *records.StepResolver, error) {
 	results, err := h.loadRecordResults(ctx, h.records(), record.ID)
 	if err != nil {
 		return nil, nil, err
@@ -278,23 +220,23 @@ func (h *Handler) loadFrozenRows(ctx context.Context, record *models.TestRecord,
 
 // frozenRows is loadFrozenRows' assembly over already-loaded results and live steps. It runs no queries:
 // query-derived values come from what the last save stored.
-func frozenRows(results map[int]*models.TestResult, liveSteps map[int]*models.TestStep, record *models.TestRecord, form *models.TestForm, includeHidden bool) ([]models.ResultRow, *stepResolver) {
-	res := newStepResolver(recordStepSet(results, liveSteps), recordStepCtx(results, record, form))
+func frozenRows(results map[int]*records.TestResult, liveSteps map[int]*records.TestStep, record *records.Record, form *records.TestForm, includeHidden bool) ([]records.ResultRow, *records.StepResolver) {
+	res := records.NewStepResolver(records.RecordStepSet(results, liveSteps), records.RecordStepCtx(results, record, form))
 
 	ids := record.OrderedTestIDs()
 	if len(ids) == 0 {
 		ids = form.OrderedTestIDs()
 	}
 
-	var rows []models.ResultRow
+	var rows []records.ResultRow
 	for _, tid := range ids {
 		if r, ok := results[tid]; ok {
 			// Frozen snapshot row — visibility from the frozen hide formula against own results.
-			hidden := res.step(tid).Hidden
+			hidden := res.Step(tid).Hidden
 			if hidden && !includeHidden {
 				continue
 			}
-			rows = append(rows, models.ResultRow{Step: stepFromResult(tid, r), Result: r, Level: r.Type, Hidden: hidden})
+			rows = append(rows, records.ResultRow{Step: records.StepFromResult(tid, r), Result: r, Level: r.Type, Hidden: hidden})
 			continue
 		}
 		// Legacy fallback: render from the live definition (un-materialized row on an old record).
@@ -305,7 +247,7 @@ func frozenRows(results map[int]*models.TestResult, liveSteps map[int]*models.Te
 		if !stepVisibleOnRecord(step.Archived, false) {
 			continue
 		}
-		hidden := res.step(tid).Hidden
+		hidden := res.Step(tid).Hidden
 		if hidden && !includeHidden {
 			continue
 		}
@@ -313,23 +255,23 @@ func frozenRows(results map[int]*models.TestResult, liveSteps map[int]*models.Te
 			continue
 		}
 		cp := *step // the row's own copy: resolveRows overwrites it, and the resolver reads liveSteps
-		rows = append(rows, models.ResultRow{Step: &cp, Result: nil, Level: step.Type, Hidden: hidden})
+		rows = append(rows, records.ResultRow{Step: &cp, Result: nil, Level: step.Type, Hidden: hidden})
 	}
 	return rows, res
 }
 
 // resolveRows writes each row's resolved definition onto it (headings included).
-func resolveRows(rows []models.ResultRow, res *stepResolver) {
+func resolveRows(rows []records.ResultRow, res *records.StepResolver) {
 	for i := range rows {
 		if rows[i].Step != nil {
-			applyResolved(&rows[i], res.step(rows[i].Step.ID))
+			records.ApplyResolved(&rows[i], res.Step(rows[i].Step.ID))
 		}
 	}
 }
 
 // resolveReadOnlyRows resolves rows for the read-only view and print, which show only what was recorded:
 // the frozen default is dropped and an unfilled row is presented as untouched.
-func resolveReadOnlyRows(rows []models.ResultRow, res *stepResolver) {
+func resolveReadOnlyRows(rows []records.ResultRow, res *records.StepResolver) {
 	resolveRows(rows, res)
 	for i := range rows {
 		row := &rows[i]
@@ -350,7 +292,7 @@ func (h *Handler) RecordDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rec, err := h.records().GetRecord(r.Context(), recordID)
+	record, err := h.records().GetRecord(r.Context(), recordID)
 	if err == sql.ErrNoRows {
 		http.NotFound(w, r)
 		return
@@ -359,21 +301,20 @@ func (h *Handler) RecordDetail(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "query error", err)
 		return
 	}
-	record := testRecord(rec)
 
 	// Independent reads (#426); record is read-only until parallel returns. Prev/next IDs are
 	// 0 when the record isn't an active record of the form, same ordering as the records list.
 	var (
-		hdr            records.FormHeader
-		results        map[int]*models.TestResult
-		liveSteps      map[int]*models.TestStep
+		form            records.TestForm
+		results        map[int]*records.TestResult
+		liveSteps      map[int]*records.TestStep
 		prevID, nextID int
 		eventRows      []records.Event
-		snapshots      map[int][]models.SnapshotDiffRow
+		snapshots      map[int][]records.SnapshotDiffRow
 		trace          *RecordTrace
 	)
 	err = parallel(r.Context(),
-		func(ctx context.Context) (err error) { hdr, err = h.records().GetFormHeader(ctx, record.FormID); return },
+		func(ctx context.Context) (err error) { form, err = h.records().GetFormHeader(ctx, record.FormID); return },
 		func(ctx context.Context) (err error) { results, err = h.loadRecordResults(ctx, h.records(), record.ID); return },
 		func(ctx context.Context) (err error) { liveSteps, err = h.loadSteps(ctx, h.records(), record.FormID); return },
 		func(ctx context.Context) error {
@@ -400,7 +341,6 @@ func (h *Handler) RecordDetail(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "query error", err)
 		return
 	}
-	form := testForm(hdr)
 
 	// Build the frozen rows from the materialized snapshot (live def is only a legacy fallback).
 	resultRows, res := frozenRows(results, liveSteps, &record, &form, false)
@@ -408,9 +348,9 @@ func (h *Handler) RecordDetail(w http.ResponseWriter, r *http.Request) {
 
 	imageRows, fileRows := splitAttachRows(resultRows)
 
-	var events []models.RecordEvent
+	var events []records.RecordEvent
 	for _, e := range eventRows {
-		events = append(events, models.RecordEvent{ID: e.ID, TestRecordID: e.FormRecordID, EventType: e.EventType,
+		events = append(events, records.RecordEvent{ID: e.ID, TestRecordID: e.FormRecordID, EventType: e.EventType,
 			Username: e.Username, EventDate: &e.EventDate, Comments: e.Comments})
 	}
 
@@ -445,7 +385,7 @@ func (h *Handler) RecordPrint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rec, err := h.records().GetRecord(r.Context(), recordID)
+	record, err := h.records().GetRecord(r.Context(), recordID)
 	if err == sql.ErrNoRows {
 		http.NotFound(w, r)
 		return
@@ -454,14 +394,12 @@ func (h *Handler) RecordPrint(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "query error", err)
 		return
 	}
-	record := testRecord(rec)
 
-	hdr, err := h.records().GetFormHeader(r.Context(), record.FormID)
+	form, err := h.records().GetFormHeader(r.Context(), record.FormID)
 	if err != nil {
 		serverError(w, "query error", err)
 		return
 	}
-	form := testForm(hdr)
 
 	// Build the frozen rows from the materialized snapshot (live def is only a legacy fallback).
 	resultRows, res, err := h.loadFrozenRows(r.Context(), &record, &form, false)
@@ -485,7 +423,7 @@ func (h *Handler) RecordPrint(w http.ResponseWriter, r *http.Request) {
 }
 
 // resultDef is the (baked) step definition a result row freezes.
-func resultDef(s *models.TestStep) records.ResultDef {
+func resultDef(s *records.TestStep) records.ResultDef {
 	return records.ResultDef{Type: s.Type, Parameter: s.Parameter, Specification: s.Specification, SpecMin: s.SpecMin,
 		SpecNom: s.SpecNom, SpecMax: s.SpecMax, SpecUnits: s.SpecUnits, PFType: s.PFType, Format: s.Format,
 		HideFormula: s.HideFormula, DefaultResult: s.DefaultResult}
@@ -511,11 +449,11 @@ type RecordTrace struct {
 // loadRecordTrace builds the traceability view for a record's tested part (#677).
 // Returns nil (no error) when the record has no resolved part. When editable, it also
 // loads the pickable lot/build options for the edit form.
-func (h *Handler) loadRecordTrace(ctx context.Context, record *models.TestRecord, editable bool) (*RecordTrace, error) {
-	if record.PartNumberID == 0 {
+func (h *Handler) loadRecordTrace(ctx context.Context, record *records.Record, editable bool) (*RecordTrace, error) {
+	if record.PartID == 0 {
 		return nil, nil
 	}
-	t := &RecordTrace{PartID: record.PartNumberID}
+	t := &RecordTrace{PartID: record.PartID}
 	// A unit-level record carries its provenance on the unit, not the form_record
 	// (#745, Q8): lot_id/build_id are left NULL and read through the unit. Resolve the
 	// effective lot/build here so the picker shows them selected and re-submits them —
@@ -543,7 +481,7 @@ func (h *Handler) loadRecordTrace(ctx context.Context, record *models.TestRecord
 	// The tested part's lot-tracking + whether it has a BOM (is buildable).
 	// part_id is a logical reference with no FK, so a stale id may not resolve —
 	// treat that as simply having no trace rather than failing the whole page.
-	tracking, err := h.records().GetPartTracking(ctx, record.PartNumberID)
+	tracking, err := h.records().GetPartTracking(ctx, record.PartID)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -571,7 +509,7 @@ func (h *Handler) loadRecordTrace(ctx context.Context, record *models.TestRecord
 
 	if editable {
 		if t.IsLotTracked {
-			lots, err := h.inventory().ListActiveLots(ctx, record.PartNumberID)
+			lots, err := h.inventory().ListActiveLots(ctx, record.PartID)
 			if err != nil {
 				return nil, err
 			}
@@ -583,7 +521,7 @@ func (h *Handler) loadRecordTrace(ctx context.Context, record *models.TestRecord
 			}
 			t.Lots = lots
 		}
-		builds, err := h.inventory().ListBuildOptions(ctx, record.PartNumberID)
+		builds, err := h.inventory().ListBuildOptions(ctx, record.PartID)
 		if err != nil {
 			return nil, err
 		}
@@ -591,7 +529,7 @@ func (h *Handler) loadRecordTrace(ctx context.Context, record *models.TestRecord
 		// #747: BOM components for the inline "build this unit" panel — only when the
 		// part is actually buildable (has a BOM).
 		if t.Buildable {
-			comps, err := h.loadBuildComponents(ctx, record.PartNumberID)
+			comps, err := h.loadBuildComponents(ctx, record.PartID)
 			if err != nil {
 				return nil, err
 			}
@@ -655,7 +593,7 @@ func (h *Handler) EditRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rec, err := h.records().GetRecord(r.Context(), recordID)
+	record, err := h.records().GetRecord(r.Context(), recordID)
 	if err == sql.ErrNoRows {
 		http.NotFound(w, r)
 		return
@@ -664,18 +602,16 @@ func (h *Handler) EditRecord(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "query error", err)
 		return
 	}
-	record := testRecord(rec)
 	if record.IsLocked {
 		http.Redirect(w, r, fmt.Sprintf("/records/%d", recordID), http.StatusSeeOther)
 		return
 	}
 
-	hdr, err := h.records().GetFormHeader(r.Context(), record.FormID)
+	form, err := h.records().GetFormHeader(r.Context(), record.FormID)
 	if err != nil {
 		serverError(w, "query error", err)
 		return
 	}
-	form := testForm(hdr)
 
 	// Build the frozen rows from the materialized snapshot (live def is only a legacy fallback).
 	// Edit always works against the frozen spec; "Update to latest" is the only re-pull path (#487).
@@ -694,16 +630,16 @@ func (h *Handler) EditRecord(w http.ResponseWriter, r *http.Request) {
 
 	// The page re-resolves live through /api/steps/resolve (#469): it posts this context back with the
 	// values being typed, so a keystroke needs no database read.
-	pageCtx := stepPageCtx{Stored: map[int]stepEvalJSON{},
-		Record: stepRecordJSON{Type: record.RecordType, PN: record.SerialNumberPN, SN: record.SerialNumber,
-			PNDesc: record.SerialNumberDesc, Date: record.RecordDate},
+	pageCtx := stepPageCtx{Stored: map[int]records.StepEvals{},
+		Record: stepRecordJSON{Type: record.RecordType, PN: record.SubjectPartNumber, SN: record.SerialNumber,
+			PNDesc: record.SubjectPnDescription, Date: record.RecordDate},
 		Form: stepFormJSON{ID: form.ID, PNID: form.PartNumberID, PN: form.PartNumber}}
-	for _, s := range res.steps {
+	for _, s := range res.Steps() {
 		pageCtx.Steps = append(pageCtx.Steps, stepDef(s))
 	}
-	for id, e := range res.c.stored {
-		if e != (stepEvals{}) {
-			pageCtx.Stored[id] = stepEvalJSON{Min: e.Min, Nom: e.Nom, Max: e.Max}
+	for id, e := range res.Stored() {
+		if e != (records.StepEvals{}) {
+			pageCtx.Stored[id] = e
 		}
 	}
 	for i := range resultRows {

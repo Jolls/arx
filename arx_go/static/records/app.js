@@ -48,7 +48,7 @@ document.addEventListener('DOMContentLoaded', function () {
 var MISSING = '<span class="badge bg-warning text-dark">MISSING</span>'
 
 // strictNum parses a whole trimmed plain decimal number (NaN otherwise) — the same strings as the
-// server's DecimalNumber (models/trmodels.go), so this badge and the saved P/F agree.
+// server's DecimalNumber (internal/records/types.go), so this badge and the saved P/F agree.
 function strictNum(s) {
   s = (s || '').trim()
   return /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s) ? Number(s) : NaN

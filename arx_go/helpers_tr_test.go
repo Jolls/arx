@@ -2,8 +2,6 @@ package main
 
 import (
 	"testing"
-
-	"arx/arx_go/models"
 )
 
 func TestIsAutoSerial(t *testing.T) {
@@ -155,18 +153,6 @@ func TestStepVisibleOnRecord(t *testing.T) {
 	}
 }
 
-func TestStepFromResult(t *testing.T) {
-	res := &models.TestResult{
-		Parameter: "P", Specification: "S", SpecMin: "1", SpecNom: "5", SpecMax: "9",
-		SpecUnits: "V", PFType: "range", Format: "0.0", Type: 2, HideFormula: "H", DefaultResult: "D",
-	}
-	step := stepFromResult(7, res)
-	if step.ID != 7 || step.Type != 2 || step.Parameter != "P" || step.Specification != "S" ||
-		step.SpecMin != "1" || step.SpecNom != "5" || step.SpecMax != "9" || step.SpecUnits != "V" ||
-		step.PFType != "range" || step.Format != "0.0" || step.HideFormula != "H" || step.DefaultResult != "D" {
-		t.Errorf("stepFromResult did not carry the snapshot: %+v", step)
-	}
-}
 
 func TestImageResult(t *testing.T) {
 	cases := []struct {

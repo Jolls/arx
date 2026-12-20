@@ -1,29 +1,18 @@
-package models
+package records
 
 import (
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"arx/internal/dbq"
 )
 
-// TestForm is a row in the form table.
-// PartNumber and Description are joined from the part_number table.
-type TestForm struct {
-	ID              int
-	PartNumberID    int
-	IsLocked        bool
-	IsActive        bool
-	TestOrder       string // comma-separated test IDs in display order
-	PartNumber      string // joined: PN.part_number
-	Description     string // joined: PN.description
-	RecordTypes     string // comma-separated allowed record types; empty = free-text
-	InstrumentTypes string // comma-separated valid instrument types for this form; empty = free-text
-	Revision        int    // number of times this form has been released (locked); 0 = never released ("Draft"). Bumped on unlock->lock, never on save (#260).
-	SerialPrefix    string // prefix of the suggested serial number (#450); empty = bare integer
-	SerialPad       int    // minimum zero-padded width of the suggested serial's sequence (#450); 0 = none
-	RecurrenceDays  *int   // default recurrence interval in days (#447); nil = not a recurring form
-}
+// TestForm is a form with its part's number/description (GetFormHeader). Revision counts releases
+// (0 = never released, "Draft", #260); SerialPrefix/SerialPad shape the suggested serial (#450);
+// RecurrenceDays nil = not recurring (#447).
+type TestForm dbq.GetFormHeaderRow
 
 // OrderedTestIDs parses TestOrder into a slice of integer step IDs.
 func (f *TestForm) OrderedTestIDs() []int {
@@ -60,46 +49,22 @@ func (f TestForm) RecordTypeList() []string {
 	return out
 }
 
-// TestRecord is a row in the form_record table.
-type TestRecord struct {
-	ID               int
-	FormID           int
-	PartNumberID     int    // FK to part_number.id; 0 if NULL
-	SerialNumber     string // #214: migrate to INT once DB column is migrated from VARCHAR(64)
-	SerialNumberPN   string // part number of the unit under test
-	SerialNumberDesc string // description of the unit under test
-	RecordDate       *time.Time
-	RecordType       string // the record's Type (New Release / Re-Test / Upgrade)
-	Notes            string // free-text remark for the whole test session (#870); freezes with the record
-	InstrumentType   string // free-text instrument type label; matched against form_row.instrument_types to filter steps
-	IsLocked         bool
-	IsApproved       bool // 1 = reviewer-approved; only a TR reviewer may unlock (#249). Requires IsLocked.
-	IsActive         bool
-	TestOrder        string // comma-separated snapshot of test IDs at record creation
-	FormRevision     *int   // snapshot of form.Revision at record creation; nil for pre-#260 records or legacy data
-	LotID            *int   // lot the tested unit belongs to (#677); nil when the part is not lot-tracked or unlinked
-	BuildID          *int   // build that produced the tested unit (#677); nil when not built or unlinked
-	UnitID           *int   // the one serialized unit under test (#742, Q8); nil for whole-lot/batch records
-	NextDueDate       *time.Time // when the next record of this form is due for the unit (#447); nil = untracked
-	NextDueSuperseded bool       // a newer locked record of the same form and unit exists, so NextDueDate no longer counts
-}
-
 // OrderedTestIDs parses TestOrder into a slice of integer step IDs.
-func (r *TestRecord) OrderedTestIDs() []int {
+func (r *Record) OrderedTestIDs() []int {
 	return parseIDList(r.TestOrder)
 }
 
 // FormRevLabel is the display label for the captured form revision: "" when unknown
 // (nil — pre-#260 or legacy), "Draft" when captured against an unreleased form (0),
 // or "Rev N" for a released revision (#260).
-func (r TestRecord) FormRevLabel() string {
-	if r.FormRevision == nil {
+func (l Listed) FormRevLabel() string {
+	if l.FormRevision == nil {
 		return ""
 	}
-	if *r.FormRevision == 0 {
+	if *l.FormRevision == 0 {
 		return "Draft"
 	}
-	return "Rev " + strconv.Itoa(*r.FormRevision)
+	return "Rev " + strconv.Itoa(*l.FormRevision)
 }
 
 // TestStep is a row in the form_row table.
@@ -127,33 +92,6 @@ type TestStep struct {
 	StepComment     string
 	StepCreatedAt   *time.Time
 	StepUpdatedAt   *time.Time
-}
-
-// TestResult is a row in the result table.
-// The snapshot fields (Parameter, Specification, SpecMin/Nom/Max, SpecUnits, PFType, Format)
-// freeze the definition as it was when the result was recorded (#487). Stored resolved.
-type TestResult struct {
-	ID            int
-	RecordID      int
-	TestID        int
-	Parameter     string // snapshot of parameter at commit time (resolved)
-	Specification string // snapshot (resolved)
-	Result        string
-	PassFail      *bool
-	Comment       string
-	SpecMin       string // snapshot
-	SpecNom       string // snapshot
-	SpecMax       string // snapshot
-	SpecUnits     string // snapshot
-	PFType        string // snapshot of pf_type — saved records evaluate P/F against this
-	Format        string // snapshot of format — controls how the recorded value renders
-	Type          int    // snapshot of form_row.type — 0=data, 1/2/3=heading
-	HideFormula   string // snapshot of hide_formula — frozen visibility, evaluated vs the record's own results
-	DefaultResult string // snapshot of default_result — used by the edit page for auto-calc; not shown on the view
-	EvalMin       string // spec_min as evaluated by the last save (#468); "" = not evaluated
-	EvalNom       string // spec_nom as evaluated by the last save
-	EvalMax       string // spec_max as evaluated by the last save
-	UpdatedAt     *time.Time
 }
 
 // ResultRow pairs a step definition with its recorded result for template rendering.
@@ -189,7 +127,7 @@ func (r ResultRow) EffectiveSpec() string {
 }
 
 // RecordEvent is a row in the record_events table.
-// Records state changes on a TestRecord (locked, unlocked, archived, activated, etc.).
+// Records state changes on a Record (locked, unlocked, archived, activated, etc.).
 type RecordEvent struct {
 	ID           int
 	TestRecordID int
@@ -201,16 +139,7 @@ type RecordEvent struct {
 
 // RecordResultSnapshot is one captured result value within a Complete-event snapshot (#251).
 // Stored in record_event_results, keyed to a record_events row.
-type RecordResultSnapshot struct {
-	EventID       int
-	TestID        int
-	Parameter     string
-	Specification string // resolved spec snapshot, frozen at completion (tokens already baked in)
-	SpecUnits     string
-	Result        string
-	PassFail      *bool
-	Comment       string
-}
+type RecordResultSnapshot dbq.ListRecordEventResultsRow
 
 // PF renders the snapshot's pass/fail as "PASS", "FAIL", or "" for templates.
 func (s RecordResultSnapshot) PF() string {

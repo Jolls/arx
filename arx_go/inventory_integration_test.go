@@ -454,14 +454,27 @@ func TestIntegration_InventoryRecordLinkage(t *testing.T) {
 	}
 }
 
+// resolveUnitID is ResolveTestUnit on a path that always yields a unit (a build/lot pick, or a no-BOM
+// part); no unit is an error.
+func resolveUnitID(ctx context.Context, inv *inventory.Service, partID int, serial string, buildID, lotID *int) (int, error) {
+	id, err := inv.ResolveTestUnit(ctx, partID, serial, buildID, lotID)
+	if id == nil {
+		if err == nil {
+			err = fmt.Errorf("ResolveTestUnit(%d, %q) returned no unit", partID, serial)
+		}
+		return 0, err
+	}
+	return *id, err
+}
+
 func TestIntegration_InventoryUpsertUnitForRecord(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
 	serial := smokeUniq("SN-222U")
-	build8201 := 8201
-	first, err := inventory.New(tx).UpsertTestUnit(ctx, 3005, serial, &build8201, nil)
+	build8201, b8202 := 8201, 8202
+	first, err := resolveUnitID(ctx, inventory.New(tx), 3005, serial, &build8201, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +487,7 @@ func TestIntegration_InventoryUpsertUnitForRecord(t *testing.T) {
 		t.Errorf("new unit = lot %v build %v source %q", lot, build, source)
 	}
 	// A retest with different provenance reuses the unit and leaves its provenance alone.
-	again, err := inventory.New(tx).UpsertTestUnit(ctx, 3005, serial, nil, nil)
+	again, err := resolveUnitID(ctx, inventory.New(tx), 3005, serial, &b8202, nil)
 	if err != nil || again != first {
 		t.Errorf("second upsert = %d, %v; want %d", again, err, first)
 	}
@@ -494,7 +507,8 @@ func TestIntegration_InventoryUpsertTestUnit_ExistingSeedSerial(t *testing.T) {
 		return
 	}
 	b0, l0, s0 := row()
-	id, err := inventory.New(tx).UpsertTestUnit(ctx, 3005, "SN-3005-001", nil, nil)
+	b8202 := 8202
+	id, err := resolveUnitID(ctx, inventory.New(tx), 3005, "SN-3005-001", &b8202, nil)
 	if err != nil || id != 8503 {
 		t.Fatalf("upsert seed serial = %d, %v; want 8503", id, err)
 	}
@@ -503,15 +517,16 @@ func TestIntegration_InventoryUpsertTestUnit_ExistingSeedSerial(t *testing.T) {
 	}
 }
 
-// FindOrCreateTestUnit mints a source='test' unit with lot_id/build_id both NULL when none
-// exists yet (#452).
+// A no-BOM part's ResolveTestUnit with no pick mints a source='test' unit with lot_id/build_id both
+// NULL when none exists yet (#452).
 func TestIntegration_InventoryFindOrCreateTestUnit_CreatesWhenAbsent(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
+	partID, _ := noBOMSerialPart(t, h)
 	tx := invTx(t, h)
 
 	serial := smokeUniq("SN-452-FOC")
-	id, err := inventory.New(tx).FindOrCreateTestUnit(ctx, 3005, serial)
+	id, err := resolveUnitID(ctx, inventory.New(tx), partID, serial, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,22 +540,23 @@ func TestIntegration_InventoryFindOrCreateTestUnit_CreatesWhenAbsent(t *testing.
 	}
 }
 
-// Unlike UpsertTestUnit, FindOrCreateTestUnit leaves an EXISTING unit's source/provenance
-// completely untouched — a plain no-pick save must not flip a 'manual' unit (#799) to 'test'
-// (#422), nor fill its NULL lot/build from nothing.
+// Unlike a pick's upsert, a no-BOM part's ResolveTestUnit with no pick leaves an EXISTING unit's
+// source/provenance completely untouched — a plain no-pick save must not flip a 'manual' unit (#799)
+// to 'test' (#422), nor fill its NULL lot/build from nothing.
 func TestIntegration_InventoryFindOrCreateTestUnit_PreservesExistingUnit(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
+	partID, _ := noBOMSerialPart(t, h)
 	tx := invTx(t, h)
 
 	serial := smokeUniq("SN-452-FOC2")
-	manualID, err := inventory.New(tx).CreateManualUnit(ctx, 3005, serial, nil, nil)
+	manualID, err := inventory.New(tx).CreateManualUnit(ctx, partID, serial, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := inventory.New(tx).FindOrCreateTestUnit(ctx, 3005, serial)
+	id, err := resolveUnitID(ctx, inventory.New(tx), partID, serial, nil, nil)
 	if err != nil || id != manualID {
-		t.Fatalf("FindOrCreateTestUnit = %d, %v; want %d", id, err, manualID)
+		t.Fatalf("ResolveTestUnit = %d, %v; want %d", id, err, manualID)
 	}
 	var lot, build sql.NullInt64
 	var source string
@@ -560,11 +576,11 @@ func TestIntegration_InventoryUpsertTestUnit_SamePartSerialDifferentPart(t *test
 
 	serial := smokeUniq("SN-263P")
 	b1, b2 := 8201, 8202
-	a, err := inventory.New(tx).UpsertTestUnit(ctx, 3005, serial, &b1, nil)
+	a, err := resolveUnitID(ctx, inventory.New(tx), 3005, serial, &b1, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := inventory.New(tx).UpsertTestUnit(ctx, 3012, serial, &b2, nil)
+	b, err := resolveUnitID(ctx, inventory.New(tx), 3012, serial, &b2, nil)
 	if err != nil || a == b {
 		t.Errorf("units = %d, %d (err %v); want two different ids", a, b, err)
 	}
@@ -588,13 +604,13 @@ func concurrentUpsertSameSerial(t *testing.T, h *Handler, serial string, build1,
 	}
 	defer tx2.Rollback()
 
-	if id1, err = inventory.New(tx1).UpsertTestUnit(ctx, 3005, serial, build1, nil); err != nil {
+	if id1, err = resolveUnitID(ctx, inventory.New(tx1), 3005, serial, build1, nil); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		id2, err2 = inventory.New(tx2).UpsertTestUnit(ctx, 3005, serial, build2, nil)
+		id2, err2 = resolveUnitID(ctx, inventory.New(tx2), 3005, serial, build2, nil)
 	}()
 	time.Sleep(300 * time.Millisecond) // let tx2 run past any existence check and block on tx1's row
 	if err := tx1.Commit(); err != nil {
@@ -627,9 +643,9 @@ func TestIntegration_InventoryUpsertTestUnit_Concurrent(t *testing.T) {
 func TestIntegration_InventoryUpsertTestUnit_ConcurrentProvenanceKept(t *testing.T) {
 	h := liveHandler(t)
 	serial := smokeUniq("SN-263K")
-	b := 8201
+	b, b2 := 8201, 8202
 
-	id1, id2, err2 := concurrentUpsertSameSerial(t, h, serial, &b, nil)
+	id1, id2, err2 := concurrentUpsertSameSerial(t, h, serial, &b, &b2)
 	if err2 != nil || id2 != id1 {
 		t.Fatalf("second save = %d, %v; want %d, nil", id2, err2, id1)
 	}
@@ -689,11 +705,11 @@ func TestIntegration_InventoryUpsertTestUnit_KeepsExistingProvenance(t *testing.
 
 	serial := smokeUniq("SN-422K")
 	b1, b2 := 8201, 8202
-	id, err := inventory.New(tx).UpsertTestUnit(ctx, 3005, serial, &b1, nil)
+	id, err := resolveUnitID(ctx, inventory.New(tx), 3005, serial, &b1, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, err := inventory.New(tx).UpsertTestUnit(ctx, 3005, serial, &b2, nil); err != nil || again != id {
+	if again, err := resolveUnitID(ctx, inventory.New(tx), 3005, serial, &b2, nil); err != nil || again != id {
 		t.Fatalf("second upsert = %d, %v; want %d", again, err, id)
 	}
 	var build sql.NullInt64
@@ -718,7 +734,7 @@ func TestIntegration_InventoryUpsertTestUnit_FillsNullProvenanceOnManualUnit(t *
 		t.Fatal(err)
 	}
 	b := 8201
-	id, err := inventory.New(tx).UpsertTestUnit(ctx, 3005, serial, &b, nil)
+	id, err := resolveUnitID(ctx, inventory.New(tx), 3005, serial, &b, nil)
 	if err != nil || id != manual {
 		t.Fatalf("upsert = %d, %v; want %d", id, err, manual)
 	}
@@ -744,7 +760,7 @@ func TestIntegration_InventoryUpsertTestUnit_FillsOnlyNullSide(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := inventory.New(tx).UpsertTestUnit(ctx, 3005, serial, &b2, &lot); err != nil || got != id {
+	if got, err := resolveUnitID(ctx, inventory.New(tx), 3005, serial, &b2, &lot); err != nil || got != id {
 		t.Fatalf("upsert = %d, %v; want %d", got, err, id)
 	}
 	var gotLot, gotBuild sql.NullInt64
@@ -756,21 +772,83 @@ func TestIntegration_InventoryUpsertTestUnit_FillsOnlyNullSide(t *testing.T) {
 	}
 }
 
-// FindUnitIDBySerial resolves the existing unit for (part, serial) only (#422).
+// With no pick, a part that has a BOM resolves the existing unit for (part, serial) only (#422).
 func TestIntegration_InventoryFindUnitIDBySerial(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 	tx := invTx(t, h)
 
 	inv := inventory.New(tx)
-	if id, err := inv.FindUnitIDBySerial(ctx, 3005, "SN-3005-001"); err != nil || id == nil || *id != 8503 {
+	if id, err := inv.ResolveTestUnit(ctx, 3005, "SN-3005-001", nil, nil); err != nil || id == nil || *id != 8503 {
 		t.Errorf("seed serial = %v, %v; want 8503", id, err)
 	}
-	if id, err := inv.FindUnitIDBySerial(ctx, 3005, smokeUniq("SN-NONE")); err != nil || id != nil {
+	if id, err := inv.ResolveTestUnit(ctx, 3005, smokeUniq("SN-NONE"), nil, nil); err != nil || id != nil {
 		t.Errorf("unknown serial = %v, %v; want nil", id, err)
 	}
-	if id, err := inv.FindUnitIDBySerial(ctx, 3012, "SN-3005-001"); err != nil || id != nil {
+	if id, err := inv.ResolveTestUnit(ctx, 3012, "SN-3005-001", nil, nil); err != nil || id != nil {
 		t.Errorf("same serial on another part = %v, %v; want nil", id, err)
+	}
+}
+
+// A build/lot pick finds or creates the unit with that provenance (#524).
+func TestIntegration_InventoryResolveTestUnit_PickUpserts(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	tx := invTx(t, h)
+
+	b8201 := 8201
+	id, err := inventory.New(tx).ResolveTestUnit(ctx, 3005, smokeUniq("SN-G3-UP"), &b8201, nil)
+	if err != nil || id == nil {
+		t.Fatalf("ResolveTestUnit = %v, %v; want a unit", id, err)
+	}
+	var lot, build sql.NullInt64
+	var source string
+	if err := tx.QueryRowContext(ctx, `SELECT lot_id, build_id, source FROM unit WHERE id=$1`, *id).Scan(&lot, &build, &source); err != nil {
+		t.Fatal(err)
+	}
+	if lot.Valid || build.Int64 != 8201 || source != "test" {
+		t.Errorf("unit lot=%v build=%v source=%q, want NULL/8201/test", lot, build, source)
+	}
+}
+
+// With no pick, a part with no BOM mints a provenance-less test unit (#452, #524).
+func TestIntegration_InventoryResolveTestUnit_NoBOMMintsWithoutProvenance(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	partID, _ := noBOMSerialPart(t, h)
+	tx := invTx(t, h)
+
+	id, err := inventory.New(tx).ResolveTestUnit(ctx, partID, smokeUniq("SN-G3-NB"), nil, nil)
+	if err != nil || id == nil {
+		t.Fatalf("ResolveTestUnit = %v, %v; want a unit", id, err)
+	}
+	var lot, build sql.NullInt64
+	var source string
+	if err := tx.QueryRowContext(ctx, `SELECT lot_id, build_id, source FROM unit WHERE id=$1`, *id).Scan(&lot, &build, &source); err != nil {
+		t.Fatal(err)
+	}
+	if lot.Valid || build.Valid || source != "test" {
+		t.Errorf("unit lot=%v build=%v source=%q, want NULL/NULL/test", lot, build, source)
+	}
+}
+
+// With no pick, a part that has a BOM only looks the unit up and never mints one (#422, #524).
+func TestIntegration_InventoryResolveTestUnit_BOMWithoutPickOnlyLooksUp(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	tx := invTx(t, h)
+
+	inv := inventory.New(tx)
+	if id, err := inv.ResolveTestUnit(ctx, 3005, "SN-3005-001", nil, nil); err != nil || id == nil || *id != 8503 {
+		t.Errorf("seed serial = %v, %v; want 8503", id, err)
+	}
+	serial := smokeUniq("SN-G3-LU")
+	if id, err := inv.ResolveTestUnit(ctx, 3005, serial, nil, nil); err != nil || id != nil {
+		t.Errorf("unknown serial = %v, %v; want nil", id, err)
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM unit WHERE part_id=3005 AND serial_number=$1`, serial).Scan(&n); err != nil || n != 0 {
+		t.Errorf("units minted = %d, %v; want 0", n, err)
 	}
 }
 

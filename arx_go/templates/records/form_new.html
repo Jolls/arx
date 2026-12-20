@@ -20,7 +20,7 @@
     <select class="form-select" id="pnid" name="pnid" required>
       <option value="">— select part number —</option>
       {{range .PNs}}
-      <option value="{{.PartNumberID}}">{{.PartNumber}} &mdash; {{.Description}}</option>
+      <option value="{{.ID}}">{{.PartNumber}} &mdash; {{.Description}}</option>
       {{end}}
     </select>
   </div>

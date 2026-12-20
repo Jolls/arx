@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 
-	"arx/arx_go/models"
+	"arx/internal/records"
 )
 
 // failureModeRow is one test step's failure tally within a form's failure
@@ -34,7 +34,7 @@ func (h *Handler) RecordsFailureModes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hdr, err := h.records().GetFormHeader(r.Context(), formID)
+	form, err := h.records().GetFormHeader(r.Context(), formID)
 	if err == sql.ErrNoRows {
 		http.NotFound(w, r)
 		return
@@ -43,7 +43,6 @@ func (h *Handler) RecordsFailureModes(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "query error", err)
 		return
 	}
-	form := testForm(hdr)
 
 	filters := parseRecordFilters(r.URL.Query())
 
@@ -55,9 +54,9 @@ func (h *Handler) RecordsFailureModes(w http.ResponseWriter, r *http.Request) {
 
 	var steps []failureModeRow
 	for _, row := range rows {
-		label := stepLabel(&models.TestStep{ID: row.FormRowID, Parameter: row.Parameter, SpecNom: row.SpecNom,
+		label := records.StepLabel(&records.TestStep{ID: row.FormRowID, Parameter: row.Parameter, SpecNom: row.SpecNom,
 			SpecMin: row.SpecMin, SpecMax: row.SpecMax, SpecUnits: row.SpecUnits},
-			stepEvals{Min: row.EvalMin, Nom: row.EvalNom, Max: row.EvalMax}, &form)
+			records.StepEvals{Min: row.EvalMin, Nom: row.EvalNom, Max: row.EvalMax}, &form)
 		steps = append(steps, failureModeRow{Parameter: label, FailureCount: row.FailureCount, TotalTested: row.TotalTested})
 	}
 

@@ -1,4 +1,4 @@
-package main
+package records
 
 import (
 	"math"
@@ -12,7 +12,7 @@ func TestComputeYieldBuckets(t *testing.T) {
 		return &tm
 	}
 
-	records := []yieldRecord{
+	records := []YieldRecord{
 		{RecordDate: d("2026-06-01"), AnyFail: false},
 		{RecordDate: d("2026-06-15"), AnyFail: true},
 		{RecordDate: d("2026-07-01"), AnyFail: false},
@@ -21,7 +21,7 @@ func TestComputeYieldBuckets(t *testing.T) {
 		{RecordDate: nil, AnyFail: false},
 	}
 
-	total, monthly := computeYieldBuckets(records, false)
+	total, monthly := ComputeYieldBuckets(records, false)
 	if total.Total != 6 || total.Passed != 4 || total.Failed != 2 {
 		t.Fatalf("total = %+v, want Total=6 Passed=4 Failed=2", total)
 	}
@@ -32,7 +32,7 @@ func TestComputeYieldBuckets(t *testing.T) {
 		t.Fatalf("monthly = %+v, want nil when not grouped", monthly)
 	}
 
-	total, monthly = computeYieldBuckets(records, true)
+	total, monthly = ComputeYieldBuckets(records, true)
 	if total.Total != 6 || total.Passed != 4 || total.Failed != 2 {
 		t.Fatalf("grouped total = %+v, want Total=6 Passed=4 Failed=2", total)
 	}
@@ -51,7 +51,7 @@ func TestComputeYieldBuckets(t *testing.T) {
 }
 
 func TestYieldBucketFPYPct_ZeroTotal(t *testing.T) {
-	b := yieldBucket{}
+	b := YieldBucket{}
 	if got := b.FPYPct(); got != 0 {
 		t.Fatalf("FPYPct() on empty bucket = %v, want 0", got)
 	}

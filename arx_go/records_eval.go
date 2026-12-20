@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"arx/arx_go/models"
 	"arx/internal/records"
 )
 
@@ -35,24 +34,23 @@ func (h *Handler) saveQueryValues(ctx context.Context, recordID int, form url.Va
 	if err != nil || !resultsUseQueries(rows) {
 		return nil, err
 	}
-	got, err := h.records().GetRecord(ctx, recordID)
+	record, err := h.records().GetRecord(ctx, recordID)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	record := testRecord(got)
 	if _, ok := form["record_type"]; ok {
 		record.RecordType = strings.TrimSpace(form.Get("record_type"))
 	}
 	var (
-		hdr       records.FormHeader
-		liveSteps map[int]*models.TestStep
+		f       records.TestForm
+		liveSteps map[int]*records.TestStep
 	)
 	err = parallel(ctx,
 		func(ctx context.Context) (err error) {
-			hdr, err = h.records().GetFormHeader(ctx, record.FormID)
+			f, err = h.records().GetFormHeader(ctx, record.FormID)
 			return
 		},
 		func(ctx context.Context) (err error) {
@@ -63,22 +61,21 @@ func (h *Handler) saveQueryValues(ctx context.Context, recordID int, form url.Va
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	f := testForm(hdr)
 	results := testResults(rows)
-	c := recordStepCtx(results, &record, &f)
-	c.rerunQueries = true
-	submittedValues(c.values, form)
+	c := records.RecordStepCtx(results, &record, &f)
+	c.RerunQueries = true
+	submittedValues(c.Values, form)
 	ids := make([]int, 0, len(results))
 	for id := range results {
 		ids = append(ids, id)
 	}
-	queries, _ := h.runStepQueries(ctx, recordStepSet(results, liveSteps), c, ids, nil)
+	queries, _ := h.runStepQueries(ctx, records.RecordStepSet(results, liveSteps), c, ids, nil)
 	return queries, nil
 }
 
 // resultsUseQueries reports whether a save may need a query run: a query: bound, or a query: nominal
 // that something references ({nom} on its own row, or its {id} anywhere) — a picker alone never does.
-func resultsUseQueries(rows []records.ResultRow) bool {
+func resultsUseQueries(rows []records.TestResult) bool {
 	var all strings.Builder
 	for _, r := range rows {
 		if strings.Contains(r.SpecMin, "query:") || strings.Contains(r.SpecMax, "query:") {
@@ -99,12 +96,12 @@ func resultsUseQueries(rows []records.ResultRow) bool {
 // maxStepQueries caps the named queries one resolution runs; a form needs far fewer.
 const maxStepQueries = 50
 
-// runStepQueries runs, in parallel, every query resolving the given steps needs that c.queries doesn't
+// runStepQueries runs, in parallel, every query resolving the given steps needs that c.Queries doesn't
 // already hold and skip doesn't list, repeating while a query's parameters depend on another query's result.
-// It returns c.queries plus what ran. A query that returns no row resolves to nothing; one that fails is
+// It returns c.Queries plus what ran. A query that returns no row resolves to nothing; one that fails is
 // logged and left unrun (so a save falls back to its stored value), its user-safe error returned by spec.
-func (h *Handler) runStepQueries(ctx context.Context, steps map[int]*models.TestStep, c stepCtx, ids []int, skip []string) (map[string]string, map[string]string) {
-	queries := maps.Clone(c.queries)
+func (h *Handler) runStepQueries(ctx context.Context, steps map[int]*records.TestStep, c records.StepCtx, ids []int, skip []string) (map[string]string, map[string]string) {
+	queries := maps.Clone(c.Queries)
 	if queries == nil {
 		queries = map[string]string{}
 	}
@@ -114,13 +111,13 @@ func (h *Handler) runStepQueries(ctx context.Context, steps map[int]*models.Test
 	}
 	budget := maxStepQueries
 	for range 3 {
-		c.queries = queries
-		res := newStepResolver(steps, c)
+		c.Queries = queries
+		res := records.NewStepResolver(steps, c)
 		for _, id := range ids {
-			res.step(id)
+			res.Step(id)
 		}
 		var pending []string
-		for _, spec := range res.pendingQueries() {
+		for _, spec := range res.PendingQueries() {
 			if _, bad := failed[spec]; bad {
 				continue
 			}

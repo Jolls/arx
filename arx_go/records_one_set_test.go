@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"arx/arx_go/models"
+	"arx/internal/records"
 )
 
 // One template set for record pages (#511).
@@ -62,12 +62,12 @@ func TestRecordPages_HeadAndScript(t *testing.T) {
 func TestRecordPages_DateHelpers(t *testing.T) {
 	d := time.Date(2026, 5, 28, 14, 30, 0, 0, time.UTC)
 	show := func(at *time.Time) string {
-		data := minimalRecordsShowData(models.ResultRow{
-			Step:   &models.TestStep{ID: 1, StepCreatedAt: at, StepUpdatedAt: at},
-			Result: &models.TestResult{Result: "1", UpdatedAt: at},
+		data := minimalRecordsShowData(records.ResultRow{
+			Step:   &records.TestStep{ID: 1, StepCreatedAt: at, StepUpdatedAt: at},
+			Result: &records.TestResult{Result: "1", UpdatedAt: at},
 		})
 		data["DebugMode"] = true
-		data["Record"] = models.TestRecord{ID: 1, SerialNumber: "SN", SerialNumberPN: "PN-453", RecordDate: at}
+		data["Record"] = records.Record{ID: 1, SerialNumber: "SN", SubjectPartNumber: "PN-453", RecordDate: at}
 		return execRecordContent(t, "records_show.html", data)
 	}
 	set, unset := show(&d), show(nil)
@@ -86,8 +86,8 @@ func TestRecordPages_DateHelpers(t *testing.T) {
 
 	edit := func(at *time.Time) string {
 		return execRecordContent(t, "record_edit.html", map[string]any{
-			"Form":   models.TestForm{PartNumber: "PN-453"},
-			"Record": models.TestRecord{ID: 1, RecordDate: at},
+			"Form":   records.TestForm{PartNumber: "PN-453"},
+			"Record": records.Record{ID: 1, RecordDate: at},
 		})
 	}
 	if out := edit(&d); !strings.Contains(out, `name="record_date" value="2026-05-28T14:30"`) {

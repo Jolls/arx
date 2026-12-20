@@ -10,7 +10,6 @@ import (
 	"sort"
 	"time"
 
-	"arx/arx_go/models"
 	"arx/internal/records"
 	"arx/internal/reports"
 )
@@ -233,10 +232,10 @@ func (h *Handler) dashboardTopFailureModes(ctx context.Context, limit int) ([]re
 		return nil, err
 	}
 	for i, m := range items {
-		items[i].Parameter = stepLabel(&models.TestStep{ID: m.FormRowID, Parameter: m.Parameter, SpecNom: m.SpecNom,
+		items[i].Parameter = records.StepLabel(&records.TestStep{ID: m.FormRowID, Parameter: m.Parameter, SpecNom: m.SpecNom,
 			SpecMin: m.SpecMin, SpecMax: m.SpecMax, SpecUnits: m.SpecUnits},
-			stepEvals{Min: m.EvalMin, Nom: m.EvalNom, Max: m.EvalMax},
-			&models.TestForm{ID: m.FormID, PartNumberID: m.PartNumberID, PartNumber: m.PartNumber})
+			records.StepEvals{Min: m.EvalMin, Nom: m.EvalNom, Max: m.EvalMax},
+			&records.TestForm{ID: m.FormID, PartNumberID: m.PartNumberID, PartNumber: m.PartNumber})
 	}
 	return items, nil
 }

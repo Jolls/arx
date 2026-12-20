@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"strconv"
 	"time"
 
-	"arx/arx_go/models"
 	"arx/internal/records"
 )
 
@@ -29,14 +29,14 @@ type stepDefJSON struct {
 	HideFormula   string `json:"hide"`
 }
 
-func stepDef(s *models.TestStep) stepDefJSON {
+func stepDef(s *records.TestStep) stepDefJSON {
 	return stepDefJSON{ID: s.ID, Type: s.Type, Parameter: s.Parameter, Specification: s.Specification,
 		SpecNom: s.SpecNom, SpecMin: s.SpecMin, SpecMax: s.SpecMax, SpecUnits: s.SpecUnits, PFType: s.PFType,
 		DefaultResult: s.DefaultResult, HideFormula: s.HideFormula}
 }
 
-func (d stepDefJSON) step() *models.TestStep {
-	return &models.TestStep{ID: d.ID, Type: d.Type, Parameter: d.Parameter, Specification: d.Specification,
+func (d stepDefJSON) step() *records.TestStep {
+	return &records.TestStep{ID: d.ID, Type: d.Type, Parameter: d.Parameter, Specification: d.Specification,
 		SpecNom: d.SpecNom, SpecMin: d.SpecMin, SpecMax: d.SpecMax, SpecUnits: d.SpecUnits, PFType: d.PFType,
 		DefaultResult: d.DefaultResult, HideFormula: d.HideFormula}
 }
@@ -63,7 +63,7 @@ type stepResolveRequest struct {
 	Steps      []stepDefJSON        `json:"steps"`
 	Show       []int                `json:"show"` // ids to return; empty = every step
 	Values     map[int]string       `json:"values"`
-	Stored     map[int]stepEvalJSON `json:"stored"`
+	Stored     map[int]records.StepEvals `json:"stored"`
 	Record     *stepRecordJSON      `json:"record"`
 	Form       *stepFormJSON        `json:"form"`
 	FormID     int                  `json:"form_id"`
@@ -72,12 +72,6 @@ type stepResolveRequest struct {
 	Failed     []string             `json:"failed_queries"` // queries that failed earlier: not retried
 	RunQueries bool                 `json:"run_queries"`    // false = no query runs (definition-editor lint)
 	Lint       bool                 `json:"lint"`           // return definition warnings (definition editor)
-}
-
-type stepEvalJSON struct {
-	Min string `json:"min"`
-	Nom string `json:"nom"`
-	Max string `json:"max"`
 }
 
 type stepResolvedJSON struct {
@@ -89,7 +83,7 @@ type stepResolvedJSON struct {
 	SpecUnits     string        `json:"spec_units"`
 	DefaultResult string        `json:"default_result"`
 	Hidden        bool          `json:"hidden"`
-	Warnings      []stepWarning `json:"warnings,omitempty"`
+	Warnings      []records.StepWarning `json:"warnings,omitempty"`
 }
 
 type stepResolveResponse struct {
@@ -104,7 +98,7 @@ type stepResolveResponse struct {
 type stepPageCtx struct {
 	Steps  []stepDefJSON        `json:"steps"`
 	Show   []int                `json:"show"`
-	Stored map[int]stepEvalJSON `json:"stored"`
+	Stored map[int]records.StepEvals `json:"stored"`
 	Record stepRecordJSON       `json:"record"`
 	Form   stepFormJSON         `json:"form"`
 }
@@ -127,22 +121,20 @@ func (h *Handler) APIStepsResolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	steps := make(map[int]*models.TestStep, len(req.Steps))
+	steps := make(map[int]*records.TestStep, len(req.Steps))
 	ids := make(map[int]bool, len(req.Steps))
 	for _, d := range req.Steps {
 		steps[d.ID] = d.step()
 		ids[d.ID] = true
 	}
-	c := stepCtx{values: map[int]string{}, stored: map[int]stepEvals{}, rerunQueries: req.RunQueries}
-	for id, e := range req.Stored {
-		c.stored[id] = stepEvals{Min: e.Min, Nom: e.Nom, Max: e.Max}
-	}
+	c := records.StepCtx{Values: map[int]string{}, Stored: map[int]records.StepEvals{}, RerunQueries: req.RunQueries}
+	maps.Copy(c.Stored, req.Stored)
 	if req.Record != nil {
-		c.record = &models.TestRecord{RecordType: req.Record.Type, SerialNumberPN: req.Record.PN,
-			SerialNumber: req.Record.SN, SerialNumberDesc: req.Record.PNDesc, RecordDate: req.Record.Date}
+		c.Record = &records.Record{RecordType: req.Record.Type, SubjectPartNumber: req.Record.PN,
+			SerialNumber: req.Record.SN, SubjectPnDescription: req.Record.PNDesc, RecordDate: req.Record.Date}
 	}
 	if req.Form != nil {
-		c.form = &models.TestForm{ID: req.Form.ID, PartNumberID: req.Form.PNID, PartNumber: req.Form.PN}
+		c.Form = &records.TestForm{ID: req.Form.ID, PartNumberID: req.Form.PNID, PartNumber: req.Form.PN}
 	}
 
 	var resp stepResolveResponse
@@ -155,7 +147,7 @@ func (h *Handler) APIStepsResolve(w http.ResponseWriter, r *http.Request) {
 		resp.SampleRecord = sample
 	}
 	for id, v := range req.Values { // typed values win over a sample record's
-		c.values[id] = v
+		c.Values[id] = v
 	}
 
 	show := req.Show
@@ -164,15 +156,15 @@ func (h *Handler) APIStepsResolve(w http.ResponseWriter, r *http.Request) {
 			show = append(show, id)
 		}
 	}
-	c.queries = req.Queries
+	c.Queries = req.Queries
 	if req.RunQueries {
-		c.queries, resp.QueryErrors = h.runStepQueries(r.Context(), steps, c, show, req.Failed)
+		c.Queries, resp.QueryErrors = h.runStepQueries(r.Context(), steps, c, show, req.Failed)
 	}
 
-	res := newStepResolver(steps, c)
+	res := records.NewStepResolver(steps, c)
 	resp.Steps = make(map[int]stepResolvedJSON, len(show))
 	for _, id := range show {
-		rs := res.step(id)
+		rs := res.Step(id)
 		if rs == nil {
 			continue
 		}
@@ -180,11 +172,11 @@ func (h *Handler) APIStepsResolve(w http.ResponseWriter, r *http.Request) {
 			SpecMin: rs.SpecMin, SpecMax: rs.SpecMax, SpecUnits: rs.SpecUnits, DefaultResult: rs.DefaultResult,
 			Hidden: rs.Hidden}
 		if req.Lint {
-			out.Warnings = lintStep(steps[id], ids)
+			out.Warnings = records.LintStep(steps[id], ids)
 		}
 		resp.Steps[id] = out
 	}
-	resp.Queries = c.queries
+	resp.Queries = c.Queries
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
 }
@@ -192,13 +184,12 @@ func (h *Handler) APIStepsResolve(w http.ResponseWriter, r *http.Request) {
 // previewContext fills c with a definition-editor preview's context: the form (for {form.X}) and, when
 // recordID is set (-1 = the form's newest record), that record's fields, results and stored values.
 // Returns a label for the sample record ("" when none).
-func (h *Handler) previewContext(ctx context.Context, formID, recordID int, c *stepCtx) (string, error) {
-	hdr, err := h.records().GetFormHeader(ctx, formID)
+func (h *Handler) previewContext(ctx context.Context, formID, recordID int, c *records.StepCtx) (string, error) {
+	f, err := h.records().GetFormHeader(ctx, formID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	f := testForm(hdr)
-	c.form = &f
+	c.Form = &f
 	if recordID < 0 {
 		if recordID, err = h.records().NewestFormRecordID(ctx, formID); errors.Is(err, sql.ErrNoRows) {
 			return "", nil
@@ -210,22 +201,21 @@ func (h *Handler) previewContext(ctx context.Context, formID, recordID int, c *s
 		return "", nil
 	}
 	var (
-		rec  records.Record
-		rows []records.ResultRow
+		record records.Record
+		rows   []records.TestResult
 	)
 	err = parallel(ctx,
-		func(ctx context.Context) (err error) { rec, err = h.records().GetRecord(ctx, recordID); return },
+		func(ctx context.Context) (err error) { record, err = h.records().GetRecord(ctx, recordID); return },
 		func(ctx context.Context) (err error) { rows, err = h.records().ListResults(ctx, recordID); return },
 	)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && rec.FormID != formID) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && record.FormID != formID) {
 		return "", nil // not a record of this form: preview without record context
 	}
 	if err != nil {
 		return "", err
 	}
-	record := testRecord(rec)
-	c.record = &record
-	rc := recordStepCtx(testResults(rows), &record, &f)
-	c.values, c.stored = rc.values, rc.stored
+	c.Record = &record
+	rc := records.RecordStepCtx(testResults(rows), &record, &f)
+	c.Values, c.Stored = rc.Values, rc.Stored
 	return "#" + strconv.Itoa(record.ID) + " (SN " + record.SerialNumber + ")", nil
 }

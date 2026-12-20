@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"arx/arx_go/models"
+	"arx/internal/records"
 )
 
 // Characterization (#446): pins down today's behavior that every non-empty
@@ -14,9 +14,9 @@ import (
 // file type — proves the PDF carve-out added for #446 is additive to the existing
 // image-type behavior, not a regression.
 func TestAttachRowKind_AttachStepAnyValueIsImage(t *testing.T) {
-	row := models.ResultRow{
-		Step:   &models.TestStep{PFType: "attach"},
-		Result: &models.TestResult{Result: "shot.png"},
+	row := records.ResultRow{
+		Step:   &records.TestStep{PFType: "attach"},
+		Result: &records.TestResult{Result: "shot.png"},
 	}
 	if got := attachRowKind(row); got != "image" {
 		t.Errorf("attachRowKind(attach step, non-PDF value) = %q, want image", got)
@@ -26,9 +26,9 @@ func TestAttachRowKind_AttachStepAnyValueIsImage(t *testing.T) {
 // #446: a PDF attach-step result is excluded from the image gallery and
 // classified as a file instead.
 func TestAttachRowKind_PDFAttachStepIsFile(t *testing.T) {
-	row := models.ResultRow{
-		Step:   &models.TestStep{PFType: "attach"},
-		Result: &models.TestResult{Result: "cert.pdf"},
+	row := records.ResultRow{
+		Step:   &records.TestStep{PFType: "attach"},
+		Result: &records.TestResult{Result: "cert.pdf"},
 	}
 	if got := attachRowKind(row); got != "file" {
 		t.Errorf("attachRowKind(attach step, PDF value) = %q, want file", got)
@@ -41,9 +41,9 @@ func TestAttachRowKind_PDFAttachStepIsFile(t *testing.T) {
 // by #453, since that fix only changes which template func the main-cell markup calls, not the
 // classification logic itself.
 func TestAttachRowKind_LegacyNonAttachRowMatchingRegexStillImage(t *testing.T) {
-	row := models.ResultRow{
-		Step:   &models.TestStep{PFType: ""},
-		Result: &models.TestResult{Result: "SN-123_rID-4_tID-5.png"},
+	row := records.ResultRow{
+		Step:   &records.TestStep{PFType: ""},
+		Result: &records.TestResult{Result: "SN-123_rID-4_tID-5.png"},
 	}
 	if got := attachRowKind(row); got != "image" {
 		t.Errorf("attachRowKind(legacy non-attach row matching imageResultRe) = %q, want image", got)
@@ -52,13 +52,13 @@ func TestAttachRowKind_LegacyNonAttachRowMatchingRegexStillImage(t *testing.T) {
 
 // minimalRecordsShowData returns the "content" page data records_show.html needs to execute
 // without a live Handler, with one result row under test.
-func minimalRecordsShowData(row models.ResultRow) map[string]any {
+func minimalRecordsShowData(row records.ResultRow) map[string]any {
 	return map[string]any{
-		"Form":              models.TestForm{PartNumber: "PN-453", Description: "Test Part"},
-		"Record":            models.TestRecord{ID: 1, SerialNumber: "SN test", SerialNumberPN: "PN-453"},
-		"Rows":              []models.ResultRow{row},
-		"ImageRows":         []models.ResultRow(nil),
-		"FileRows":          []models.ResultRow(nil),
+		"Form":              records.TestForm{PartNumber: "PN-453", Description: "Test Part"},
+		"Record":            records.Record{ID: 1, SerialNumber: "SN test", SubjectPartNumber: "PN-453"},
+		"Rows":              []records.ResultRow{row},
+		"ImageRows":         []records.ResultRow(nil),
+		"FileRows":          []records.ResultRow(nil),
 		"Events":            nil,
 		"Snapshots":         nil,
 		"Trace":             nil,
@@ -72,10 +72,10 @@ func minimalRecordsShowData(row models.ResultRow) map[string]any {
 }
 
 // attachStepRow builds a Level-0 pf_type="attach" result row with the given filename.
-func attachStepRow(filename string) models.ResultRow {
-	return models.ResultRow{
-		Step:   &models.TestStep{PFType: "attach"},
-		Result: &models.TestResult{Result: filename},
+func attachStepRow(filename string) records.ResultRow {
+	return records.ResultRow{
+		Step:   &records.TestStep{PFType: "attach"},
+		Result: &records.TestResult{Result: filename},
 	}
 }
 
@@ -170,16 +170,16 @@ func auditLogTail(t *testing.T, data map[string]any) string {
 func TestRecordsShowAuditLog_RenderUnchanged(t *testing.T) {
 	d := time.Date(2026, 5, 28, 14, 30, 0, 0, time.UTC)
 	data := minimalRecordsShowData(attachStepRow("x.png"))
-	data["Events"] = []models.RecordEvent{
+	data["Events"] = []records.RecordEvent{
 		{ID: 1, EventType: "completed", Username: "u1", EventDate: &d},
 		{ID: 2, EventType: "approved", Username: "u2", EventDate: &d},
 		{ID: 3, EventType: "unlocked", Username: "u3", EventDate: &d, Comments: "fix spec"},
 		{ID: 4, EventType: "locked", Username: "u4", EventDate: &d},
 		{ID: 5, EventType: "custom", Username: "u5", EventDate: &d},
 	}
-	data["Snapshots"] = map[int][]models.SnapshotDiffRow{1: {
-		{RecordResultSnapshot: models.RecordResultSnapshot{Parameter: "V", Result: "5.5"}, Status: "changed"},
-		{RecordResultSnapshot: models.RecordResultSnapshot{Parameter: "I", Result: "1"}, Status: "unchanged"},
+	data["Snapshots"] = map[int][]records.SnapshotDiffRow{1: {
+		{RecordResultSnapshot: records.RecordResultSnapshot{Parameter: "V", Result: "5.5"}, Status: "changed"},
+		{RecordResultSnapshot: records.RecordResultSnapshot{Parameter: "I", Result: "1"}, Status: "unchanged"},
 	}}
 	data["AuditResults"] = true
 	// Captured from records_show.html before #487 moved the block into shared/audit_log.html.
@@ -214,7 +214,7 @@ func renderAuditLog(t *testing.T, data map[string]any) string {
 func TestAuditLogPartial_FormEvents(t *testing.T) {
 	d := time.Date(2026, 5, 28, 14, 30, 0, 0, time.UTC)
 	out := renderAuditLog(t, map[string]any{
-		"Events": []models.RecordEvent{
+		"Events": []records.RecordEvent{
 			{ID: 1, EventType: "locked", Username: "admin", EventDate: &d, Comments: "Released revision 1"},
 			{ID: 2, EventType: "unlocked", Username: "bob", EventDate: &d, Comments: "Fixing tolerance"},
 		},
@@ -229,7 +229,7 @@ func TestAuditLogPartial_FormEvents(t *testing.T) {
 	if strings.Contains(out, "Results") {
 		t.Errorf("form audit log has a Results column:\n%s", out)
 	}
-	if out := renderAuditLog(t, map[string]any{"Events": []models.RecordEvent(nil), "UserLoc": time.UTC}); strings.TrimSpace(out) != "" {
+	if out := renderAuditLog(t, map[string]any{"Events": []records.RecordEvent(nil), "UserLoc": time.UTC}); strings.TrimSpace(out) != "" {
 		t.Errorf("no events: got %q, want empty", out)
 	}
 }
@@ -238,8 +238,8 @@ func TestAuditLogPartial_FormEvents(t *testing.T) {
 func TestAuditLogPartial_ResultsColumn(t *testing.T) {
 	d := time.Date(2026, 5, 28, 14, 30, 0, 0, time.UTC)
 	out := renderAuditLog(t, map[string]any{
-		"Events":       []models.RecordEvent{{ID: 7, EventType: "completed", Username: "u", EventDate: &d}},
-		"Snapshots":    map[int][]models.SnapshotDiffRow{7: {{Status: "added"}}},
+		"Events":       []records.RecordEvent{{ID: 7, EventType: "completed", Username: "u", EventDate: &d}},
+		"Snapshots":    map[int][]records.SnapshotDiffRow{7: {{Status: "added"}}},
 		"AuditResults": true,
 		"UserLoc":      time.UTC,
 	})
@@ -254,9 +254,9 @@ func TestAuditLogPartial_ResultsColumn(t *testing.T) {
 // marked pf_type="attach" whose value happens to match the legacy imageResultRe pattern must
 // keep rendering as before (the thumbnail fallback for pre-#587 rows) — no regression.
 func TestRecordsShowMainCell_LegacyNonAttachRowStillRenders(t *testing.T) {
-	row := models.ResultRow{
-		Step:   &models.TestStep{PFType: ""},
-		Result: &models.TestResult{Result: "SN-123_rID-4_tID-5.png"},
+	row := records.ResultRow{
+		Step:   &records.TestStep{PFType: ""},
+		Result: &records.TestResult{Result: "SN-123_rID-4_tID-5.png"},
 	}
 	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, "templates/shared/audit_log.html", "templates/records/records_show.html")
 	if err != nil {

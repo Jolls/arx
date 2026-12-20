@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"arx/arx_go/models"
 	"arx/internal/records"
 )
 
@@ -106,37 +105,15 @@ func (h *Handler) UnlockForm(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, fmt.Sprintf("/forms/%d/def", formID), http.StatusSeeOther)
 }
 
-// formPN is a selectable part number for the new-form / duplicate-form PN picker.
-type formPN struct {
-	PartNumberID int
-	PartNumber   string
-	Description  string
-}
-
-// formPNList returns FORM-category PNs that don't already have an active form.
-// Used by both NewForm and DuplicateForm to populate the PN picker.
-func (h *Handler) formPNList(ctx context.Context) ([]formPN, error) {
-	rows, err := h.records().ListFormPartOptions(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var list []formPN
-	for _, p := range rows {
-		list = append(list, formPN{PartNumberID: p.ID, PartNumber: p.PartNumber, Description: p.Description})
-	}
-	return list, nil
-}
-
 // copyFormSteps copies all test steps from sourceID into newFormID (svc runs on the caller's tx)
 // and sets test_order on the new form. Returns an error on any failure (a missing source included).
 func (h *Handler) copyFormSteps(ctx context.Context, svc *records.Service, sourceID, newFormID int) error {
-	src, err := svc.GetFormHeader(ctx, sourceID)
+	form, err := svc.GetFormHeader(ctx, sourceID)
 	if err != nil {
 		return err
 	}
 
 	// Walk steps in source test_order sequence; ids that aren't the source's steps are skipped.
-	form := testForm(src)
 	orderedIDs := form.OrderedTestIDs()
 	idParts := make([]string, 0, len(orderedIDs))
 	for _, oldID := range orderedIDs {
@@ -154,21 +131,17 @@ func (h *Handler) copyFormSteps(ctx context.Context, svc *records.Service, sourc
 
 // NewForm — GET /forms/new
 func (h *Handler) NewForm(w http.ResponseWriter, r *http.Request) {
-	pns, err := h.formPNList(r.Context())
+	pns, err := h.records().ListFormPartOptions(r.Context())
 	if err != nil {
 		serverError(w, "query error", err)
 		return
 	}
 
 	// Load existing active forms for the "copy steps from" dropdown.
-	rows, err := h.records().ListSourceForms(r.Context())
+	sourceForms, err := h.records().ListSourceForms(r.Context())
 	if err != nil {
 		serverError(w, "query error", err)
 		return
-	}
-	var sourceForms []models.TestForm
-	for _, f := range rows {
-		sourceForms = append(sourceForms, models.TestForm{ID: f.ID, PartNumber: f.PartNumber, Description: f.Description})
 	}
 
 	h.render(w, r, "records/form_new.html", map[string]any{
@@ -241,7 +214,7 @@ func (h *Handler) DuplicateForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hdr, err := h.records().GetFormHeader(r.Context(), formID)
+	form, err := h.records().GetFormHeader(r.Context(), formID)
 	if err == sql.ErrNoRows {
 		http.NotFound(w, r)
 		return
@@ -250,11 +223,10 @@ func (h *Handler) DuplicateForm(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "query error", err)
 		return
 	}
-	form := testForm(hdr)
 
 	stepCount, _ := h.records().CountFormSteps(r.Context(), formID)
 
-	pns, err := h.formPNList(r.Context())
+	pns, err := h.records().ListFormPartOptions(r.Context())
 	if err != nil {
 		serverError(w, "query error", err)
 		return

@@ -215,3 +215,19 @@ func TestTxScaffoldsUseInTx(t *testing.T) {
 		t.Errorf("beginTx( appears %d times in non-test code, want 2 (definition + inTx)", beginTxCount)
 	}
 }
+
+// A statement failing inside ResyncRecord's tx (here the claim: the fake driver runs none) rolls back
+// and answers with the claim's 500 message (#524).
+func TestResyncRecord_StatementErrorResponse(t *testing.T) {
+	h := txFakeHandler(t, "tx-fake")
+	logs := captureLog(t)
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(""))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetPathValue("id", "5")
+	rec := httptest.NewRecorder()
+	h.ResyncRecord(rec, req)
+	if rec.Code != http.StatusInternalServerError || rec.Body.String() != "resync error\n" {
+		t.Errorf("response = %d %q, want 500 %q", rec.Code, rec.Body.String(), "resync error\n")
+	}
+	assertTxLog(t, logs.String(), false, true)
+}

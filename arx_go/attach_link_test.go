@@ -125,7 +125,7 @@ var attachSites = map[string]attachSite{
 	}},
 	"supplier_attachments": {scope: "supplier", render: func(t *testing.T, f string) string {
 		return renderPageContent(t, "suppliers/supplier_attachments.html", map[string]any{
-			"Supplier": purchasing.Supplier{ID: 7}, "Attachments": []map[string]any{{"FilePath": f, "SupplierAttachmentID": 1}}})
+			"Supplier": purchasing.Supplier{ID: 7}, "Attachments": []map[string]any{{"FilePath": f, "ID": 1}}})
 	}},
 	"popout": {scope: "part", render: func(t *testing.T, f string) string {
 		return execPopoutAny(t, "popout_part_attachments", []attachments.PartAttachment{{FileName: f, Category: "Drawing"}})

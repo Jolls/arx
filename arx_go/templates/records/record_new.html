@@ -22,7 +22,7 @@
     <select class="form-select" id="bom_pnid" name="bom_pnid">
       <option value="">— select part —</option>
       {{range .BOMParts}}
-      <option value="{{.PartNumberID}}">{{.PartNumber}} &mdash; {{.Description}}</option>
+      <option value="{{.ID}}">{{.PartNumber}} &mdash; {{.Description}}</option>
       {{end}}
     </select>
     {{else}}

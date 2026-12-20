@@ -1,4 +1,4 @@
-package models
+package records
 
 import (
 	"reflect"
@@ -179,5 +179,17 @@ func TestCalcPF(t *testing.T) {
 				t.Errorf("CalcPF() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestFormRevLabel(t *testing.T) {
+	zero, three := 0, 3
+	for _, c := range []struct {
+		rev  *int
+		want string
+	}{{nil, ""}, {&zero, "Draft"}, {&three, "Rev 3"}} {
+		if got := (Listed{FormRevision: c.rev}).FormRevLabel(); got != c.want {
+			t.Errorf("FormRevLabel(%v) = %q, want %q", c.rev, got, c.want)
+		}
 	}
 }

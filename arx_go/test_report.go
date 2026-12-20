@@ -19,7 +19,7 @@ func (h *Handler) TestReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hdr, err := h.records().GetFormHeader(r.Context(), formID)
+	form, err := h.records().GetFormHeader(r.Context(), formID)
 	if err == sql.ErrNoRows {
 		http.NotFound(w, r)
 		return
@@ -28,7 +28,6 @@ func (h *Handler) TestReport(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "query error", err)
 		return
 	}
-	form := testForm(hdr)
 
 	step, err := h.records().GetStep(r.Context(), testID)
 	if err == sql.ErrNoRows || (err == nil && step.FormID != formID) {
