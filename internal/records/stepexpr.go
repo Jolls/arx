@@ -1,12 +1,10 @@
-package main
+package records
 
 import (
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-
-	"arx/arx_go/models"
 )
 
 // Step expression engine (#468): the one place that decides what a test step's definition fields resolve
@@ -22,16 +20,20 @@ import (
 //	hide                       tokens; an unfilled {id} reads as ""
 //
 // Tokens: {id} = that step's result, falling back to its resolved nominal; {record.X}; {form.X}.
-// Nothing runs a query here: query values come in through stepCtx.queries (run by the caller outside any
-// tx) or, when that has no entry, from the evaluated values the last save stored (stepCtx.stored).
+// Nothing runs a query here: query values come in through StepCtx.queries (run by the caller outside any
+// tx) or, when that has no entry, from the evaluated values the last save stored (StepCtx.stored).
 
 // stepToken matches every token a step field may hold.
 var stepToken = regexp.MustCompile(`\{(\d+|record\.\w+|form\.\w+|nom|min|max|units)\}`)
 
-// stepEvals are a step's evaluated min/nom/max as stored on its result row by the last save ("" = none).
-type stepEvals struct{ Min, Nom, Max string }
+// StepEvals are a step's evaluated min/nom/max as stored on its result row by the last save ("" = none).
+type StepEvals struct {
+	Min string `json:"min"`
+	Nom string `json:"nom"`
+	Max string `json:"max"`
+}
 
-func (e stepEvals) get(field string) string {
+func (e StepEvals) get(field string) string {
 	switch field {
 	case "min":
 		return e.Min
@@ -41,23 +43,23 @@ func (e stepEvals) get(field string) string {
 	return e.Max
 }
 
-// stepCtx is what a record gives its steps to resolve against.
-type stepCtx struct {
-	record  *models.TestRecord
-	form    *models.TestForm
-	values  map[int]string    // step id → result (every row on the record, "" when unfilled); nil = no record (definition view)
-	stored  map[int]stepEvals // step id → evaluated values stored by the last save
-	queries map[string]string // resolved query: spec → first-row value ("" = ran, no row); entries win over stored
-	// rerunQueries (save, edit page) reports every needed query as pending even when a stored value exists,
+// StepCtx is what a record gives its steps to resolve against.
+type StepCtx struct {
+	Record  *Record
+	Form    *TestForm
+	Values  map[int]string    // step id → result (every row on the record, "" when unfilled); nil = no record (definition view)
+	Stored  map[int]StepEvals // step id → evaluated values stored by the last save
+	Queries map[string]string // resolved query: spec → first-row value ("" = ran, no row); entries win over stored
+	// RerunQueries (save, edit page) reports every needed query as pending even when a stored value exists,
 	// so the caller runs it afresh; a query that then fails still falls back to the stored value.
-	rerunQueries bool
+	RerunQueries bool
 }
 
-// resolvedStep is a step's definition with every resolvable token, math expression and query value applied.
+// ResolvedStep is a step's definition with every resolvable token, math expression and query value applied.
 // A field that can't fully resolve keeps its partially-resolved text.
-type resolvedStep struct {
+type ResolvedStep struct {
 	Parameter, Specification, SpecNom, SpecMin, SpecMax, SpecUnits, DefaultResult string
-	Evals                                                                         stepEvals // fully resolved min/nom/max ("" = unresolved or blank) — what a save stores
+	Evals                                                                         StepEvals // fully resolved min/nom/max ("" = unresolved or blank) — what a save stores
 	Hidden                                                                        bool
 }
 
@@ -67,24 +69,24 @@ type fieldVal struct {
 	ok   bool
 }
 
-type stepResolver struct {
-	c       stepCtx
-	steps   map[int]*models.TestStep
-	memo    map[int]*resolvedStep
+type StepResolver struct {
+	c       StepCtx
+	steps   map[int]*TestStep
+	memo    map[int]*ResolvedStep
 	noms    map[int]fieldVal
 	busy    map[int]bool    // nominals being resolved — a cross-step cycle resolves to nothing
 	pending map[string]bool // query specs needed but not yet run
 }
 
-// newStepResolver resolves the given steps (keyed by id) lazily on demand. steps must not be mutated while
+// NewStepResolver resolves the given steps (keyed by id) lazily on demand. steps must not be mutated while
 // the resolver is in use.
-func newStepResolver(steps map[int]*models.TestStep, c stepCtx) *stepResolver {
-	return &stepResolver{c: c, steps: steps, memo: map[int]*resolvedStep{}, noms: map[int]fieldVal{},
+func NewStepResolver(steps map[int]*TestStep, c StepCtx) *StepResolver {
+	return &StepResolver{c: c, steps: steps, memo: map[int]*ResolvedStep{}, noms: map[int]fieldVal{},
 		busy: map[int]bool{}, pending: map[string]bool{}}
 }
 
-// pendingQueries lists the query specs resolution needed that neither stepCtx.queries nor stored values had.
-func (r *stepResolver) pendingQueries() []string {
+// pendingQueries lists the query specs resolution needed that neither StepCtx.queries nor stored values had.
+func (r *StepResolver) PendingQueries() []string {
 	out := make([]string, 0, len(r.pending))
 	for q := range r.pending {
 		out = append(out, q)
@@ -93,8 +95,14 @@ func (r *stepResolver) pendingQueries() []string {
 	return out
 }
 
+// Steps is the step set the resolver reads (not a copy).
+func (r *StepResolver) Steps() map[int]*TestStep { return r.steps }
+
+// Stored is the context's stored evaluated values (not a copy).
+func (r *StepResolver) Stored() map[int]StepEvals { return r.c.Stored }
+
 // step resolves one step; nil when the id isn't in the step set.
-func (r *stepResolver) step(id int) *resolvedStep {
+func (r *StepResolver) Step(id int) *ResolvedStep {
 	if rs := r.memo[id]; rs != nil {
 		return rs
 	}
@@ -125,7 +133,7 @@ func (r *stepResolver) step(id int) *resolvedStep {
 		return nomUnits(name)
 	}
 
-	rs := &resolvedStep{
+	rs := &ResolvedStep{
 		Parameter:     r.subst(s.Parameter, idNominal, all),
 		Specification: r.subst(s.Specification, idNominal, all),
 		SpecMin:       min.text,
@@ -155,11 +163,11 @@ func (r *stepResolver) step(id int) *resolvedStep {
 }
 
 // passFail evaluates a value against a resolved step's bounds (nil for an empty value).
-func (rs *resolvedStep) passFail(value, pfType string) *bool {
+func (rs *ResolvedStep) PassFail(value, pfType string) *bool {
 	if strings.TrimSpace(value) == "" {
 		return nil
 	}
-	return models.ComputePassFail(value, &models.TestStep{PFType: pfType, SpecMin: rs.SpecMin, SpecMax: rs.SpecMax})
+	return ComputePassFail(value, &TestStep{PFType: pfType, SpecMin: rs.SpecMin, SpecMax: rs.SpecMax})
 }
 
 func isPickerSpec(s string) bool {
@@ -172,7 +180,7 @@ func onlyUnits(units string) func(string) (string, bool) {
 
 // nominal resolves a step's spec_nom to its value (memoized). A List: picker has no nominal; a query:
 // nominal is the query's first row.
-func (r *stepResolver) nominal(id int) fieldVal {
+func (r *StepResolver) nominal(id int) fieldVal {
 	if v, ok := r.noms[id]; ok {
 		return v
 	}
@@ -192,30 +200,28 @@ func (r *stepResolver) nominal(id int) fieldVal {
 }
 
 // evalField resolves a spec_min/nom/max value: tokens, then a query: directive or "=" math.
-func (r *stepResolver) evalField(id int, field, raw string, self func(string) (string, bool)) fieldVal {
+func (r *StepResolver) evalField(id int, field, raw string, self func(string) (string, bool)) fieldVal {
 	t := strings.TrimSpace(r.subst(raw, idNominal, self))
 	switch {
 	case strings.HasPrefix(t, "query:"):
 		if stepToken.MatchString(t) {
 			return fieldVal{text: t}
 		}
-		if v, ran := r.c.queries[t]; ran {
+		if v, ran := r.c.Queries[t]; ran {
 			return fieldVal{text: orText(v, t), ok: v != ""}
 		}
-		if r.c.rerunQueries {
+		if r.c.RerunQueries {
 			r.pending[t] = true
 		}
 		// Not run (or it failed): the last save's value stands in.
-		if v := r.c.stored[id].get(field); v != "" {
+		if v := r.c.Stored[id].get(field); v != "" {
 			return fieldVal{text: v, ok: true}
 		}
 		r.pending[t] = true
 		return fieldVal{text: t}
 	case strings.HasPrefix(t, "="):
-		if !stepToken.MatchString(t) {
-			if v, ok := evalMath(t[1:]); ok {
-				return fieldVal{text: formatMathResult(v), ok: true}
-			}
+		if v, ok := mathField(t); ok {
+			return fieldVal{text: v, ok: true}
 		}
 		return fieldVal{text: t}
 	}
@@ -231,19 +237,29 @@ func orText(v, fallback string) string {
 
 // defaultResult resolves default_result: plain text as-is, a leading "=" evaluated as math (#132). Any
 // unresolved token (e.g. an unfilled {id}) or invalid math means no default.
-func (r *stepResolver) defaultResult(raw string, self func(string) (string, bool)) string {
+func (r *StepResolver) defaultResult(raw string, self func(string) (string, bool)) string {
 	d := r.subst(raw, idDefault, self)
 	t := strings.TrimSpace(d)
-	if stepToken.MatchString(t) {
-		return ""
-	}
-	if strings.HasPrefix(t, "=") {
-		if v, ok := evalMath(t[1:]); ok {
-			return formatMathResult(v)
-		}
+	switch {
+	case strings.HasPrefix(t, "="):
+		v, _ := mathField(t)
+		return v
+	case stepToken.MatchString(t):
 		return ""
 	}
 	return d
+}
+
+// mathField evaluates an "=" value t: ok when it has no unresolved token and its math is valid.
+func mathField(t string) (string, bool) {
+	if stepToken.MatchString(t) {
+		return "", false
+	}
+	v, ok := evalMath(t[1:])
+	if !ok {
+		return "", false
+	}
+	return formatMathResult(v), true
 }
 
 // idMode is how an {id} token whose step has no result resolves.
@@ -257,7 +273,7 @@ const (
 
 // subst replaces tokens in s. self supplies {nom}/{min}/{max}/{units} (nil = leave them). Unresolvable
 // tokens are left as-is.
-func (r *stepResolver) subst(s string, mode idMode, self func(string) (string, bool)) string {
+func (r *StepResolver) subst(s string, mode idMode, self func(string) (string, bool)) string {
 	if !strings.Contains(s, "{") {
 		return s
 	}
@@ -265,9 +281,9 @@ func (r *stepResolver) subst(s string, mode idMode, self func(string) (string, b
 		inner := m[1 : len(m)-1]
 		switch {
 		case strings.HasPrefix(inner, "record."):
-			return recordToken(inner, r.c.record, m)
+			return recordToken(inner, r.c.Record, m)
 		case strings.HasPrefix(inner, "form."):
-			return formToken(inner, r.c.form, m)
+			return formToken(inner, r.c.Form, m)
 		case inner == "nom" || inner == "min" || inner == "max" || inner == "units":
 			if self != nil {
 				if v, ok := self(inner); ok {
@@ -277,7 +293,7 @@ func (r *stepResolver) subst(s string, mode idMode, self func(string) (string, b
 			return m
 		}
 		id, _ := strconv.Atoi(inner)
-		v, onRecord := r.c.values[id]
+		v, onRecord := r.c.Values[id]
 		if v != "" {
 			return v
 		}
@@ -302,7 +318,7 @@ func (r *stepResolver) subst(s string, mode idMode, self func(string) (string, b
 //   - {record.pndesc}    → record's unit-under-test description (subject_pn_description / description)
 //   - {record.date}      → record's test date (MM/DD/YYYY) — date only, safe for SQL format 101
 //   - {record.datetime}  → record's test date + time (MM/DD/YYYY H:MM AM/PM)
-func recordToken(inner string, record *models.TestRecord, m string) string {
+func recordToken(inner string, record *Record, m string) string {
 	if record == nil {
 		return m
 	}
@@ -310,11 +326,11 @@ func recordToken(inner string, record *models.TestRecord, m string) string {
 	case "record.type":
 		return record.RecordType
 	case "record.pn":
-		return record.SerialNumberPN
+		return record.SubjectPartNumber
 	case "record.sn":
 		return record.SerialNumber
 	case "record.pndesc":
-		return record.SerialNumberDesc
+		return record.SubjectPnDescription
 	case "record.date":
 		if record.RecordDate != nil {
 			return record.RecordDate.Format("01/02/2006")
@@ -330,7 +346,7 @@ func recordToken(inner string, record *models.TestRecord, m string) string {
 }
 
 // formToken resolves a {form.X} token; m when unknown or there's no form.
-func formToken(inner string, form *models.TestForm, m string) string {
+func formToken(inner string, form *TestForm, m string) string {
 	if form == nil {
 		return m
 	}
@@ -371,33 +387,33 @@ func hideFormulaHides(resolved string) bool {
 	return false
 }
 
-// recordStepSet is the step set a saved record resolves over: the live definition (so an {id} can fall
+// RecordStepSet is the step set a saved record resolves over: the live definition (so an {id} can fall
 // back to a step that isn't on the record), overridden by the record's own frozen snapshot rows (#487).
-func recordStepSet(results map[int]*models.TestResult, liveSteps map[int]*models.TestStep) map[int]*models.TestStep {
-	steps := make(map[int]*models.TestStep, len(liveSteps)+len(results))
+func RecordStepSet(results map[int]*TestResult, liveSteps map[int]*TestStep) map[int]*TestStep {
+	steps := make(map[int]*TestStep, len(liveSteps)+len(results))
 	for id, s := range liveSteps {
 		steps[id] = s
 	}
 	for id, res := range results {
-		steps[id] = stepFromResult(id, res)
+		steps[id] = StepFromResult(id, res)
 	}
 	return steps
 }
 
-// recordStepCtx is a saved record's resolution context: its own results and stored evaluated values.
-func recordStepCtx(results map[int]*models.TestResult, record *models.TestRecord, form *models.TestForm) stepCtx {
-	c := stepCtx{record: record, form: form, values: map[int]string{}, stored: map[int]stepEvals{}}
+// RecordStepCtx is a saved record's resolution context: its own results and stored evaluated values.
+func RecordStepCtx(results map[int]*TestResult, record *Record, form *TestForm) StepCtx {
+	c := StepCtx{Record: record, Form: form, Values: map[int]string{}, Stored: map[int]StepEvals{}}
 	for id, res := range results {
-		c.values[id] = res.Result
-		c.stored[id] = stepEvals{Min: res.EvalMin, Nom: res.EvalNom, Max: res.EvalMax}
+		c.Values[id] = res.Result
+		c.Stored[id] = StepEvals{Min: res.EvalMin, Nom: res.EvalNom, Max: res.EvalMax}
 	}
 	return c
 }
 
-// applyResolved writes a resolved step onto a render row (whose Step is the row's own copy). Templates show
+// ApplyResolved writes a resolved step onto a render row (whose Step is the row's own copy). Templates show
 // the frozen result's parameter/specification when one exists, so those go onto a copy of the result too —
 // the shared result map entry stays untouched.
-func applyResolved(row *models.ResultRow, rs *resolvedStep) {
+func ApplyResolved(row *ResultRow, rs *ResolvedStep) {
 	if rs == nil {
 		return
 	}
@@ -411,35 +427,38 @@ func applyResolved(row *models.ResultRow, rs *resolvedStep) {
 	}
 }
 
-// stepLabel resolves a step's parameter for an aggregate page with no record (#473): its own
+// StepLabel resolves a step's parameter for an aggregate page with no record (#473): its own
 // {nom}/{min}/{max}/{units} and {form.X} resolve, a query: value from stored (the latest save's);
 // {record.X} and {id} tokens stay as written.
-func stepLabel(s *models.TestStep, stored stepEvals, form *models.TestForm) string {
-	c := stepCtx{form: form, stored: map[int]stepEvals{s.ID: stored}}
-	return newStepResolver(map[int]*models.TestStep{s.ID: s}, c).step(s.ID).Parameter
+func StepLabel(s *TestStep, stored StepEvals, form *TestForm) string {
+	c := StepCtx{Form: form, Stored: map[int]StepEvals{s.ID: stored}}
+	return NewStepResolver(map[int]*TestStep{s.ID: s}, c).Step(s.ID).Parameter
 }
 
-// stepWarning is a definition problem the editor flags on a field (#471).
-type stepWarning struct {
+// StepWarning is a definition problem the editor flags on a field (#471).
+type StepWarning struct {
 	Field string `json:"field"`
 	Msg   string `json:"msg"`
 }
 
-// stepFieldRules is what each definition column accepts (the help table in form_def_edit.html says the
+// stepFieldRule is what one definition column accepts (the help table in form_def_edit.html says the
 // same): math/query = "=" math and query: directives may start the value; self = the self tokens it sees.
-var stepFieldRules = []struct {
+type stepFieldRule struct {
 	field       string
+	get         func(*TestStep) string
 	math, query bool
 	self        string
-}{
-	{"parameter", false, false, "nom min max units"},
-	{"specification", false, false, "nom min max units"},
-	{"spec_units", false, false, ""},
-	{"spec_nom", true, true, "units"},
-	{"spec_min", true, true, "nom units"},
-	{"spec_max", true, true, "nom units"},
-	{"default_result", true, false, "nom min max units"},
-	{"hide", false, false, ""},
+}
+
+var stepFieldRules = []stepFieldRule{
+	{"parameter", func(s *TestStep) string { return s.Parameter }, false, false, "nom min max units"},
+	{"specification", func(s *TestStep) string { return s.Specification }, false, false, "nom min max units"},
+	{"spec_units", func(s *TestStep) string { return s.SpecUnits }, false, false, ""},
+	{"spec_nom", func(s *TestStep) string { return s.SpecNom }, true, true, "units"},
+	{"spec_min", func(s *TestStep) string { return s.SpecMin }, true, true, "nom units"},
+	{"spec_max", func(s *TestStep) string { return s.SpecMax }, true, true, "nom units"},
+	{"default_result", func(s *TestStep) string { return s.DefaultResult }, true, false, "nom min max units"},
+	{"hide", func(s *TestStep) string { return s.HideFormula }, false, false, ""},
 }
 
 var (
@@ -449,84 +468,77 @@ var (
 		"record.date": true, "record.datetime": true, "form.id": true, "form.pnid": true, "form.pn": true}
 )
 
-// stepFieldValue is a step's raw value for a stepFieldRules field.
-func stepFieldValue(s *models.TestStep, field string) string {
-	switch field {
-	case "parameter":
-		return s.Parameter
-	case "specification":
-		return s.Specification
-	case "spec_units":
-		return s.SpecUnits
-	case "spec_nom":
-		return s.SpecNom
-	case "spec_min":
-		return s.SpecMin
-	case "spec_max":
-		return s.SpecMax
-	case "default_result":
-		return s.DefaultResult
-	}
-	return s.HideFormula
-}
-
-// lintStep flags definition values that won't do what they look like (#471): a query: or "=" in a column
+// LintStep flags definition values that won't do what they look like (#471): a query: or "=" in a column
 // that doesn't run it, "=query:", malformed math or query syntax, unknown tokens, an {id} with no such step
 // (ids nil = don't check), and a plain bound that isn't a number. Syntax only — nothing runs.
-func lintStep(s *models.TestStep, ids map[int]bool) []stepWarning {
-	var out []stepWarning
-	warn := func(field, msg string) { out = append(out, stepWarning{field, msg}) }
+func LintStep(s *TestStep, ids map[int]bool) []StepWarning {
+	var out []StepWarning
 	for _, rule := range stepFieldRules {
 		if s.Type > 0 && rule.field != "parameter" && rule.field != "hide" {
 			continue // a heading only shows its parameter
 		}
-		v := strings.TrimSpace(stepFieldValue(s, rule.field))
+		v := strings.TrimSpace(rule.get(s))
 		if v == "" {
 			continue
 		}
-		for _, tok := range anyToken.FindAllString(v, -1) {
-			inner := tok[1 : len(tok)-1]
-			id, err := strconv.Atoi(inner)
-			switch {
-			case err == nil:
-				if ids != nil && !ids[id] {
-					warn(rule.field, "No step "+tok+" on this form")
-				}
-			case recordTokens[inner]:
-			case inner == "nom" || inner == "min" || inner == "max" || inner == "units":
-				if !strings.Contains(" "+rule.self+" ", " "+inner+" ") {
-					warn(rule.field, tok+" isn't available in "+rule.field)
-				}
-			default:
-				warn(rule.field, "Unknown token "+tok)
-			}
+		for _, msg := range lintTokens(rule, v, ids) {
+			out = append(out, StepWarning{rule.field, msg})
 		}
-		switch {
-		case strings.HasPrefix(strings.ReplaceAll(v, " ", ""), "=query:"):
-			warn(rule.field, "= math can't run a query; start the value with query: instead")
-		case strings.Contains(v, "query:") && !rule.query:
-			warn(rule.field, "query: only runs in spec_nom, spec_min and spec_max")
-		case strings.Contains(v, "query:") && !strings.HasPrefix(v, "query:"):
-			warn(rule.field, "query: must start the value")
-		case strings.HasPrefix(v, "query:"):
-			if msg := lintQuerySyntax(v); msg != "" {
-				warn(rule.field, msg)
-			}
-		case strings.HasPrefix(v, "List:") && rule.math && rule.field != "spec_nom":
-			warn(rule.field, "List: only works in spec_nom")
-		case strings.HasPrefix(v, "=") && rule.field != "hide":
-			if !rule.math {
-				warn(rule.field, "= math only works in spec_nom, spec_min, spec_max and default_result")
-			} else if !mathParses(v[1:]) {
-				warn(rule.field, "Invalid math expression")
-			}
-		case rule.field == "spec_min" || rule.field == "spec_max":
-			if _, ok := models.DecimalNumber(v); !ok && !anyToken.MatchString(v) {
-				warn(rule.field, "Not a number; P/F will be blank")
-			}
+		if msg := lintDirective(rule, v); msg != "" {
+			out = append(out, StepWarning{rule.field, msg})
 		}
 	}
 	return out
+}
+
+// lintTokens flags unknown tokens, an {id} with no such step (ids nil = don't check) and a self token the column doesn't see.
+func lintTokens(rule stepFieldRule, v string, ids map[int]bool) []string {
+	var out []string
+	for _, tok := range anyToken.FindAllString(v, -1) {
+		inner := tok[1 : len(tok)-1]
+		id, err := strconv.Atoi(inner)
+		switch {
+		case err == nil:
+			if ids != nil && !ids[id] {
+				out = append(out, "No step "+tok+" on this form")
+			}
+		case recordTokens[inner]:
+		case inner == "nom" || inner == "min" || inner == "max" || inner == "units":
+			if !strings.Contains(" "+rule.self+" ", " "+inner+" ") {
+				out = append(out, tok+" isn't available in "+rule.field)
+			}
+		default:
+			out = append(out, "Unknown token "+tok)
+		}
+	}
+	return out
+}
+
+// lintDirective flags a query:, List: or "=" the column doesn't run, malformed query or math syntax, and a plain bound that isn't a number ("" = fine).
+func lintDirective(rule stepFieldRule, v string) string {
+	switch {
+	case strings.HasPrefix(strings.ReplaceAll(v, " ", ""), "=query:"):
+		return "= math can't run a query; start the value with query: instead"
+	case strings.Contains(v, "query:") && !rule.query:
+		return "query: only runs in spec_nom, spec_min and spec_max"
+	case strings.Contains(v, "query:") && !strings.HasPrefix(v, "query:"):
+		return "query: must start the value"
+	case strings.HasPrefix(v, "query:"):
+		return lintQuerySyntax(v)
+	case strings.HasPrefix(v, "List:") && rule.math && rule.field != "spec_nom":
+		return "List: only works in spec_nom"
+	case strings.HasPrefix(v, "=") && rule.field != "hide":
+		if !rule.math {
+			return "= math only works in spec_nom, spec_min, spec_max and default_result"
+		} else if !mathParses(v[1:]) {
+			return "Invalid math expression"
+		}
+	case rule.field == "spec_min" || rule.field == "spec_max":
+		if _, ok := DecimalNumber(v); !ok && !anyToken.MatchString(v) {
+			return "Not a number; P/F will be blank"
+		}
+	}
+	return ""
 }
 
 // lintQuerySyntax checks query:name or query:name(@param=value, ...) — "" when well-formed.
@@ -559,4 +571,23 @@ func mathParses(expr string) bool {
 		}
 	}
 	return false
+}
+
+// StepFromResult builds a render step from a materialized snapshot row (#487). A saved record
+// renders entirely from these — the live form_row is never consulted for a materialized row.
+func StepFromResult(tid int, res *TestResult) *TestStep {
+	return &TestStep{
+		ID:            tid,
+		Type:          res.Type,
+		Parameter:     res.Parameter,
+		Specification: res.Specification,
+		SpecMin:       res.SpecMin,
+		SpecNom:       res.SpecNom,
+		SpecMax:       res.SpecMax,
+		SpecUnits:     res.SpecUnits,
+		PFType:        res.PfType,
+		Format:        res.Format,
+		HideFormula:   res.HideFormula,
+		DefaultResult: res.DefaultResult,
+	}
 }

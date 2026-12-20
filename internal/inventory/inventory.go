@@ -472,18 +472,45 @@ func (s *Service) UpdateUnit(ctx context.Context, unitID, partID int, serial str
 	return s.q.UpdateUnit(ctx, dbq.UpdateUnitParams{IsActive: active, SerialNumber: serial, ID: unitID, PartID: partID})
 }
 
-// UpsertTestUnit finds or creates the unit for (partID, serial) in one statement, so
+// ResolveTestUnit returns the unit a test record of a serial-tracked part refers to for (partID, serial)
+// (#745, Q5). With a build or lot picked, it finds or creates the unit, filling only a NULL lot/build (#422).
+// With neither, a part with no BOM (#452: it can never offer provenance) finds or mints a provenance-less
+// source='test' unit. A part that has a BOM only looks the unit up (nil when there is none), so a forgotten
+// build/lot pick stays visible instead of silently minting an untraceable unit.
+func (s *Service) ResolveTestUnit(ctx context.Context, partID int, serial string, buildID, lotID *int) (*int, error) {
+	if buildID != nil || lotID != nil {
+		id, err := s.upsertTestUnit(ctx, partID, serial, buildID, lotID)
+		if err != nil {
+			return nil, err
+		}
+		return &id, nil
+	}
+	lines, err := s.ListBuildLines(ctx, partID)
+	if err != nil {
+		return nil, err
+	}
+	if len(lines) == 0 {
+		id, err := s.findOrCreateTestUnit(ctx, partID, serial)
+		if err != nil {
+			return nil, err
+		}
+		return &id, nil
+	}
+	return s.findUnitIDBySerial(ctx, partID, serial)
+}
+
+// upsertTestUnit finds or creates the unit for (partID, serial) in one statement, so
 // concurrent saves of a new serial converge on one unit. On an existing unit only a NULL
 // lot/build is filled, so a retest never overwrites provenance; the unit becomes source 'test'.
-func (s *Service) UpsertTestUnit(ctx context.Context, partID int, serial string, buildID, lotID *int) (int, error) {
+func (s *Service) upsertTestUnit(ctx context.Context, partID int, serial string, buildID, lotID *int) (int, error) {
 	return s.q.UpsertTestUnit(ctx, dbq.UpsertTestUnitParams{PartID: partID, SerialNumber: serial, BuildID: buildID, LotID: lotID})
 }
 
-// FindOrCreateTestUnit finds the unit for (partID, serial), or mints it as source='test' with
+// findOrCreateTestUnit finds the unit for (partID, serial), or mints it as source='test' with
 // lot_id/build_id both NULL when none exists (#452); never modifies an existing unit. The lookup
 // is a separate statement from the insert on purpose: when a concurrent save commits the same
 // serial first, the insert does nothing and only a new statement's snapshot sees that row.
-func (s *Service) FindOrCreateTestUnit(ctx context.Context, partID int, serial string) (int, error) {
+func (s *Service) findOrCreateTestUnit(ctx context.Context, partID int, serial string) (int, error) {
 	id, err := s.q.InsertTestUnitIfAbsent(ctx, dbq.InsertTestUnitIfAbsentParams{PartID: partID, SerialNumber: serial})
 	if err == sql.ErrNoRows {
 		return s.q.FindUnitIDBySerial(ctx, dbq.FindUnitIDBySerialParams{PartID: partID, SerialNumber: serial})
@@ -491,8 +518,8 @@ func (s *Service) FindOrCreateTestUnit(ctx context.Context, partID int, serial s
 	return id, err
 }
 
-// FindUnitIDBySerial returns the id of the existing unit for (partID, serial), or nil when there is none.
-func (s *Service) FindUnitIDBySerial(ctx context.Context, partID int, serial string) (*int, error) {
+// findUnitIDBySerial returns the id of the existing unit for (partID, serial), or nil when there is none.
+func (s *Service) findUnitIDBySerial(ctx context.Context, partID int, serial string) (*int, error) {
 	id, err := s.q.FindUnitIDBySerial(ctx, dbq.FindUnitIDBySerialParams{PartID: partID, SerialNumber: serial})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

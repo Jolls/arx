@@ -49,7 +49,7 @@
             <tbody>
                 {{range .Attachments}}
                 {{$f := .FilePath}}
-                {{$isPrimary := and $.Supplier.PrimaryAttachmentID (eq .SupplierAttachmentID (derefInt $.Supplier.PrimaryAttachmentID))}}
+                {{$isPrimary := and $.Supplier.PrimaryAttachmentID (eq .ID (derefInt $.Supplier.PrimaryAttachmentID))}}
                 <tr>
                     <td class="text-center text-muted">{{if .SortOrder}}{{derefInt .SortOrder}}{{end}}</td>
                     <td class="text-truncate" style="max-width:400px;">
@@ -65,16 +65,16 @@
                                 <li>
                                     <form method="post" action="/supplier/{{$.Supplier.ID}}/primary_attachment" class="m-0">
                                         <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                                        <input type="hidden" name="attachment_id" value="{{.SupplierAttachmentID}}">
+                                        <input type="hidden" name="attachment_id" value="{{.ID}}">
                                         <button type="submit" class="dropdown-item">Set as default</button>
                                     </form>
                                 </li>
                                 {{end}}
-                                <li><a class="dropdown-item" href="/supplier/{{$.Supplier.ID}}/attachments?edit={{.SupplierAttachmentID}}#edit-form">Edit</a></li>
+                                <li><a class="dropdown-item" href="/supplier/{{$.Supplier.ID}}/attachments?edit={{.ID}}#edit-form">Edit</a></li>
                                 <li><a class="dropdown-item" href="/attachments/where-used?file={{$f | urlquery}}">Where used</a></li>
                                 <li><hr class="dropdown-divider"></li>
                                 <li>
-                                    <form method="post" action="/supplier/{{$.Supplier.ID}}/attachments/{{.SupplierAttachmentID}}/delete"
+                                    <form method="post" action="/supplier/{{$.Supplier.ID}}/attachments/{{.ID}}/delete"
                                           class="m-0" onsubmit="return confirm('Remove this attachment?')">
                                         <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                                         <button type="submit" class="dropdown-item text-danger">Delete</button>
@@ -98,7 +98,7 @@
     <div id="edit-form" class="detail-section mt-4">
         <h3>Edit Attachment</h3>
         <p class="text-muted font-monospace mb-2" style="font-size:0.9em;">{{displayLink .EditingAtt.FilePath}}</p>
-        <form method="post" action="/supplier/{{.Supplier.ID}}/attachments/{{.EditingAtt.SupplierAttachmentID}}" enctype="multipart/form-data">
+        <form method="post" action="/supplier/{{.Supplier.ID}}/attachments/{{.EditingAtt.ID}}" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <div class="detail-row">
                 <label class="form-label">Replace File / URL</label>

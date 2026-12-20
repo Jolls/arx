@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.159] - 2026-12-19
+### Changed
+- Test-record types live in `internal/records` (one type per entity: `Record`, `TestForm`, `Listed`, `TestResult`, `RecordResultSnapshot`), `arx_go/models` is gone, and vendor attachments use `attachments.CompanyAttachment` ([#524](https://github.com/Jolls/arx/issues/524))
+- The step-expression engine, math parser, history timeline, yield buckets and snapshot diff moved from `arx_go` into `internal/records`; the math parser is rewritten as precedence climbing with a function table, with identical results ([#524](https://github.com/Jolls/arx/issues/524))
+- Saving test results, saving a form definition and resyncing a record are split into phase helpers that return errors, with one response writer at the end; serial-tracked unit lookup/minting is one `inventory` call (`ResolveTestUnit`) ([#524](https://github.com/Jolls/arx/issues/524))
+
+### Fixed
+- Saving test results: when recording the unit fails, the error message is always "could not record unit"; a failed part tracking-mode read is logged and shows only "could not read part tracking mode" instead of the database error ([#524](https://github.com/Jolls/arx/issues/524))
+- Form definition save: with no step order posted, new steps are added to the end of the existing order instead of replacing it; the serial format is left alone when its fields aren't posted instead of resetting to none; a failed step insert is logged and shows only "could not insert new step" instead of the database error; changed steps save in step-id order ([#524](https://github.com/Jolls/arx/issues/524))
+
 ## [0.8.158] - 2026-12-18
 ### Fixed
 - PO edit: typing over a line's part number without picking from the dropdown now clears its Part ID, so the line can't stay linked to the previous part (and receive inventory against it); rewording the description keeps the link ([#543](https://github.com/Jolls/arx/issues/543))

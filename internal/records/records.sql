@@ -151,7 +151,8 @@ WHERE r.id = sqlc.arg(id);
 SELECT id, COALESCE(part_id, 0)::int AS part_id, COALESCE(serial_number, '') AS serial_number,
        COALESCE(subject_part_number, '') AS subject_part_number,
        COALESCE(subject_pn_description, '') AS subject_pn_description,
-       record_date, COALESCE(record_type, '') AS record_type, is_locked, is_approved, form_revision
+       record_date, COALESCE(record_type, '') AS record_type, is_locked, is_approved, form_revision,
+       form_id, ''::text AS form_part_number, ''::text AS form_description
 FROM form_record
 WHERE form_id = sqlc.arg(form_id) AND is_active = TRUE
 ORDER BY (CASE WHEN serial_number ~ '^[0-9]+$' THEN CAST(serial_number AS INTEGER) END) DESC, record_date DESC;

@@ -40,7 +40,6 @@ func (s *Service) GetHeader(ctx context.Context, id int) (Header, error) {
 // Row types that map one-to-one onto a query's columns.
 type (
 	FormListRow  = dbq.ListActiveFormsRow
-	FormHeader   = dbq.GetFormHeaderRow
 	FormStep     = dbq.ListFormStepsRow
 	FormStepAt   = dbq.ListFormStepsAtRow
 	TimelineRow  = dbq.ListFormTimelineRow
@@ -49,7 +48,7 @@ type (
 	StepInfo     = dbq.GetFormStepRow
 	BOMPart      = dbq.ListBOMPartsRow
 	PartTracking = dbq.GetPartTrackingRow
-	ResultRow    = dbq.ListRecordResultsRow
+	TestResult   = dbq.ListRecordResultsRow // snapshot columns freeze the step definition at record time (#487)
 	Event        = dbq.ListRecordEventsRow
 	FailureMode  = dbq.ListFailureModesRow
 )
@@ -66,30 +65,11 @@ const (
 )
 
 // Record is one form_record with NULL text flattened to "".
-type Record struct {
-	ID, FormID, PartID                                    int
-	SerialNumber, SubjectPartNumber, SubjectPNDescription string
-	RecordDate                                            *time.Time
-	RecordType, Notes, InstrumentType                     string
-	IsLocked, IsApproved, IsActive                        bool
-	TestOrder                                             string
-	LotID, BuildID, UnitID                                *int
-	NextDueDate                                           *time.Time // #447
-	NextDueSuperseded                                     bool       // a newer locked record of the same form and unit exists
-}
+type Record dbq.GetRecordRow
 
-// Listed is one row of a records table. FormID / FormPartNumber / FormDescription are only set for
-// the cross-form (Part/Lot/Unit) tables.
-type Listed struct {
-	ID, PartID                                            int
-	SerialNumber, SubjectPartNumber, SubjectPNDescription string
-	RecordDate                                            *time.Time
-	RecordType                                            string
-	IsLocked, IsApproved                                  bool
-	FormRevision                                          *int
-	FormID                                                int
-	FormPartNumber, FormDescription                       string
-}
+// Listed is one row of a records table. FormPartNumber / FormDescription are only set for the
+// cross-form (Part/Lot/Unit) tables.
+type Listed dbq.ListScopedRecordsRow
 
 // StepResult is one active record's recorded result for a step.
 type StepResult struct {
@@ -102,14 +82,6 @@ type StepResult struct {
 	PassFail          *bool
 	Comment           string
 	UpdatedAt         *time.Time
-}
-
-// EventResult is one result captured in a completion snapshot.
-type EventResult struct {
-	EventID, FormRowID                          int
-	Parameter, Specification, SpecUnits, Result string
-	PassFail                                    *bool
-	Comment                                     string
 }
 
 // YieldRecord is an active record's date and whether any of its results failed.
@@ -143,8 +115,9 @@ func (s *Service) ListForms(ctx context.Context) ([]FormListRow, error) {
 }
 
 // GetFormHeader yields sql.ErrNoRows for a missing form.
-func (s *Service) GetFormHeader(ctx context.Context, id int) (FormHeader, error) {
-	return s.q.GetFormHeader(ctx, id)
+func (s *Service) GetFormHeader(ctx context.Context, id int) (TestForm, error) {
+	r, err := s.q.GetFormHeader(ctx, id)
+	return TestForm(r), err
 }
 
 func (s *Service) ListFormSteps(ctx context.Context, formID int) ([]FormStep, error) {
@@ -190,14 +163,7 @@ func (s *Service) GetRecord(ctx context.Context, id int) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	return Record{
-		ID: r.ID, FormID: r.FormID, PartID: r.PartID, SerialNumber: r.SerialNumber,
-		SubjectPartNumber: r.SubjectPartNumber, SubjectPNDescription: r.SubjectPnDescription,
-		RecordDate: r.RecordDate, RecordType: r.RecordType, Notes: r.Notes,
-		InstrumentType: r.InstrumentType, IsLocked: r.IsLocked, IsApproved: r.IsApproved, IsActive: r.IsActive,
-		TestOrder: r.TestOrder, LotID: r.LotID, BuildID: r.BuildID, UnitID: r.UnitID,
-		NextDueDate: r.NextDueDate, NextDueSuperseded: r.NextDueSuperseded,
-	}, nil
+	return Record(r), nil
 }
 
 // ListFormRecords returns a form's active records in the records-table order.
@@ -206,15 +172,7 @@ func (s *Service) ListFormRecords(ctx context.Context, formID int) ([]Listed, er
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Listed, len(rows))
-	for i, r := range rows {
-		out[i] = Listed{
-			ID: r.ID, PartID: r.PartID, SerialNumber: r.SerialNumber, SubjectPartNumber: r.SubjectPartNumber,
-			SubjectPNDescription: r.SubjectPnDescription, RecordDate: r.RecordDate,
-			RecordType: r.RecordType, IsLocked: r.IsLocked, IsApproved: r.IsApproved, FormRevision: r.FormRevision,
-		}
-	}
-	return out, nil
+	return listedFrom(rows), nil
 }
 
 // ListScopedRecords returns the active records of a part, lot or unit across all forms, newest first.
@@ -234,16 +192,16 @@ func (s *Service) ListScopedRecords(ctx context.Context, scope Scope, id int) ([
 	if err != nil {
 		return nil, err
 	}
+	return listedFrom(rows), nil
+}
+
+// listedFrom converts either records-table query's rows (same columns) to Listed.
+func listedFrom[R dbq.ListFormRecordsRow | dbq.ListScopedRecordsRow](rows []R) []Listed {
 	out := make([]Listed, len(rows))
 	for i, r := range rows {
-		out[i] = Listed{
-			ID: r.ID, PartID: r.PartID, SerialNumber: r.SerialNumber, SubjectPartNumber: r.SubjectPartNumber,
-			SubjectPNDescription: r.SubjectPnDescription, RecordDate: r.RecordDate,
-			RecordType: r.RecordType, IsLocked: r.IsLocked, IsApproved: r.IsApproved, FormRevision: r.FormRevision,
-			FormID: r.FormID, FormPartNumber: r.FormPartNumber, FormDescription: r.FormDescription,
-		}
+		out[i] = Listed(r)
 	}
-	return out, nil
+	return out
 }
 
 // ListRecordTypes returns the distinct non-empty types of the active records in a scope.
@@ -292,7 +250,7 @@ func FormatSerial(prefix string, pad, n int) string {
 	return fmt.Sprintf("%s%0*d", prefix, pad, n)
 }
 
-func (s *Service) ListResults(ctx context.Context, recordID int) ([]ResultRow, error) {
+func (s *Service) ListResults(ctx context.Context, recordID int) ([]TestResult, error) {
 	return s.q.ListRecordResults(ctx, recordID)
 }
 
@@ -301,17 +259,14 @@ func (s *Service) ListEvents(ctx context.Context, recordID int) ([]Event, error)
 }
 
 // ListEventResults returns the completion snapshots' result rows of a record in event order.
-func (s *Service) ListEventResults(ctx context.Context, recordID int) ([]EventResult, error) {
+func (s *Service) ListEventResults(ctx context.Context, recordID int) ([]RecordResultSnapshot, error) {
 	rows, err := s.q.ListRecordEventResults(ctx, recordID)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]EventResult, len(rows))
+	out := make([]RecordResultSnapshot, len(rows))
 	for i, r := range rows {
-		out[i] = EventResult{
-			EventID: r.EventID, FormRowID: r.FormRowID, Parameter: r.Parameter, Specification: r.Specification,
-			SpecUnits: r.SpecUnits, Result: r.Result, PassFail: r.PassFail, Comment: r.Comment,
-		}
+		out[i] = RecordResultSnapshot(r)
 	}
 	return out, nil
 }
@@ -496,7 +451,7 @@ func (s *Service) InsertRecordEvent(ctx context.Context, recordID int, eventType
 }
 
 // InsertEventResult adds one row to a completion snapshot.
-func (s *Service) InsertEventResult(ctx context.Context, e EventResult) error {
+func (s *Service) InsertEventResult(ctx context.Context, e RecordResultSnapshot) error {
 	return s.q.InsertEventResult(ctx, dbq.InsertEventResultParams{EventID: e.EventID, FormRowID: e.FormRowID,
 		Parameter: e.Parameter, Specification: e.Specification, SpecUnits: e.SpecUnits, Result: e.Result,
 		PassFail: e.PassFail, Comment: e.Comment})

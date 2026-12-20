@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"arx/arx_go/models"
+	"arx/internal/records"
+	"arx/internal/attachments"
 	"arx/internal/contacts"
 	"arx/internal/inventory"
 	"arx/internal/parts"
@@ -164,8 +165,8 @@ func TestContactDetailTemplateRenders(t *testing.T) {
 // TestYieldTemplateRenders renders templates/records/yield.html (a representative
 // records page) with fake data and asserts bound values appear in output (#825).
 func TestYieldTemplateRenders(t *testing.T) {
-	form := models.TestForm{ID: 7, PartNumber: "PN-TEST-YIELD", Description: "Widget"}
-	total := yieldBucket{Label: "Total", Total: 10, Passed: 8, Failed: 2}
+	form := records.TestForm{ID: 7, PartNumber: "PN-TEST-YIELD", Description: "Widget"}
+	total := records.YieldBucket{Label: "Total", Total: 10, Passed: 8, Failed: 2}
 	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS,
 		"templates/shared/layout.html",
 		"templates/shared/partials.html",
@@ -591,6 +592,9 @@ func TestPurchasingPagesRender(t *testing.T) {
 		DefaultContact: &contactID, SupplierPartCount: 3, PoCount: 7, BulkOrderDelimiter: "tab", BulkOrderPnSource: "vendor",
 		ContactName: "Sam Seller", ContactPhone: "555-0100", ContactEmail: "sam@example.com", ContactCity: "Kent"}
 	other := contacts.Contact{ID: 4002, DisplayName: "Ola Other", Phone1: "555-0111", Email: "ola@example.com"}
+	two := 2
+	att := attachments.CompanyAttachment{ID: 9201, SupplierID: 1001, FilePath: "https://example.com/quote.pdf",
+		Notes: "Quote", SortOrder: &two}
 	cases := []struct {
 		key  string
 		data map[string]any
@@ -622,6 +626,13 @@ func TestPurchasingPagesRender(t *testing.T) {
 		{"layout:suppliers/supplier_edit.html", map[string]any{"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
 			"Supplier": supplier, "Contacts": []contacts.Contact{contact}},
 			[]string{"ACME", `data-phone="555-0100"`, `data-city="Kent"`, `value="vendor"   selected`}},
+		{"layout:suppliers/supplier_detail.html", map[string]any{"ActiveTab": "suppliers", "ActiveDetailTab": "details",
+			"Supplier": supplier, "PrimaryAtt": &att},
+			[]string{`href="https://example.com/quote.pdf"`}},
+		{"layout:suppliers/supplier_attachments.html", map[string]any{"ActiveTab": "suppliers", "ActiveDetailTab": "attachments",
+			"Supplier": supplier, "Attachments": []attachments.CompanyAttachment{att}, "EditingAtt": &att, "NextOrderID": 3},
+			[]string{`name="attachment_id" value="9201"`, `href="/supplier/1001/attachments?edit=9201#edit-form"`,
+				`action="/supplier/1001/attachments/9201/delete"`, `action="/supplier/1001/attachments/9201" enctype`}},
 		{"layout:suppliers/supplier_parts.html", map[string]any{"ActiveTab": "suppliers", "ActiveDetailTab": "parts",
 			"Supplier": supplier, "Links": []supplierPartLink{
 				{LinkedPart: purchasing.LinkedPart{ID: 1, PartID: 3005, SupplierPn: "SPN-1", PartNumber: "RAW-1", UnitAbbr: "box", UnitIsExplicit: true}, POLinks: []string{"5002"}},
@@ -690,4 +701,65 @@ func TestPartPagesRender(t *testing.T) {
 		maps.Copy(data, c.data)
 		requireContains(t, c.page, executeKeyed(t, "layout:parts/"+c.page, "layout", coreLayoutFakeData(data)), c.want...)
 	}
+}
+
+// TestRecordPagesRender executes the record and form pages with populated records types (#524), so a
+// renamed Record/TestForm/TestStep/ResultRow field or a moved template method fails here rather than at
+// render time.
+func TestRecordPagesRender(t *testing.T) {
+	day := time.Date(2026, 5, 25, 9, 0, 0, 0, time.UTC)
+	unit, pass := 8501, true
+	form := records.TestForm{ID: 6001, PartNumberID: 3001, PartNumber: "FORM-1001", Description: "Drone ATP",
+		RecordTypes: "New Release,Re-Test", InstrumentTypes: "ModelA,ModelB", Revision: 2}
+	rec := records.Record{ID: 7001, FormID: 6001, PartID: 3005, SerialNumber: "SN-42", SubjectPartNumber: "ASM-1001",
+		SubjectPnDescription: "Skyrunner Standard Drone", RecordType: "Re-Test", InstrumentType: "ModelA", Notes: "bench 2",
+		UnitID: &unit, RecordDate: &day}
+	step := &records.TestStep{ID: 11, FormID: 6001, Parameter: "Output Voltage", Specification: "1-10 V", SpecMin: "1",
+		SpecMax: "10", SpecUnits: "V", PFType: "range", Category: "CAT-E", SheetName: "Sheet-1", StepComment: "cmt-11"}
+	rows := []records.ResultRow{{Step: &records.TestStep{ID: 10, Type: 1, Parameter: "Heading A"}, Level: 1},
+		{Step: step, Result: &records.TestResult{Result: "5", Comment: "ok-11"}}}
+	locked := rec
+	locked.IsLocked = true // the unlock modal (SN line) renders only on a locked record
+	pns := []records.PartOption{{ID: 3020, PartNumber: "FORM-2001", Description: "Free form PN"}}
+	cases := []struct {
+		key  string
+		data map[string]any
+		want []string
+	}{
+		{"layout:records/records_show.html", map[string]any{"Form": form, "Record": locked, "Rows": rows, "DebugMode": true,
+			"AuditResults": true,
+			"Events":       []records.RecordEvent{{ID: 1, EventType: "completed", Username: "u1", EventDate: &day}},
+			"Snapshots": map[int][]records.SnapshotDiffRow{1: {{RecordResultSnapshot: records.RecordResultSnapshot{
+				Parameter: "Output Voltage", Result: "5", PassFail: &pass}, Status: "changed"}}}},
+			[]string{`<a href="/part/3005">ASM-1001</a>`, `<a href="/part/3005/units/8501" class="font-mono">SN-42</a>`,
+				`<td>Skyrunner Standard Drone</td>`, `SN: SN-42 &mdash; ASM-1001`, `<td>cmt-11</td>`, `Heading A`, `<td>PASS</td>`}},
+		{"layout:records/record_edit.html", map[string]any{"Form": form, "Record": rec, "Rows": rows, "StepCtx": stepPageCtx{}},
+			[]string{`<a href="/part/3005">ASM-1001</a>`,
+				`<a href="/part/3005/units/8501" target="_blank" class="font-mono">SN-42</a>`, `<option value="ModelA"`, `Output Voltage`}},
+		{"layout:records/record_new.html", map[string]any{"Form": form,
+			"BOMParts": []records.BOMPart{{ID: 3005, PartNumber: "ASM-1001", Description: "Skyrunner"}},
+			"NextSN":   "100", "Today": "2026-05-25T09:00"},
+			[]string{`<option value="3005">ASM-1001 &mdash; Skyrunner</option>`, `<option value="ModelA">ModelA</option>`,
+				`<option value="New Release" selected>New Release</option>`}},
+		{"layout:records/form_new.html", map[string]any{"PNs": pns,
+			"SourceForms": []records.SourceForm{{ID: 6001, PartNumber: "FORM-1001", Description: "Drone ATP"}}},
+			[]string{`<option value="3020">FORM-2001 &mdash; Free form PN</option>`,
+				`<option value="6001">FORM-1001 &mdash; Drone ATP</option>`}},
+		{"layout:records/form_duplicate.html", map[string]any{"Form": form, "StepCount": 3, "PNs": pns},
+			[]string{`<option value="3020">FORM-2001 &mdash; Free form PN</option>`}},
+		{"layout:records/form_def.html", map[string]any{"Form": form, "Steps": []*records.TestStep{step},
+			"Events": []records.RecordEvent{{ID: 2, EventType: "locked", Username: "admin", EventDate: &day, Comments: "Released revision 2"}}},
+			[]string{`<td data-col="col-comment" class="small text-muted">cmt-11</td>`, `Released revision 2`}},
+		{"layout:records/form_def_edit.html", map[string]any{"Form": form, "Steps": []*records.TestStep{step}},
+			[]string{`name="comment_11" value="cmt-11" data-original="cmt-11"`}},
+	}
+	for _, c := range cases {
+		data := map[string]any{"ActiveTab": "records", "TestMode": false, "UserLoc": time.UTC}
+		maps.Copy(data, c.data)
+		requireContains(t, c.key, executeKeyed(t, c.key, "layout", coreLayoutFakeData(data)), c.want...)
+	}
+	out := executeKeyed(t, "print:records/record_print.html", "record_print.html",
+		map[string]any{"Form": form, "Record": rec, "Rows": rows, "TestMode": false, "UserLoc": time.UTC})
+	requireContains(t, "record_print", out, `<title>SN SN-42 — ASM-1001</title>`,
+		`<span style="font-size:9pt;">Skyrunner Standard Drone</span>`, `<label>Part Number</label><span>ASM-1001</span>`)
 }

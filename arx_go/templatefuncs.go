@@ -11,7 +11,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"arx/arx_go/models"
+	"arx/internal/records"
 	"arx/internal/docfiles"
 	"arx/internal/parts"
 	"arx/internal/urlutil"
@@ -176,7 +176,7 @@ func coreTemplateFuncs() template.FuncMap {
 		// data attribute, so client-side image URL building (paste_result_image.js)
 		// matches the write path without needing a round-trip through the server.
 		"sanitizedPartNumber": docfiles.SanitizeFileNamePart,
-		"pfBadge": func(row models.ResultRow) template.HTML {
+		"pfBadge": func(row records.ResultRow) template.HTML {
 			res := row.Result
 			if res == nil {
 				// No saved result: MISSING only where edit mode flags it (CalcPF honors default_result).

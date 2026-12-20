@@ -84,3 +84,38 @@ func TestLoadErr(t *testing.T) {
 		t.Errorf("boom: got %v, want a wrapped Error loading part: boom", err)
 	}
 }
+
+// fail writes each phase error's response (#524): a statusErr as its code and message (a serverErr's
+// cause never reaches the client), a redirectErr as a 303, anything else the fallback 500.
+func TestFail(t *testing.T) {
+	cases := []struct {
+		name     string
+		err      error
+		code     int
+		body     string
+		location string
+	}{
+		{"bad request", &statusErr{Code: 400, Msg: "bad"}, 400, "bad\n", ""},
+		{"server error hides cause", serverErr("could not x", errors.New("secret")), 500, "could not x\n", ""},
+		{"500 without cause", &statusErr{Code: 500, Msg: "m: detail"}, 500, "m: detail\n", ""},
+		{"wrapped", fmt.Errorf("x: %w", badRequest("w")), 400, "w\n", ""},
+		{"redirect", &redirectErr{URL: "/records/5"}, 303, "", "/records/5"},
+		{"plain", errors.New("plain"), 500, "fb\n", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			fail(rec, httptest.NewRequest(http.MethodPost, "/x", nil), c.err, "fb")
+			if rec.Code != c.code {
+				t.Errorf("code = %d, want %d", rec.Code, c.code)
+			}
+			if c.location != "" {
+				if got := rec.Header().Get("Location"); got != c.location {
+					t.Errorf("Location = %q, want %q", got, c.location)
+				}
+			} else if got := rec.Body.String(); got != c.body {
+				t.Errorf("body = %q, want %q", got, c.body)
+			}
+		})
+	}
+}

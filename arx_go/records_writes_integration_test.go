@@ -620,6 +620,61 @@ func TestIntegration_RecordsWrites_ResyncRecord(t *testing.T) {
 	}
 }
 
+// A record whose form is missing is a 500 "query error" that rolls back the claim. Pins current
+// behaviour: SaveResults instead tolerates a missing form header (sql.ErrNoRows).
+func TestIntegration_RecordsWrites_ResyncMissingForm(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	r := recRecord(t, h, f, nil, "83", "2026-07-01 10:00", "New Release", false, true, 0)
+	repExec(t, h, `UPDATE form_record SET form_id=2147483000, updated_at='2020-01-01' WHERE id=$1`, r)
+	rec := wPost(h.ResyncRecord, "/records/x/resync", nil, r)
+	assertStatus(t, "ResyncRecord", rec, http.StatusInternalServerError)
+	if got := rec.Body.String(); got != "query error\n" {
+		t.Errorf("body = %q, want %q", got, "query error\n")
+	}
+	var updated, to string
+	wScan(t, h, `SELECT to_char(updated_at,'YYYY-MM-DD'), test_order FROM form_record WHERE id=$1`, []any{r}, &updated, &to)
+	if updated != "2020-01-01" || to != wOrder(f.s1, f.s2, f.s3) {
+		t.Errorf("record updated_at %s test_order %q; want 2020-01-01, %q (rolled back)", updated, to, wOrder(f.s1, f.s2, f.s3))
+	}
+}
+
+// Resync keeps a stored query-derived min/nom/max while its definition is unchanged and clears only the
+// field whose definition changed (#468). The specification shows {nom}, so the picker nominal is resolved
+// (and its stored value used); once min is cleared it is a pending query, so P/F can't be evaluated.
+func TestIntegration_RecordsWrites_ResyncClearsChangedEvals(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	qname := smokeUniq("limit")
+	repInsert(t, h, `INSERT INTO named_queries (name, sql, description, params) VALUES ($1,'SELECT ''4''',NULL,NULL) RETURNING id`,
+		[]any{qname}, `DELETE FROM named_queries WHERE id=$1`)
+	q := func(p string) string { return "query:" + qname + "(@x=" + p + ")" }
+	sQ := wStep(t, h, f.formID, 0, "Queried bounds", map[string]any{"spec_min": q("1"), "spec_nom": q("2"), "spec_max": q("3"), "pf_type": "range",
+		"specification": "{nom}"})
+	repExec(t, h, `UPDATE form SET test_order=$1 WHERE id=$2`, wOrder(sQ), f.formID)
+	r := recRecord(t, h, f, nil, "84", "2026-07-01 10:00", "New Release", false, true, 0)
+	repExec(t, h, `UPDATE form_record SET test_order=$1 WHERE id=$2`, wOrder(sQ), r)
+	repExec(t, h, `INSERT INTO result (form_record_id, form_row_id, type, parameter, spec_min, spec_nom, spec_max, pf_type, result,
+		eval_min, eval_nom, eval_max) VALUES ($1,$2,0,'Queried bounds',$3,$4,$5,'range','5','3','5','7')`, r, sQ, q("1"), q("2"), q("3"))
+
+	check := func(label, want string) {
+		t.Helper()
+		assertStatus(t, "ResyncRecord "+label, wPost(h.ResyncRecord, "/records/x/resync", nil, r), http.StatusSeeOther)
+		var min, nom, max string
+		var pf *bool
+		wScan(t, h, `SELECT COALESCE(eval_min,''), COALESCE(eval_nom,''), COALESCE(eval_max,''), pass_fail FROM result
+			WHERE form_record_id=$1 AND form_row_id=$2`, []any{r, sQ}, &min, &nom, &max, &pf)
+		if got := fmt.Sprintf("%s/%s/%s %s", min, nom, max, pfString(pf)); got != want {
+			t.Errorf("%s: evals %s, want %s", label, got, want)
+		}
+	}
+	check("unchanged", "3/5/7 PASS")
+	repExec(t, h, `UPDATE form_row SET spec_nom=$1 WHERE id=$2`, q("9"), sQ)
+	check("nom changed", "3//7 PASS")
+	repExec(t, h, `UPDATE form_row SET spec_min=$1 WHERE id=$2`, q("8"), sQ)
+	check("min changed", "//7 nil")
+}
+
 // ── DuplicateRecord ─────────────────────────────────────────────────────────
 
 func TestIntegration_RecordsWrites_DuplicateRecord(t *testing.T) {
@@ -950,6 +1005,360 @@ func TestIntegration_RecordsWrites_SaveFormDefNewRowOrder(t *testing.T) {
 	}
 }
 
+// saveDef posts the form-definition editor for f's form as admin.
+func saveDef(h *Handler, f recFix, vals url.Values) *httptest.ResponseRecorder {
+	return wPost(h.SaveFormDef, "/forms/x/def/edit", vals, f.formID)
+}
+
+// stepFields are the editor's 15 per-step field names (#524).
+var stepFields = []string{"type", "parameter", "specification", "spec_nom", "spec_min", "spec_max", "spec_units",
+	"pf_type", "default_result", "hide", "category", "sheet_name", "instrument_types", "format", "comment"}
+
+// An existing step's update writes every editor field: values untrimmed except the hide formula, "" → NULL.
+func TestIntegration_SaveFormDef_UpdateWritesAllFields(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	s2 := strconv.Itoa(f.s2)
+	posted := map[string]string{"type": "2", "parameter": " P2 ", "specification": "sp", "spec_nom": "", "spec_min": "mn",
+		"spec_max": "mx", "spec_units": "un", "pf_type": "pf", "default_result": "dr", "hide": " H ", "category": "ca",
+		"sheet_name": "sh", "instrument_types": "it", "format": "fm", "comment": "co"}
+	vals := url.Values{}
+	for _, fl := range stepFields {
+		vals.Set(fl+"_"+s2, posted[fl])
+		vals.Set("original_"+fl+"_"+s2, "o")
+	}
+	vals.Set("record_types", "New Release,Re-Test")
+	vals.Set("original_record_types", "New Release,Re-Test")
+	assertStatus(t, "SaveFormDef", saveDef(h, f, vals), http.StatusSeeOther)
+
+	var typ int
+	var nomNull bool
+	var got [13]string
+	wScan(t, h, `SELECT type, spec_nom IS NULL, parameter, specification, spec_min, spec_max, spec_units, pf_type, default_result,
+		hide_formula, category, sheet_name, instrument_types, format, comment FROM form_row WHERE id=$1`, []any{f.s2},
+		&typ, &nomNull, &got[0], &got[1], &got[2], &got[3], &got[4], &got[5], &got[6], &got[7], &got[8], &got[9], &got[10], &got[11], &got[12])
+	want := [13]string{" P2 ", "sp", "mn", "mx", "un", "pf", "dr", "H", "ca", "sh", "it", "fm", "co"}
+	if typ != 2 || !nomNull || got != want {
+		t.Errorf("s2 = type %d nom NULL %v %q; want 2, true, %q", typ, nomNull, got, want)
+	}
+}
+
+// The skip compares type numerically ("" = "0") and trims only the submitted hide formula.
+func TestIntegration_SaveFormDef_SkipEdges(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	s2, s3 := strconv.Itoa(f.s2), strconv.Itoa(f.s3)
+	vals := url.Values{
+		"type_" + s2: {""}, "original_type_" + s2: {"0"},
+		"hide_" + s2: {" HX "}, "original_hide_" + s2: {"HX"},
+		"parameter_" + s2: {"Ghost"}, "original_parameter_" + s2: {"Ghost"},
+		"parameter_" + s3: {"Ripple 2"}, "original_parameter_" + s3: {"Ripple"},
+		"record_types": {"New Release,Re-Test"}, "original_record_types": {"New Release,Re-Test"},
+	}
+	assertStatus(t, "SaveFormDef", saveDef(h, f, vals), http.StatusSeeOther)
+	var p2, p3 string
+	var hist2 int
+	wScan(t, h, `SELECT (SELECT parameter FROM form_row WHERE id=$1), (SELECT parameter FROM form_row WHERE id=$2),
+		(SELECT COUNT(*) FROM form_row_history WHERE form_row_id=$1)`, []any{f.s2, f.s3}, &p2, &p3, &hist2)
+	if p2 != "Output Voltage" || hist2 != 0 || p3 != "Ripple 2" {
+		t.Errorf("s2 %q (history %d), s3 %q; want s2 skipped, s3 updated", p2, hist2, p3)
+	}
+}
+
+// Changed steps are updated in ascending step-id order (#524), whatever order the form posts them in.
+func TestIntegration_SaveFormDef_UpdatesInStepIDOrder(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	s2, s3 := strconv.Itoa(f.s2), strconv.Itoa(f.s3)
+	assertStatus(t, "SaveFormDef", saveDef(h, f, url.Values{
+		"parameter_" + s3: {"Ripple 2"}, "original_parameter_" + s3: {"Ripple"},
+		"parameter_" + s2: {"Output Voltage 2"}, "original_parameter_" + s2: {"Output Voltage"},
+		"record_types": {"New Release,Re-Test"}, "original_record_types": {"New Release,Re-Test"},
+	}), http.StatusSeeOther)
+	var order string
+	wScan(t, h, `SELECT string_agg(form_row_id::text, ',' ORDER BY id) FROM form_row_history WHERE form_row_id IN ($1,$2)`,
+		[]any{f.s2, f.s3}, &order)
+	if want := wOrder(f.s2, f.s3); order != want {
+		t.Errorf("history form_row_id order = %q, want %q", order, want)
+	}
+}
+
+// A new row's fields are trimmed; a non-numeric type is 0, so a blank one is skipped and one with a
+// parameter is inserted as a data row.
+func TestIntegration_SaveFormDef_InsertWritesAllFieldsTrimmed(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	posted := map[string]string{"type": " 2 ", "parameter": " NP ", "specification": " sp ", "spec_nom": " no ",
+		"spec_min": " mn ", "spec_max": " mx ", "spec_units": " un ", "pf_type": " pf ", "default_result": " dr ",
+		"hide": " H ", "category": " ca ", "sheet_name": " sh ", "instrument_types": " it ", "format": " fm ", "comment": " co "}
+	vals := url.Values{
+		"new_row[1][type]": {"abc"}, "new_row[1][parameter]": {""},
+		"new_row[2][type]": {"abc"}, "new_row[2][parameter]": {"Q"},
+		"step_order":   {wOrder(f.s1, f.s2, f.s3)},
+		"record_types": {"New Release,Re-Test"}, "original_record_types": {"New Release,Re-Test"},
+	}
+	for fl, v := range posted {
+		vals.Set("new_row[0]["+fl+"]", v)
+	}
+	assertStatus(t, "SaveFormDef", saveDef(h, f, vals), http.StatusSeeOther)
+
+	var typ int
+	var got [14]string
+	wScan(t, h, `SELECT type, parameter, specification, spec_nom, spec_min, spec_max, spec_units, pf_type, default_result,
+		hide_formula, category, sheet_name, instrument_types, format, comment FROM form_row WHERE form_id=$1 AND parameter='NP'`,
+		[]any{f.formID}, &typ, &got[0], &got[1], &got[2], &got[3], &got[4], &got[5], &got[6], &got[7], &got[8], &got[9], &got[10], &got[11], &got[12], &got[13])
+	want := [14]string{"NP", "sp", "no", "mn", "mx", "un", "pf", "dr", "H", "ca", "sh", "it", "fm", "co"}
+	if typ != 2 || got != want {
+		t.Errorf("new row = type %d %q; want 2, %q", typ, got, want)
+	}
+	var qType, n int
+	wScan(t, h, `SELECT (SELECT type FROM form_row WHERE form_id=$1 AND parameter='Q'), (SELECT COUNT(*) FROM form_row WHERE form_id=$1)`,
+		[]any{f.formID}, &qType, &n)
+	if qType != 0 || n != 5 {
+		t.Errorf("Q type %d, steps %d; want 0, 5 (blank row skipped)", qType, n)
+	}
+}
+
+// step_order is normalized (spaces, empty tokens), new_IDX resolved, and an inserted row missing from it appended.
+func TestIntegration_SaveFormDef_StepOrderEdges(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	vals := url.Values{
+		"step_order":       {fmt.Sprintf(" %d , ,new_5, %d,%d ", f.s3, f.s1, f.s2)},
+		"new_row[5][type]": {"0"}, "new_row[5][parameter]": {"R5"},
+		"new_row[7][type]": {"0"}, "new_row[7][parameter]": {"R7"},
+		"record_types": {"New Release,Re-Test"}, "original_record_types": {"New Release,Re-Test"},
+	}
+	assertStatus(t, "SaveFormDef", saveDef(h, f, vals), http.StatusSeeOther)
+	var id5, id7 int
+	var to string
+	wScan(t, h, `SELECT (SELECT id FROM form_row WHERE form_id=$1 AND parameter='R5'), (SELECT id FROM form_row WHERE form_id=$1 AND parameter='R7'),
+		(SELECT test_order FROM form WHERE id=$1)`, []any{f.formID}, &id5, &id7, &to)
+	if want := wOrder(f.s3, id5, f.s1, f.s2, id7); to != want {
+		t.Errorf("test_order = %q, want %q", to, want)
+	}
+}
+
+// The stored order is not rewritten when none is posted, nor when the posted one normalizes to it.
+func TestIntegration_SaveFormDef_StepOrderUnchangedNotWritten(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	raw := fmt.Sprintf("%d, %d,%d", f.s1, f.s2, f.s3)
+	repExec(t, h, `UPDATE form SET test_order=$1 WHERE id=$2`, raw, f.formID)
+	base := url.Values{"record_types": {"New Release,Re-Test"}, "original_record_types": {"New Release,Re-Test"}}
+	for _, order := range []string{"", wOrder(f.s1, f.s2, f.s3)} {
+		vals := url.Values{}
+		for k, v := range base {
+			vals[k] = v
+		}
+		if order != "" {
+			vals.Set("step_order", order)
+		}
+		assertStatus(t, "SaveFormDef", saveDef(h, f, vals), http.StatusSeeOther)
+		var to string
+		wScan(t, h, `SELECT test_order FROM form WHERE id=$1`, []any{f.formID}, &to)
+		if to != raw {
+			t.Errorf("step_order %q: test_order = %q, want untouched %q", order, to, raw)
+		}
+	}
+}
+
+// With no order posted, a new row is appended to the stored order (#524).
+func TestIntegration_SaveFormDef_BlankStepOrderWithNewRows(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	vals := url.Values{
+		"new_row[0][type]": {"0"}, "new_row[0][parameter]": {"Appended"},
+		"record_types": {"New Release,Re-Test"}, "original_record_types": {"New Release,Re-Test"},
+	}
+	assertStatus(t, "SaveFormDef", saveDef(h, f, vals), http.StatusSeeOther)
+	var id int
+	var to string
+	wScan(t, h, `SELECT (SELECT id FROM form_row WHERE form_id=$1 AND parameter='Appended'), (SELECT test_order FROM form WHERE id=$1)`,
+		[]any{f.formID}, &id, &to)
+	if want := wOrder(f.s1, f.s2, f.s3, id); to != want {
+		t.Errorf("test_order = %q, want %q", to, want)
+	}
+}
+
+// Form types save only when the trimmed value differs from the original.
+func TestIntegration_SaveFormDef_FormTypes(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	types := func() (rt, it string) {
+		t.Helper()
+		wScan(t, h, `SELECT COALESCE(record_types,''), COALESCE(instrument_types,'') FROM form WHERE id=$1`, []any{f.formID}, &rt, &it)
+		return
+	}
+	for _, posted := range []string{"Z", " Z "} {
+		assertStatus(t, "SaveFormDef", saveDef(h, f, url.Values{"record_types": {posted}, "original_record_types": {"Z"}}), http.StatusSeeOther)
+		if rt, _ := types(); rt != "New Release,Re-Test" {
+			t.Errorf("record_types %q unchanged vs original: DB %q, want untouched", posted, rt)
+		}
+	}
+	assertStatus(t, "SaveFormDef", saveDef(h, f, url.Values{
+		"record_types": {"New Release,Re-Test"}, "original_record_types": {"New Release,Re-Test"},
+		"instrument_types": {"Scope"}, "original_instrument_types": {""},
+	}), http.StatusSeeOther)
+	if rt, it := types(); rt != "New Release,Re-Test" || it != "Scope" {
+		t.Errorf("types = %q / %q, want New Release,Re-Test / Scope", rt, it)
+	}
+}
+
+func formSerial(t *testing.T, h *Handler, formID int) string {
+	t.Helper()
+	var prefix string
+	var pad int
+	wScan(t, h, `SELECT serial_prefix, serial_pad FROM form WHERE id=$1`, []any{formID}, &prefix, &pad)
+	return fmt.Sprintf("%s/%d", prefix, pad)
+}
+
+// The serial format saves when changed, its pad clamped to 0–20; a prefix over 50 chars is a 400 that rolls
+// back the save's step changes.
+func TestIntegration_SaveFormDef_SerialFormat(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	rt := url.Values{"record_types": {"New Release,Re-Test"}, "original_record_types": {"New Release,Re-Test"}}
+	post := func(prefix, pad, origPrefix, origPad string) *httptest.ResponseRecorder {
+		vals := url.Values{"serial_prefix": {prefix}, "serial_pad": {pad}, "original_serial_prefix": {origPrefix}, "original_serial_pad": {origPad}}
+		for k, v := range rt {
+			vals[k] = v
+		}
+		return saveDef(h, f, vals)
+	}
+	steps := []struct{ prefix, pad, origPrefix, origPad, want string }{
+		{"SK-", "4", "", "0", "SK-/4"},
+		{"SK-", "-3", "SK-", "4", "SK-/0"},
+		{"SK-", "99", "SK-", "0", "SK-/20"},
+		{"SK-", "abc", "SK-", "20", "SK-/0"},
+	}
+	for _, s := range steps {
+		assertStatus(t, "SaveFormDef "+s.pad, post(s.prefix, s.pad, s.origPrefix, s.origPad), http.StatusSeeOther)
+		if got := formSerial(t, h, f.formID); got != s.want {
+			t.Errorf("prefix %q pad %q: serial = %q, want %q", s.prefix, s.pad, got, s.want)
+		}
+	}
+
+	repExec(t, h, `UPDATE form SET serial_prefix='SK-', serial_pad=4 WHERE id=$1`, f.formID)
+	assertStatus(t, "SaveFormDef unchanged", post("ZZ-", "7", "ZZ-", "7"), http.StatusSeeOther)
+	if got := formSerial(t, h, f.formID); got != "SK-/4" {
+		t.Errorf("unchanged vs original: serial = %q, want untouched SK-/4", got)
+	}
+
+	s2 := strconv.Itoa(f.s2)
+	vals := url.Values{"serial_prefix": {strings.Repeat("p", 51)}, "serial_pad": {"4"}, "original_serial_prefix": {"SK-"}, "original_serial_pad": {"4"},
+		"parameter_" + s2: {"Changed"}, "original_parameter_" + s2: {"Output Voltage"}}
+	for k, v := range rt {
+		vals[k] = v
+	}
+	rec := saveDef(h, f, vals)
+	assertStatus(t, "SaveFormDef long prefix", rec, http.StatusBadRequest)
+	if got, want := rec.Body.String(), "serial prefix must be 50 characters or fewer\n"; got != want {
+		t.Errorf("body = %q, want %q", got, want)
+	}
+	var p2 string
+	wScan(t, h, `SELECT parameter FROM form_row WHERE id=$1`, []any{f.s2}, &p2)
+	if p2 != "Output Voltage" {
+		t.Errorf("s2 parameter = %q, want rolled back", p2)
+	}
+}
+
+// A save that doesn't post the serial fields leaves the serial format alone (#524).
+func TestIntegration_SaveFormDef_SerialFormatKeptWhenNotPosted(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	repExec(t, h, `UPDATE form SET serial_prefix='SK-', serial_pad=4 WHERE id=$1`, f.formID)
+	assertStatus(t, "SaveFormDef", saveDef(h, f, url.Values{
+		"record_types": {"New Release,Re-Test"}, "original_record_types": {"New Release,Re-Test"},
+	}), http.StatusSeeOther)
+	if got := formSerial(t, h, f.formID); got != "SK-/4" {
+		t.Errorf("serial = %q, want untouched SK-/4", got)
+	}
+}
+
+// Recurrence saves when changed, blank clears it; a non-positive or non-integer value is a 400 that rolls
+// back the save's step changes.
+func TestIntegration_SaveFormDef_Recurrence(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	recur := func() string {
+		t.Helper()
+		var v string
+		wScan(t, h, `SELECT COALESCE(recurrence_days::text,'NULL') FROM form WHERE id=$1`, []any{f.formID}, &v)
+		return v
+	}
+	post := func(v, orig string, extra url.Values) *httptest.ResponseRecorder {
+		vals := url.Values{"recurrence_days": {v}, "original_recurrence_days": {orig},
+			"record_types": {"New Release,Re-Test"}, "original_record_types": {"New Release,Re-Test"}}
+		for k, x := range extra {
+			vals[k] = x
+		}
+		return saveDef(h, f, vals)
+	}
+	assertStatus(t, "set", post("30", "", nil), http.StatusSeeOther)
+	if got := recur(); got != "30" {
+		t.Errorf("after set: %s, want 30", got)
+	}
+	assertStatus(t, "clear", post("", "30", nil), http.StatusSeeOther)
+	if got := recur(); got != "NULL" {
+		t.Errorf("after clear: %s, want NULL", got)
+	}
+	repExec(t, h, `UPDATE form SET recurrence_days=45 WHERE id=$1`, f.formID)
+	assertStatus(t, "unchanged", post(" 30 ", "30", nil), http.StatusSeeOther)
+	if got := recur(); got != "45" {
+		t.Errorf("unchanged vs original: %s, want untouched 45", got)
+	}
+	s2 := strconv.Itoa(f.s2)
+	for _, bad := range []string{"0", "abc"} {
+		rec := post(bad, "45", url.Values{"parameter_" + s2: {"Changed"}, "original_parameter_" + s2: {"Output Voltage"}})
+		assertStatus(t, "bad "+bad, rec, http.StatusBadRequest)
+		if got, want := rec.Body.String(), "recurrence must be a whole number of days, 1 or more\n"; got != want {
+			t.Errorf("%q: body = %q, want %q", bad, got, want)
+		}
+		var p2 string
+		wScan(t, h, `SELECT parameter FROM form_row WHERE id=$1`, []any{f.s2}, &p2)
+		if p2 != "Output Voltage" {
+			t.Errorf("%q: s2 parameter = %q, want rolled back", bad, p2)
+		}
+	}
+}
+
+// A failed step update is a logged 500 that sends only its message.
+func TestIntegration_SaveFormDef_UpdateErrorBody(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	s2 := strconv.Itoa(f.s2)
+	rec := saveDef(h, f, url.Values{"parameter_" + s2: {strings.Repeat("x", 300)}, "original_parameter_" + s2: {"Output Voltage"}})
+	assertStatus(t, "SaveFormDef", rec, http.StatusInternalServerError)
+	if got, want := rec.Body.String(), "could not save step\n"; got != want {
+		t.Errorf("body = %q, want %q", got, want)
+	}
+}
+
+// A failed step insert is a logged 500 that sends only its message, not the driver error (#524).
+func TestIntegration_SaveFormDef_InsertErrorBody(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	wCleanupForm(t, h, f.formID, false)
+	rec := saveDef(h, f, url.Values{"new_row[0][type]": {"0"}, "new_row[0][parameter]": {strings.Repeat("x", 300)}})
+	assertStatus(t, "SaveFormDef", rec, http.StatusInternalServerError)
+	if got, want := rec.Body.String(), "could not insert new step\n"; got != want {
+		t.Errorf("body = %q, want %q", got, want)
+	}
+}
+
 // ── Named-query CRUD (#250) ─────────────────────────────────────────────────
 
 func TestIntegration_RecordsWrites_NamedQueryCRUD(t *testing.T) {
@@ -1137,4 +1546,14 @@ func TestIntegration_RecordsWrites_SaveFormDefIsAtomic(t *testing.T) {
 	if param != "Output Voltage" || steps != 3 || history != 0 {
 		t.Errorf("after failed save: s2 %q, steps %d, history rows %d (want unchanged, 3, 0)", param, steps, history)
 	}
+}
+
+func pfString(pf *bool) string {
+	switch {
+	case pf == nil:
+		return "nil"
+	case *pf:
+		return "PASS"
+	}
+	return "FAIL"
 }

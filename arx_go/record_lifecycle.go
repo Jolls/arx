@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"arx/arx_go/models"
 	"arx/internal/records"
 )
 
@@ -171,7 +170,7 @@ var errRecordNeedsLot = errors.New("a lot must be selected before this record ca
 // inserted in the record's frozen display order (test_order, falling back to form_row_id order) so the
 // snapshot renders by id. Headings (type > 0) are not captured. svc runs on the caller's tx.
 func (h *Handler) snapshotRecordResults(ctx context.Context, svc *records.Service, eventID, recordID int) error {
-	rec, err := svc.GetRecord(ctx, recordID)
+	record, err := svc.GetRecord(ctx, recordID)
 	if err != nil {
 		return err
 	}
@@ -179,31 +178,31 @@ func (h *Handler) snapshotRecordResults(ctx context.Context, svc *records.Servic
 	if err != nil {
 		return err
 	}
-	hdr, err := svc.GetFormHeader(ctx, rec.FormID)
+	form, err := svc.GetFormHeader(ctx, record.FormID)
 	if err != nil {
 		return err
 	}
-	liveSteps, err := h.loadSteps(ctx, svc, rec.FormID)
+	liveSteps, err := h.loadSteps(ctx, svc, record.FormID)
 	if err != nil {
 		return err
 	}
-	record, form, results := testRecord(rec), testForm(hdr), testResults(rows)
-	res := newStepResolver(recordStepSet(results, liveSteps), recordStepCtx(results, &record, &form))
-	byTest := map[int]models.RecordResultSnapshot{}
+	results := testResults(rows)
+	res := records.NewStepResolver(records.RecordStepSet(results, liveSteps), records.RecordStepCtx(results, &record, &form))
+	byTest := map[int]records.RecordResultSnapshot{}
 	for _, r := range rows {
 		if r.Type != 0 {
 			continue
 		}
-		rs := res.step(r.FormRowID)
-		s := models.RecordResultSnapshot{TestID: r.FormRowID, Parameter: rs.Parameter, Specification: rs.Specification,
+		rs := res.Step(r.FormRowID)
+		s := records.RecordResultSnapshot{FormRowID: r.FormRowID, Parameter: rs.Parameter, Specification: rs.Specification,
 			SpecUnits: rs.SpecUnits, Result: r.Result, PassFail: r.PassFail, Comment: r.Comment}
-		byTest[s.TestID] = s
+		byTest[s.FormRowID] = s
 	}
 
-	for _, tid := range orderedResultIDs(rec.TestOrder, byTest) {
+	for _, tid := range orderedResultIDs(record.TestOrder, byTest) {
 		s := byTest[tid]
-		if err := svc.InsertEventResult(ctx, records.EventResult{EventID: eventID, FormRowID: tid, Parameter: s.Parameter,
-			Specification: s.Specification, SpecUnits: s.SpecUnits, Result: s.Result, PassFail: s.PassFail, Comment: s.Comment}); err != nil {
+		s.EventID = eventID
+		if err := svc.InsertEventResult(ctx, s); err != nil {
 			return err
 		}
 	}
@@ -213,10 +212,10 @@ func (h *Handler) snapshotRecordResults(ctx context.Context, svc *records.Servic
 // orderedResultIDs returns the form_row_ids present in byTest, ordered by their position in the
 // record's test_order; ids absent from test_order (or all of them when test_order is empty,
 // e.g. a legacy record) are appended in ascending numeric order so nothing is dropped.
-func orderedResultIDs(testOrder string, byTest map[int]models.RecordResultSnapshot) []int {
+func orderedResultIDs(testOrder string, byTest map[int]records.RecordResultSnapshot) []int {
 	var out []int
 	seen := map[int]bool{}
-	for _, tid := range (&models.TestRecord{TestOrder: testOrder}).OrderedTestIDs() {
+	for _, tid := range (&records.Record{TestOrder: testOrder}).OrderedTestIDs() {
 		if _, ok := byTest[tid]; ok && !seen[tid] {
 			out = append(out, tid)
 			seen[tid] = true
@@ -235,27 +234,25 @@ func orderedResultIDs(testOrder string, byTest map[int]models.RecordResultSnapsh
 // loadEventSnapshots returns the result snapshot for each Complete event of a record, keyed
 // by event_id and already diffed against the previous Complete snapshot (added/changed/
 // unchanged). Events without a snapshot are absent from the map.
-func (h *Handler) loadEventSnapshots(ctx context.Context, recordID int) (map[int][]models.SnapshotDiffRow, error) {
+func (h *Handler) loadEventSnapshots(ctx context.Context, recordID int) (map[int][]records.SnapshotDiffRow, error) {
 	rows, err := h.records().ListEventResults(ctx, recordID)
 	if err != nil {
 		return nil, err
 	}
 
 	var order []int // event ids in chronological order
-	grouped := map[int][]models.RecordResultSnapshot{}
-	for _, e := range rows {
-		s := models.RecordResultSnapshot{EventID: e.EventID, TestID: e.FormRowID, Parameter: e.Parameter,
-			Specification: e.Specification, SpecUnits: e.SpecUnits, Result: e.Result, PassFail: e.PassFail, Comment: e.Comment}
+	grouped := map[int][]records.RecordResultSnapshot{}
+	for _, s := range rows {
 		if _, ok := grouped[s.EventID]; !ok {
 			order = append(order, s.EventID)
 		}
 		grouped[s.EventID] = append(grouped[s.EventID], s)
 	}
 
-	out := map[int][]models.SnapshotDiffRow{}
-	var prev []models.RecordResultSnapshot
+	out := map[int][]records.SnapshotDiffRow{}
+	var prev []records.RecordResultSnapshot
 	for _, eid := range order {
-		out[eid] = diffSnapshot(grouped[eid], prev)
+		out[eid] = records.DiffSnapshot(grouped[eid], prev)
 		prev = grouped[eid]
 	}
 	return out, nil
@@ -298,37 +295,3 @@ func (h *Handler) logCompletionSnapshot(ctx context.Context, svc *records.Servic
 	return h.snapshotRecordResults(ctx, svc, eventID, recordID)
 }
 
-// diffSnapshot annotates each row of a Complete-event result snapshot with how it changed
-// vs. the previous Complete snapshot, matching on form_row_id. prev is nil for the earliest
-// snapshot, in which case every row is "unchanged" (a plain baseline with nothing to diff).
-func diffSnapshot(curr, prev []models.RecordResultSnapshot) []models.SnapshotDiffRow {
-	prevByTest := make(map[int]models.RecordResultSnapshot, len(prev))
-	for _, p := range prev {
-		prevByTest[p.TestID] = p
-	}
-
-	out := make([]models.SnapshotDiffRow, 0, len(curr))
-	for _, row := range curr {
-		status := "unchanged"
-		if prev != nil {
-			p, ok := prevByTest[row.TestID]
-			switch {
-			case !ok:
-				status = "added"
-			case row.Result != p.Result || row.Comment != p.Comment || !boolPtrEqual(row.PassFail, p.PassFail) ||
-				row.Specification != p.Specification || row.SpecUnits != p.SpecUnits || row.Parameter != p.Parameter:
-				status = "changed"
-			}
-		}
-		out = append(out, models.SnapshotDiffRow{RecordResultSnapshot: row, Status: status})
-	}
-	return out
-}
-
-// boolPtrEqual reports whether two *bool hold the same value (both nil counts as equal).
-func boolPtrEqual(a, b *bool) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}

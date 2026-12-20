@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"arx/arx_go/models"
+	"arx/internal/records"
 	"arx/internal/urlutil"
 )
 
@@ -73,7 +73,7 @@ func imageResult(val string) bool {
 // value, or a legacy pre-#587 row whose value doesn't match the image
 // filename shape). Computes the row's value/PDF-ness once rather than
 // re-deriving them per candidate kind.
-func attachRowKind(row models.ResultRow) string {
+func attachRowKind(row records.ResultRow) string {
 	val := row.EffectiveValue()
 	if val == "" {
 		return ""
@@ -90,14 +90,14 @@ func attachRowKind(row models.ResultRow) string {
 
 // isAttachRow returns true for any row attachRowKind classifies as an image or file —
 // the gate for the main results table's thumbnail/link cell.
-func isAttachRow(row models.ResultRow) bool {
+func isAttachRow(row records.ResultRow) bool {
 	return attachRowKind(row) != ""
 }
 
 // splitAttachRows partitions a record's Level-0 result rows into the image
 // gallery and file-list rows shown on the record detail/print pages (#446).
 // Shared by RecordDetail and RecordPrint.
-func splitAttachRows(resultRows []models.ResultRow) (imageRows, fileRows []models.ResultRow) {
+func splitAttachRows(resultRows []records.ResultRow) (imageRows, fileRows []records.ResultRow) {
 	for _, row := range resultRows {
 		if row.Level != 0 {
 			continue

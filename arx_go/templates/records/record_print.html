@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="UTF-8">
-  <title>SN {{.Record.SerialNumber}} — {{.Record.SerialNumberPN}}</title>
+  <title>SN {{.Record.SerialNumber}} — {{.Record.SubjectPartNumber}}</title>
   <link rel="stylesheet" href="/static/shared/print.css">
   <style>
     .row-heading { background:#ddd; font-weight:700; }
@@ -28,13 +28,13 @@
     </div>
     <div class="doc-meta">
       <strong>SN: {{.Record.SerialNumber}}</strong><br>
-      {{if .Record.SerialNumberDesc}}<span style="font-size:9pt;">{{.Record.SerialNumberDesc}}</span><br>{{end}}
+      {{if .Record.SubjectPnDescription}}<span style="font-size:9pt;">{{.Record.SubjectPnDescription}}</span><br>{{end}}
       {{if .Record.IsLocked}}<span style="font-size:9pt; font-weight:700; color:#721c24;">LOCKED</span>{{end}}
     </div>
   </div>
 
   <div class="meta-strip">
-    <div class="cell"><label>Part Number</label><span>{{.Record.SerialNumberPN}}</span></div>
+    <div class="cell"><label>Part Number</label><span>{{.Record.SubjectPartNumber}}</span></div>
     <div class="cell"><label>Serial Number</label><span>{{.Record.SerialNumber}}</span></div>
     <div class="cell"><label>Date</label><span>{{if .Record.RecordDate}}{{formatDateTimeFull .Record.RecordDate}}{{else}}—{{end}}</span></div>
     <div class="cell"><label>Type</label><span>{{if .Record.RecordType}}{{.Record.RecordType}}{{else}}—{{end}}</span></div>

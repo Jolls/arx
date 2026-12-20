@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"arx/arx_go/models"
 	"arx/internal/attachments"
 	"arx/internal/contacts"
 	"arx/internal/docfiles"
@@ -80,11 +79,10 @@ func (h *Handler) SupplierDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var primaryAtt *models.SupplierAttachment
+	var primaryAtt *attachments.CompanyAttachment
 	if s.PrimaryAttachmentID != nil {
 		if a, err := h.attachments().GetCompanyAttachment(r.Context(), *s.PrimaryAttachmentID); err == nil {
-			primaryAtt = &models.SupplierAttachment{SupplierAttachmentID: a.ID, SupplierID: a.SupplierID,
-				FilePath: a.FilePath, Notes: a.Notes}
+			primaryAtt = &a
 		}
 	}
 
@@ -328,17 +326,14 @@ func (h *Handler) renderSupplierAttachments(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	rows, err := h.attachments().ListCompanyAttachments(r.Context(), s.ID)
+	atts, err := h.attachments().ListCompanyAttachments(r.Context(), s.ID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving attachments: "+err.Error())
 		return
 	}
 
-	var atts []models.SupplierAttachment
 	nextOrderID := 1
-	for _, row := range rows {
-		atts = append(atts, models.SupplierAttachment{SupplierAttachmentID: row.ID,
-			SupplierID: row.SupplierID, FilePath: row.FilePath, Notes: row.Notes, SortOrder: row.SortOrder})
+	for _, row := range atts {
 		if row.SortOrder != nil && *row.SortOrder+1 > nextOrderID {
 			nextOrderID = *row.SortOrder + 1
 		}
@@ -348,10 +343,10 @@ func (h *Handler) renderSupplierAttachments(w http.ResponseWriter, r *http.Reque
 	if editID == "" {
 		editID = attIDFromExtra(extra, "DuplicateWarning")
 	}
-	var editingAtt *models.SupplierAttachment
+	var editingAtt *attachments.CompanyAttachment
 	if editID != "" {
 		for i := range atts {
-			if strconv.Itoa(atts[i].SupplierAttachmentID) == editID {
+			if strconv.Itoa(atts[i].ID) == editID {
 				editingAtt = &atts[i]
 				break
 			}
