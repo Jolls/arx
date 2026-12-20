@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// PartUpdate error paths (#506): when partPageBase has already rendered an error page,
+// PartUpdate error paths (#506): when partTab has already rendered an error page,
 // the handler must not render part_edit.html onto the same response.
 
 func onePage(t *testing.T, label, body string) {
