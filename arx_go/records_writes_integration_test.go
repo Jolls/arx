@@ -201,11 +201,10 @@ func TestIntegration_RecordsWrites_CreateRecordMaterializes(t *testing.T) {
 	assertStatus(t, "CreateRecord missing form", wPost(h.CreateRecord, "/forms/x/records/new", url.Values{}, 2147483000), http.StatusNotFound)
 }
 
-// A form whose test_order or part description is NULL (pre-sqlc: scanned into a plain string, 500).
+// A form whose test_order is NULL (pre-sqlc: scanned into a plain string, 500).
 func TestIntegration_RecordsWrites_CreateRecordNullColumns(t *testing.T) {
 	h := liveHandler(t)
-	for _, q := range []string{`UPDATE form SET test_order=NULL WHERE id=$1`,
-		`UPDATE part SET description=NULL WHERE id=(SELECT part_number_id FROM form WHERE id=$1)`} {
+	for _, q := range []string{`UPDATE form SET test_order=NULL WHERE id=$1`} {
 		f := recForm(t, h)
 		repExec(t, h, q, f.formID)
 		rec := wPost(h.CreateRecord, "/forms/x/records/new", url.Values{"serial_number": {"N1"}}, f.formID)

@@ -2,8 +2,6 @@
 -- supplier_id = who the PO is sent to; receiver_id = bill-to / ship-to.
 -- PO numbers are auto-assigned via nextval('po_number_seq') (arx_go/pos.go,
 -- arx_go/rfq_bom.go).
--- po_count on company is a denormalized count maintained by a trigger
--- (SQL/triggers.sql).
 
 -- Sequence used to generate PO numbers.
 CREATE SEQUENCE IF NOT EXISTS po_number_seq AS integer START WITH 1 INCREMENT BY 1 NO CYCLE;
@@ -60,7 +58,7 @@ CREATE TABLE purchase_order (
 
   -- Notes & status
   notes                 TEXT,                            -- Prints on PO document.
-  internal_notes        TEXT           DEFAULT '',       -- Internal-only.
+  internal_notes        TEXT           NOT NULL DEFAULT '', -- Internal-only.
   is_active             BOOLEAN        DEFAULT TRUE,      -- Derived from status - do not set directly.
   status                VARCHAR(20)    DEFAULT 'draft' CONSTRAINT CK_purchase_order_status CHECK (status IN ('rfq','draft','open','sent','partially_received','closed','cancelled')),
   approval_status       VARCHAR(20)    DEFAULT 'not_submitted' CONSTRAINT CK_purchase_order_approval_status CHECK (approval_status IN ('not_submitted','pending','approved','rejected')),

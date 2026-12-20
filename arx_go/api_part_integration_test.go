@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// seedAPIParts inserts parts by part number with optional description/detail (nil → NULL) and
+// seedAPIParts inserts parts by part number with optional description/detail (nil → default '') and
 // returns their ids plus a cleanup that also clears their supplier_part/price rows.
 func seedAPIParts(t *testing.T, h *Handler, parts [][3]any) (ids []int, cleanup func()) {
 	t.Helper()
@@ -28,7 +28,14 @@ func seedAPIParts(t *testing.T, h *Handler, parts [][3]any) (ids []int, cleanup 
 		}
 	}
 	for _, p := range parts {
-		id, err := insertPart(ctx, h, partSeed{fmt.Sprint(p[0]), map[string]any{"description": p[1], "detail": p[2]}})
+		cols := map[string]any{}
+		if p[1] != nil {
+			cols["description"] = p[1]
+		}
+		if p[2] != nil {
+			cols["detail"] = p[2]
+		}
+		id, err := insertPart(ctx, h, partSeed{fmt.Sprint(p[0]), cols})
 		if err != nil {
 			cleanup()
 			t.Fatalf("seed part %v: %v", p[0], err)
@@ -59,7 +66,7 @@ func partSearch(t *testing.T, h *Handler, query string) (raw string, hits []part
 }
 
 // APIPartSearch matches part_number (case-insensitive substring) by default, description/detail
-// when by=desc, ordered by part_number; NULL description/detail come back as "".
+// when by=desc, ordered by part_number; blank description/detail come back as "".
 func TestIntegration_APIPartSearch(t *testing.T) {
 	h := liveHandler(t)
 	base, tok := smokeUniq("APS"), smokeUniq("dsc")

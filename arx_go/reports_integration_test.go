@@ -354,13 +354,6 @@ func TestIntegration_ActiveFormOptions(t *testing.T) {
 	buyPart, buyPN := repPart(t, h, "BUY")
 	addForm(buyPart, true)
 
-	// part.description is nullable; the picker used to swallow the per-row Scan error (`continue`),
-	// so a FORM part with a NULL description silently vanished from the list (#246).
-	nullDescPN := smokeUniq("RPT-ND")
-	nullDescPart := repInsert(t, h, `INSERT INTO part (part_number, description, revision, category) VALUES ($1,NULL,'A','FORM') RETURNING id`,
-		[]any{nullDescPN}, `DELETE FROM part WHERE id=$1`)
-	addForm(nullDescPart, true)
-
 	forms, err := h.reports().ActiveFormOptions(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -379,9 +372,6 @@ func TestIntegration_ActiveFormOptions(t *testing.T) {
 	if has(archivedFormPN) {
 		t.Error("archived form must not be listed")
 	}
-	if !has(nullDescPN) {
-		t.Error("a FORM part with a NULL description must still be listed")
-	}
 	if has(buyPN) {
 		t.Error("form on a non-FORM part must not be listed")
 	}
@@ -394,49 +384,6 @@ func TestIntegration_ActiveFormOptions(t *testing.T) {
 		assertStatus(t, c.name, rec, http.StatusOK)
 		if !strings.Contains(rec.Body.String(), "FORM-1001") {
 			t.Errorf("%s: body missing FORM-1001", c.name)
-		}
-	}
-}
-
-func TestIntegration_UtilitiesPOActiveDrift(t *testing.T) {
-	h := liveHandler(t)
-	co, _ := repCompany(t, h)
-	driftID, driftNum := repPO(t, h, co, strp("open"), boolp(false), nil)
-	_, okNum := repPO(t, h, co, strp("closed"), boolp(false), nil)
-
-	c, err := h.checkPOActiveDrift(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var hit *utilRow
-	for i := range c.Rows {
-		if c.Rows[i].Label == okNum {
-			t.Errorf("in-sync PO %s flagged: %+v", okNum, c.Rows[i])
-		}
-		if c.Rows[i].Label == driftNum {
-			hit = &c.Rows[i]
-		}
-	}
-	if hit == nil || hit.URL != fmt.Sprintf("/po/%d", driftID) ||
-		hit.Detail != `status "open" implies is_active=true, but stored value is false` {
-		t.Errorf("drift row = %+v", hit)
-	}
-}
-
-// A legacy PO with NULL status/is_active (both columns are nullable) used to abort the whole
-// drift check on the row scan (#246); NULL now reads as an empty status / false and the check completes.
-func TestIntegration_UtilitiesPOActiveDriftNullStatus(t *testing.T) {
-	h := liveHandler(t)
-	co, _ := repCompany(t, h)
-	_, num := repPO(t, h, co, nil, nil, nil)
-
-	c, err := h.checkPOActiveDrift(context.Background())
-	if err != nil {
-		t.Fatalf("a NULL-status PO must not abort the check: %v", err)
-	}
-	for _, r := range c.Rows {
-		if r.Label == num {
-			t.Errorf("NULL status/is_active reads as ''/false, which is in sync; flagged: %+v", r)
 		}
 	}
 }
@@ -1042,7 +989,7 @@ func TestIntegration_UtilitiesChecksRun(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 	for _, check := range []func(context.Context) (utilCheck, error){
-		h.checkDeadLinks, h.checkSoftDeletedAttachmentPointers, h.checkPOActiveDrift,
+		h.checkDeadLinks, h.checkSoftDeletedAttachmentPointers,
 	} {
 		if c, err := check(ctx); err != nil {
 			t.Errorf("%s: %v", c.Title, err)

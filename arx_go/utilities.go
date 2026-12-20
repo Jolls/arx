@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"os"
 	"strconv"
@@ -45,7 +44,6 @@ func (h *Handler) UtilitiesReport(w http.ResponseWriter, r *http.Request) {
 	}
 	add(h.checkDeadLinks(ctx))
 	add(h.checkSoftDeletedAttachmentPointers(ctx))
-	add(h.checkPOActiveDrift(ctx))
 
 	h.render(w, r, "settings/utilities.html", map[string]any{
 		"ActiveTab": "settings",
@@ -158,27 +156,5 @@ func (h *Handler) checkSoftDeletedAttachmentPointers(ctx context.Context) (utilC
 	}
 	flag(companies, "/supplier/")
 
-	return check, nil
-}
-
-// checkPOActiveDrift flags POs whose is_active flag disagrees with what status
-// implies. status is authoritative; CreatePO/SetPOStatus derive is_active from it,
-// so this only finds rows written before that (older exes, hand edits).
-func (h *Handler) checkPOActiveDrift(ctx context.Context) (utilCheck, error) {
-	check := utilCheck{
-		Title: "Purchase order is_active drift",
-		Desc:  "POs whose is_active flag disagrees with their status. status is authoritative; is_active should be kept in sync by the app.",
-	}
-	pos, err := h.reports().POActiveDrift(ctx)
-	if err != nil {
-		return check, err
-	}
-	for _, po := range pos {
-		check.Rows = append(check.Rows, utilRow{
-			Label:  po.Number,
-			Detail: fmt.Sprintf("status %q implies is_active=%v, but stored value is %v", po.Status, !po.IsActive, po.IsActive),
-			URL:    fmt.Sprintf("/po/%d", po.ID),
-		})
-	}
 	return check, nil
 }

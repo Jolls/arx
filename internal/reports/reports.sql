@@ -79,7 +79,7 @@ ORDER BY (stock_on_hand - reorder_min) ASC LIMIT sqlc.arg(row_limit)::int;
 
 -- name: ListRecentModifiedParts :many
 -- The IS NOT NULL filter makes the ::date cast yield a plain time.Time.
-SELECT id, part_number, COALESCE(description, '') AS description, modified_date::date AS modified_date
+SELECT id, part_number, description, modified_date::date AS modified_date
 FROM part WHERE modified_date IS NOT NULL ORDER BY modified_date DESC LIMIT sqlc.arg(row_limit)::int;
 
 -- name: ListRecentPOEvents :many
@@ -163,27 +163,27 @@ END;
 -- ── Data-quality gaps ──────────────────────────────────────────────────────────
 
 -- name: ListPartsNoAttachments :many
-SELECT part_number, COALESCE(description, '') AS description, COALESCE(category, '') AS category
+SELECT part_number, description, COALESCE(category, '') AS category
 FROM part p
 WHERE is_active = TRUE AND category IN ('BUY','ASM','DWG')
   AND NOT EXISTS (SELECT 1 FROM part_attachment f WHERE f.part_id = p.id AND f.is_active)
 ORDER BY part_number ASC;
 
 -- name: ListPartsMissingDefaultSupplier :many
-SELECT part_number, COALESCE(description, '') AS description, COALESCE(category, '') AS category
+SELECT part_number, description, COALESCE(category, '') AS category
 FROM part
 WHERE is_active = TRUE AND category = 'BUY' AND default_supplier_id IS NULL
 ORDER BY part_number ASC;
 
 -- name: ListPartsStaleRollup :many
 -- Never rolled up: NULL-only, no age threshold.
-SELECT part_number, COALESCE(description, '') AS description, COALESCE(category, '') AS category
+SELECT part_number, description, COALESCE(category, '') AS category
 FROM part
 WHERE is_active = TRUE AND (last_rollup_cost IS NULL OR last_rollup_at IS NULL)
 ORDER BY part_number ASC;
 
 -- name: ListActiveFormOptions :many
-SELECT f.id, pn.part_number, COALESCE(pn.description, '') AS description
+SELECT f.id, pn.part_number, pn.description
 FROM form f
 JOIN part pn ON f.part_number_id = pn.id
 WHERE pn.category = 'FORM' AND pn.is_active = TRUE AND f.is_active = TRUE
@@ -210,12 +210,3 @@ WHERE p.primary_attachment_id > 0 AND f.is_active = FALSE;
 SELECT c.id, c.name AS label
 FROM company c JOIN company_attachment a ON a.supplier_attachment_id = c.primary_attachment_id
 WHERE c.primary_attachment_id > 0 AND a.is_active = FALSE;
-
--- name: ListPOActiveDrift :many
--- POs whose stored is_active disagrees with the value CreatePO/SetPOStatus derive from status
--- (same status list as purchasing.sql). Catches rows written before that, by older exes or by hand.
--- status and is_active are nullable on legacy rows: NULL reads as '' / FALSE rather than
--- aborting the whole check (#246).
-SELECT id, number, COALESCE(status, '') AS status, COALESCE(is_active, FALSE) AS is_active
-FROM purchase_order
-WHERE COALESCE(is_active, FALSE) <> (COALESCE(status, '') IN ('rfq', 'draft', 'open', 'sent', 'partially_received'));

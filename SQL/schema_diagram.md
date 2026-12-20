@@ -25,8 +25,6 @@ erDiagram
         bit     is_active
         bit     is_supplier
         bit     is_manufacturer
-        int     supplier_part_count   "denormalized, trigger-maintained"
-        int     po_count              "denormalized, trigger-maintained"
         varchar supplier_code
         int     default_contact       FK
         int     primary_attachment_id FK
@@ -65,8 +63,6 @@ erDiagram
         int     price_id              FK "active price"
         int     default_supplier_id   FK "preferred supplier; feeds cost rollup"
         int     uom_id                FK
-        int     attachment_count      "denormalized, trigger-maintained"
-        int     po_line_count         "denormalized, trigger-maintained"
         decimal stock_on_hand         "cached SUM(inventory_transaction.qty)"
         decimal reorder_min
         varchar tracking_mode         "none/lot/serial/lot_serial"
@@ -489,10 +485,6 @@ erDiagram
   have no foreign key relationships to other tables (`part_attachment.category` and
   `users.default_po_contact_id`/`default_po_receiver_id` are plain values, not FKs).
   `schema_migrations` (the migration ledger) is omitted from all diagrams.
-- Denormalized/trigger-maintained columns (`company.supplier_part_count`/`po_count`,
-  `part.attachment_count`/`po_line_count`) are recalculated by triggers in
-  `SQL/triggers.sql` — never updated directly in application code. The app no longer
-  reads them (it counts live); they go in #526.
 - Per-table column semantics, trigger side-effects, and full DDL live in `SQL/SCHEMA.md`
   and `SQL/*.sql`.
 

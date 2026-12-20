@@ -27,7 +27,7 @@ type poFixture struct {
 	CoName         string
 	ConDName       string
 	ConOName       string
-	P1, P2         int // P1: revision C, lot-tracked, primary attachment; P2: NULL revision
+	P1, P2         int // P1: revision C, lot-tracked, primary attachment; P2: blank revision
 	PN1, PN2       string
 	Att            int
 	Full, Bare     string
@@ -100,7 +100,7 @@ func seedPOFixture(t *testing.T, h *Handler) (f poFixture, cleanup func()) {
 	}
 	part(&f.P1, partSeed{f.PN1, map[string]any{"description": "p1", "revision": "C", "category": "BUY", "tracking_mode": "lot"}})
 	partIDs = append(partIDs, f.P1)
-	part(&f.P2, partSeed{f.PN2, map[string]any{"description": "p2", "revision": nil, "category": "BUY"}})
+	part(&f.P2, partSeed{f.PN2, map[string]any{"description": "p2", "revision": "", "category": "BUY"}})
 	partIDs = append(partIDs, f.P2)
 	scan(&f.Att, `INSERT INTO part_attachment (part_id, file_name, category, is_active) VALUES ($1,'LOCAL:itest\pr-dwg.pdf','Drawing',TRUE) RETURNING id`,
 		f.P1)
@@ -124,7 +124,7 @@ func seedPOFixture(t *testing.T, h *Handler) (f poFixture, cleanup func()) {
 		f.Full, f.Co, f.CoName, f.ConO, f.ConD)
 	poIDs = append(poIDs, f.FullID)
 	scan(&f.BareID, `INSERT INTO purchase_order (number, supplier_id, status, approval_status, is_active, internal_notes, date_modified)
-		VALUES ($1,$2,NULL,NULL,NULL,NULL,NULL) RETURNING id`, f.Bare, f.Co)
+		VALUES ($1,$2,NULL,NULL,NULL,'',NULL) RETURNING id`, f.Bare, f.Co)
 	poIDs = append(poIDs, f.BareID)
 
 	// Lines, inserted out of line order. 1: linked vendor PN, price covered (pack 10 <= qty 10);
@@ -516,7 +516,7 @@ func TestIntegration_POReads_ApplyPODefaults(t *testing.T) {
 	}
 }
 
-// resolvePolRev: the form value wins; otherwise the part's revision, "" when unknown or NULL.
+// resolvePolRev: the form value wins; otherwise the part's revision, "" when unknown.
 func TestIntegration_POReads_ResolvePolRev(t *testing.T) {
 	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)

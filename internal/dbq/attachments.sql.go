@@ -680,7 +680,7 @@ func (q *Queries) UpdatePartAttachmentFile(ctx context.Context, arg UpdatePartAt
 const whereUsed = `-- name: WhereUsed :many
 
 SELECT 'part'::text AS kind, p.id AS owner_id, COALESCE(p.part_number, '') AS code,
-       COALESCE(p.description, '') AS label
+       p.description AS label
 FROM part_attachment fa JOIN part p ON p.id = fa.part_id
 WHERE fa.is_active = TRUE AND fa.file_name = $1::text
 UNION ALL
