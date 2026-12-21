@@ -16,6 +16,7 @@ CREATE TABLE users (
     accent_color  VARCHAR(20)  NULL,                   -- per-user UI accent theme key (#537).
     default_route VARCHAR(255) NULL,                   -- per-user landing page after login (#282).
     timezone      VARCHAR(64) NOT NULL DEFAULT 'America/Los_Angeles',  -- per-user IANA timezone for calendar-day bucketing of UTC audit timestamps (#847).
+    session_epoch INTEGER      NOT NULL DEFAULT 0,      -- incremented by admin password reset / toggle-active; sessions stamped with an older value are logged out (#573).
     created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
     CONSTRAINT UQ_users_username UNIQUE (username)

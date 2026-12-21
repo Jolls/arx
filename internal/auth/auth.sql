@@ -1,15 +1,15 @@
 -- users: accounts, admin toggles and per-user preferences (#190, #251, #247). Sessions and CSRF live
--- in the signed cookie, not the DB, so this is the whole auth data layer. Password hashing and
+-- in the signed cookie; users.session_epoch (#573) lets a reset or deactivation end them. Password hashing and
 -- checking live in auth.Service (#513); these queries only store and return hashes.
 
 -- name: GetActiveUserByID :one
 SELECT id, username, display_name, can_approve_po, can_approve_records, is_admin,
        default_po_contact_id, default_po_receiver_id,
-       COALESCE(accent_color, '') AS accent_color, COALESCE(default_route, '') AS default_route, timezone
+       COALESCE(accent_color, '') AS accent_color, COALESCE(default_route, '') AS default_route, timezone, session_epoch
 FROM users WHERE id = sqlc.arg(id)::int AND is_active = TRUE;
 
 -- name: GetActiveUserByUsername :one
-SELECT id, username, display_name, password_hash, COALESCE(default_route, '') AS default_route
+SELECT id, username, display_name, password_hash, COALESCE(default_route, '') AS default_route, session_epoch
 FROM users WHERE username = sqlc.arg(username)::text AND is_active = TRUE;
 
 -- name: CountActiveUsers :one
@@ -23,11 +23,13 @@ VALUES (sqlc.arg(username), sqlc.arg(display_name), sqlc.arg(password_hash), sql
 SELECT id, username, display_name, is_active, can_approve_po, can_approve_records, is_admin
 FROM users ORDER BY username;
 
--- name: SetUserPassword :exec
-UPDATE users SET password_hash = sqlc.arg(password_hash), updated_at = CURRENT_TIMESTAMP WHERE id = sqlc.arg(id)::int;
+-- name: SetUserPassword :one
+UPDATE users SET password_hash = sqlc.arg(password_hash), session_epoch = session_epoch + 1, updated_at = CURRENT_TIMESTAMP
+WHERE id = sqlc.arg(id)::int
+RETURNING session_epoch;
 
 -- name: ToggleUserActive :exec
-UPDATE users SET is_active = NOT is_active, updated_at = CURRENT_TIMESTAMP WHERE id = sqlc.arg(id)::int;
+UPDATE users SET is_active = NOT is_active, session_epoch = session_epoch + 1, updated_at = CURRENT_TIMESTAMP WHERE id = sqlc.arg(id)::int;
 
 -- name: ToggleUserApprovePO :exec
 UPDATE users SET can_approve_po = NOT can_approve_po, updated_at = CURRENT_TIMESTAMP WHERE id = sqlc.arg(id)::int;

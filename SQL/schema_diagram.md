@@ -392,6 +392,7 @@ erDiagram
         varchar accent_color
         varchar default_route
         varchar timezone
+        int     session_epoch
     }
 
     %% ===== Relationships: companies & contacts =====

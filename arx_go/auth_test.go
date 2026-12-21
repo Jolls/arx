@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -300,5 +301,130 @@ func TestLogout_ClearsSessionAndRedirects(t *testing.T) {
 	checkSess := h.session(checkReq)
 	if _, ok := checkSess.Values["user_id"]; ok {
 		t.Error("user_id still present in session after Logout")
+	}
+}
+
+// sessionCookies saves vals into a fresh session and returns the cookies to replay.
+func sessionCookies(t *testing.T, h *Handler, vals map[string]any) []*http.Cookie {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	sess := h.session(req)
+	for k, v := range vals {
+		sess.Values[k] = v
+	}
+	if err := sess.Save(req, rec); err != nil {
+		t.Fatalf("save session: %v", err)
+	}
+	return rec.Result().Cookies()
+}
+
+// sessionValues decodes the session carried by cookies.
+func sessionValues(h *Handler, cookies []*http.Cookie) map[any]any {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	return h.session(req).Values
+}
+
+// A failed reset neither evicts the target's cached user nor writes a session cookie (#573).
+func TestSettingsUsersResetPassword_FailureKeepsCacheAndSession(t *testing.T) {
+	for _, target := range []int{5, 6} {
+		h := closedDBHandler()
+		h.userCache[target] = &userCacheEntry{user: &User{ID: target}, expires: time.Now().Add(time.Minute)}
+		req := httptest.NewRequest(http.MethodPost, "/settings/users/x/password", strings.NewReader("password=new-pw"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.SetPathValue("userID", strconv.Itoa(target))
+		req = req.WithContext(context.WithValue(req.Context(), ctxUserKey, &User{ID: 5, IsAdmin: true}))
+		rec := httptest.NewRecorder()
+		h.SettingsUsersResetPassword(rec, req)
+
+		assertRedirect(t, rec, "/settings?tab=users&error=could+not+reset+password")
+		if h.userCache[target] == nil {
+			t.Errorf("target %d: cache entry evicted after a failed reset", target)
+		}
+		if n := len(rec.Result().Cookies()); n != 0 {
+			t.Errorf("target %d: %d cookies written after a failed reset, want 0", target, n)
+		}
+	}
+}
+
+// A cookie whose stamped epoch differs from the user's session_epoch is logged out (#573).
+func TestWithUser_EpochMismatchLogsOut(t *testing.T) {
+	cases := []struct {
+		name           string
+		cookieEpoch    int
+		setCookieEpoch bool
+		cachedEpoch    int
+		wantUser       bool
+	}{
+		{"no cookie epoch, user bumped", 0, false, 1, false},
+		{"cookie older than user", 1, true, 2, false},
+		{"match", 3, true, 3, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := testHandlerWithDB()
+			h.userCache[7] = &userCacheEntry{user: &User{ID: 7, SessionEpoch: c.cachedEpoch}, expires: time.Now().Add(time.Minute)}
+			vals := map[string]any{"user_id": 7, "last_activity": time.Now().Unix()}
+			if c.setCookieEpoch {
+				vals["session_epoch"] = c.cookieEpoch
+			}
+			req := httptest.NewRequest(http.MethodGet, "/part/1", nil)
+			for _, ck := range sessionCookies(t, h, vals) {
+				req.AddCookie(ck)
+			}
+			rec := httptest.NewRecorder()
+			r2, u := h.withUser(rec, req)
+
+			if c.wantUser {
+				if u == nil || u.ID != 7 {
+					t.Fatalf("user = %+v, want ID 7", u)
+				}
+				return
+			}
+			if u != nil {
+				t.Fatalf("user = %+v, want nil (epoch mismatch should log out)", u)
+			}
+			if r2 != req {
+				t.Error("request was replaced; expected the original request back on logout")
+			}
+			if _, ok := sessionValues(h, rec.Result().Cookies())["user_id"]; ok {
+				t.Error("user_id still present in the saved session after epoch-mismatch logout")
+			}
+		})
+	}
+}
+
+// A cookie newer than the cached entry means the cache is stale: withUser evicts it and re-reads
+// synchronously instead of logging out on the cached value (#573). With the DB unreachable the
+// re-read fails, so the session is treated as logged out.
+func TestWithUser_CookieNewerThanCacheRereads(t *testing.T) {
+	h := closedDBHandler()
+	h.userCache[7] = &userCacheEntry{user: &User{ID: 7, SessionEpoch: 1}, expires: time.Now().Add(time.Minute)}
+	req := httptest.NewRequest(http.MethodGet, "/part/1", nil)
+	for _, ck := range sessionCookies(t, h, map[string]any{"user_id": 7, "last_activity": time.Now().Unix(), "session_epoch": 2}) {
+		req.AddCookie(ck)
+	}
+	_, u := h.withUser(httptest.NewRecorder(), req)
+	if u != nil {
+		t.Errorf("user = %+v, want nil (re-read failed)", u)
+	}
+	if h.userCache[7] != nil {
+		t.Error("stale cache entry kept; want it evicted for a synchronous re-read")
+	}
+}
+
+// Login stamps the user's epoch into the session as an int (#573).
+func TestSaveSessionUser_StampsEpoch(t *testing.T) {
+	h := testHandler()
+	req := httptest.NewRequest(http.MethodPost, "/login", nil)
+	rec := httptest.NewRecorder()
+	h.saveSessionUser(rec, req, &User{ID: 7, SessionEpoch: 3})
+
+	got, ok := sessionValues(h, rec.Result().Cookies())["session_epoch"].(int)
+	if !ok || got != 3 {
+		t.Errorf("session_epoch = %v (int ok=%v), want 3", got, ok)
 	}
 }
