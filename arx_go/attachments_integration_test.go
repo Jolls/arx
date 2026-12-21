@@ -7,11 +7,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"html"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -877,6 +880,137 @@ func TestIntegration_AttachmentCreateEmptyFileNameNoop(t *testing.T) {
 	if countAfter != countBefore {
 		t.Errorf("part_attachment count after empty-FILFileName post = %d, want %d (no row inserted)", countAfter, countBefore)
 	}
+}
+
+// TestIntegration_DiscardImportOnlyIssuedName exercises (#572): Cancel on a
+// duplicate-hash warning deletes only an imported file the server issued for a
+// warning. A forged discard_import naming another unlinked file under the root
+// must leave it on disk, for both the part and supplier flows.
+func TestIntegration_DiscardImportOnlyIssuedName(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	discardRe := regexp.MustCompile(`name="discard_import" value="([^"]+)"`)
+
+	// run uploads one body three times through create, so two duplicate
+	// warnings are open at once (as in two tabs), then posts a forged Cancel
+	// and both real ones, carrying the session cookie throughout. It returns
+	// the uploaded bytes.
+	run := func(t *testing.T, root string, create http.HandlerFunc, target string, ownerID int, vals url.Values) []byte {
+		body := []byte("itest-572-" + strconv.FormatInt(time.Now().UnixNano(), 10))
+		var cookies []*http.Cookie
+		do := func(req *http.Request) *httptest.ResponseRecorder {
+			for _, c := range cookies {
+				req.AddCookie(c)
+			}
+			rec := httptest.NewRecorder()
+			create(rec, withID(req, ownerID))
+			if cs := rec.Result().Cookies(); len(cs) > 0 {
+				cookies = cs
+			}
+			return rec
+		}
+		upload := func(category string) *httptest.ResponseRecorder {
+			v := url.Values{}
+			maps.Copy(v, vals)
+			if category != "" {
+				v.Set("category", category) // part flow: a different generated name, so no import collision
+			}
+			return do(postMultipart(t, target, v, "upload_file", "a.txt", body))
+		}
+		pathOf := func(link string) string { return filepath.Join(root, urlutil.StripLocalPrefix(link)) }
+		cancel := func(link string) {
+			assert302(t, "Cancel "+link, do(postForm(target, url.Values{"discard_import": {link}})))
+		}
+
+		assert302(t, "first upload", upload(""))
+		var issued []string
+		for _, cat := range []string{"itest-572-dup1", "itest-572-dup2"} {
+			rec := upload(cat)
+			assertStatus(t, "duplicate upload", rec, http.StatusOK)
+			m := discardRe.FindStringSubmatch(rec.Body.String())
+			if m == nil {
+				t.Fatalf("no discard_import field in warning page: %s", rec.Body.String())
+			}
+			issued = append(issued, html.UnescapeString(m[1]))
+		}
+
+		victim := filepath.Join(root, "victim.txt")
+		if err := os.WriteFile(victim, []byte("keep"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		cancel("LOCAL:victim.txt")
+		if _, err := os.Stat(victim); err != nil {
+			t.Errorf("forged discard_import removed an unlinked file: %v", err)
+		}
+		for _, link := range issued {
+			if _, err := os.Stat(pathOf(link)); err != nil {
+				t.Errorf("forged discard_import removed pending import %s: %v", link, err)
+			}
+		}
+
+		for _, link := range issued {
+			cancel(link)
+			if _, err := os.Stat(pathOf(link)); !os.IsNotExist(err) {
+				t.Errorf("real Cancel left imported file %s, stat err = %v", link, err)
+			}
+		}
+		return body
+	}
+
+	t.Run("part", func(t *testing.T) {
+		root := tempDocControlRoot(t, h)
+		partID, _, cleanup := seedThrowawayPart(t, h, ctx, "572")
+		defer cleanup()
+		defer deletePartAttachments(ctx, h, partID)
+		target := fmt.Sprintf("/part/%d/attachments", partID)
+		body := run(t, root, h.PartAttachmentCreate, target, partID,
+			url.Values{"FILPNRev": {"A"}, "category": {"itest-572"}})
+
+		// A dummy upload sent with link_existing=1 links a file already on
+		// disk; its warning must not make that file discardable.
+		const name = "linked-victim.txt"
+		victim := filepath.Join(root, name)
+		if err := os.WriteFile(victim, body, 0644); err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		h.PartAttachmentCreate(rec, withID(postMultipart(t, target, url.Values{"FILPNRev": {"A"}, "category": {"itest-572-link"},
+			"link_existing": {"1"}, "link_name": {name}}, "upload_file", "dummy.txt", []byte("dummy")), partID))
+		assertStatus(t, "link_existing duplicate", rec, http.StatusOK)
+		if discardRe.MatchString(rec.Body.String()) {
+			t.Error("warning for a link_existing post offers discard_import")
+		}
+		req := postForm(target, url.Values{"discard_import": {"LOCAL:" + name}})
+		for _, c := range rec.Result().Cookies() {
+			req.AddCookie(c)
+		}
+		rec = httptest.NewRecorder()
+		h.PartAttachmentCreate(rec, withID(req, partID))
+		assert302(t, "Cancel link_existing", rec)
+		if _, err := os.Stat(victim); err != nil {
+			t.Errorf("Cancel after link_existing removed the linked file: %v", err)
+		}
+	})
+
+	t.Run("supplier", func(t *testing.T) {
+		root := t.TempDir()
+		prev := h.cfg().SupplierFilesRoot
+		h.cfg().SupplierFilesRoot = root
+		defer func() { h.cfg().SupplierFilesRoot = prev }()
+		var supplierID int
+		if err := h.queryRowContext(ctx,
+			`INSERT INTO company (name, is_active) VALUES ($1,TRUE) RETURNING id`,
+			"ITEST-572-"+strconv.FormatInt(time.Now().UnixNano(), 10),
+		).Scan(&supplierID); err != nil {
+			t.Fatalf("seed company: %v", err)
+		}
+		defer func() {
+			_, _ = h.execContext(ctx, `UPDATE company SET primary_attachment_id=NULL WHERE id=$1`, supplierID)
+			_, _ = h.execContext(ctx, `DELETE FROM company_attachment WHERE supplier_id=$1`, supplierID)
+			_, _ = h.execContext(ctx, `DELETE FROM company WHERE id=$1`, supplierID)
+		}()
+		run(t, root, h.SupplierAttachmentCreate, fmt.Sprintf("/supplier/%d/attachments", supplierID), supplierID, url.Values{})
+	})
 }
 
 // TestIntegration_DeleteAttachmentFileIfUnshared exercises the shared-attachment

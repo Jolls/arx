@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.162] - 2026-12-20
+### Security
+- Cancel on the duplicate-attachment warning deletes only a file the upload itself copied in, recorded in the session when the warning renders; a forged `discard_import` naming any other unlinked file under the Doc Control or supplier root is ignored, and attachment file deletes do nothing when no root is configured instead of resolving against the working directory ([#572](https://github.com/Jolls/arx/issues/572))
+
 ## [0.8.161] - 2026-12-20
 ### Changed
 - Docs brought in line with the code after the [#505](https://github.com/Jolls/arx/issues/505) epic: CLAUDE.md's `internal/` package list, plus stale identifiers in `SQL/SCHEMA.md`, `docs/conventions.md` and one test comment ([#505](https://github.com/Jolls/arx/issues/505))
