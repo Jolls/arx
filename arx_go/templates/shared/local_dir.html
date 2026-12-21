@@ -71,8 +71,8 @@
         </table>
     </div>
     <p class="table-footer-note">
-        {{len .Entries}} items ({{.NumDirs}} folder{{if ne .NumDirs 1}}s{{end}},
-        {{.NumFiles}} file{{if ne .NumFiles 1}}s{{end}})
+        {{len .Entries}} items ({{plural .NumDirs "folder"}},
+        {{plural .NumFiles "file"}})
     </p>
     {{else}}
     <p class="text-body-secondary" style="font-style:italic;">This folder is empty.</p>

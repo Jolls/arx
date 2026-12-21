@@ -1,11 +1,5 @@
 {{define "content"}}
-<nav aria-label="breadcrumb" class="mb-3">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="/parts">Parts</a></li>
-        <li class="breadcrumb-item"><a href="/part/{{.Part.ID}}/lots">{{.Part.PartNumber}} Lots</a></li>
-        <li class="breadcrumb-item active">Lot {{.Lot.LotNumber}}</li>
-    </ol>
-</nav>
+{{template "breadcrumb" (crumbs "Parts" "/parts" (printf "%s Lots" .Part.PartNumber) (printf "/part/%d/lots" .Part.ID) (printf "Lot %s" .Lot.LotNumber))}}
 <div class="content">
     {{template "part_detail_tabs" .}}
 

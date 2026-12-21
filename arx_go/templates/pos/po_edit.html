@@ -95,7 +95,7 @@
                         {{end}}
                     </select>
                     <input type="hidden" id="supplier_contact_id" name="supplier_contact_id"
-                           value="{{if .PO.SupplierContactID}}{{derefInt .PO.SupplierContactID}}{{end}}">
+                           value="{{intOrBlank .PO.SupplierContactID}}">
                 </div>
                 <div class="detail-row">
                     <label class="form-label">Email</label>
@@ -140,7 +140,7 @@
                                data-typeahead="supplier" data-typeahead-id="receiver_id"
                                value="{{.PO.ReceiverName}}" placeholder="Required — type to search…" autocomplete="off">
                         <input type="hidden" id="receiver_id" name="receiver_id"
-                               value="{{if .PO.ReceiverID}}{{derefInt .PO.ReceiverID}}{{end}}">
+                               value="{{intOrBlank .PO.ReceiverID}}">
                     </div>
                 </div>
                 <div class="detail-row">
@@ -157,7 +157,7 @@
                         {{end}}
                     </select>
                     <input type="hidden" id="receiver_contact_id" name="receiver_contact_id"
-                           value="{{if .PO.ReceiverContactID}}{{derefInt .PO.ReceiverContactID}}{{end}}">
+                           value="{{intOrBlank .PO.ReceiverContactID}}">
                 </div>
                 <div class="detail-row">
                     <label class="form-label">Email</label>
@@ -295,7 +295,7 @@
                             <td><input type="text"   name="new_pol[dup{{$i}}][VendorPN]" value="{{$item.VendorPartNumber}}" class="form-control form-control-sm"></td>
                             <td><input type="number" step="any" name="new_pol[dup{{$i}}][POLQty]" value="{{printf "%g" $item.Qty}}" class="form-control form-control-sm text-end"></td>
                             <td><input type="number" step="any" name="new_pol[dup{{$i}}][POLCost]" value="{{printf "%g" $item.UnitCost}}" class="form-control form-control-sm text-end"></td>
-                            <td><input type="number" name="new_pol[dup{{$i}}][POLPNID]" value="{{if $item.PartID}}{{derefInt $item.PartID}}{{end}}" class="form-control form-control-sm"></td>
+                            <td><input type="number" name="new_pol[dup{{$i}}][POLPNID]" value="{{intOrBlank $item.PartID}}" class="form-control form-control-sm"></td>
                             <td class="text-center">
                                 <button type="button" class="btn btn-sm btn-outline-danger px-1 py-0 lh-1" onclick="this.closest('tr').remove(); formDirty = true;" title="Remove">&#215;</button>
                             </td>
@@ -311,7 +311,7 @@
                             <td><input type="text"   name="pol[{{.ID}}][VendorPN]" value="{{.VendorPartNumber}}" class="form-control form-control-sm"></td>
                             <td><input type="number" step="any" name="pol[{{.ID}}][POLQty]" value="{{printf "%g" .Qty}}" class="form-control form-control-sm text-end"></td>
                             <td><input type="number" step="any" name="pol[{{.ID}}][POLCost]" value="{{printf "%g" .UnitCost}}" class="form-control form-control-sm text-end"></td>
-                            <td><input type="number" name="pol[{{.ID}}][POLPNID]" value="{{if .PartID}}{{derefInt .PartID}}{{end}}" class="form-control form-control-sm"></td>
+                            <td><input type="number" name="pol[{{.ID}}][POLPNID]" value="{{intOrBlank .PartID}}" class="form-control form-control-sm"></td>
                             <td class="text-center">
                                 <button type="button" class="btn btn-sm btn-outline-danger px-1 py-0 lh-1"
                                         onclick="removeExistingLine(this,'{{.ID}}')" title="Remove">&#215;</button>

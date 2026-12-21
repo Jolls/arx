@@ -93,7 +93,7 @@
             </tfoot>
         </table>
     </div>
-    <p class="table-footer-note">{{len .BOMItems}} component{{if ne (len .BOMItems) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .BOMItems) "component"}}</p>
     {{else}}
     <p class="no-results">No BOM data found for this part.</p>
     {{end}}

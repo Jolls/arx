@@ -86,15 +86,7 @@ func attachStepRow(filename string) records.ResultRow {
 // regex instead of the pf_type="attach"-aware classification, so it falls through to plain text.
 func TestRecordsShowMainCell_AttachStepNonMatchingSerial(t *testing.T) {
 	row := attachStepRow("SN my serial_rID-7_tID-9.png")
-	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, "templates/shared/audit_log.html", "templates/records/records_show.html")
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	var buf strings.Builder
-	if err := tmpl.ExecuteTemplate(&buf, "content", minimalRecordsShowData(row)); err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	out := buf.String()
+	out := executeKeyed(t, "layout:records/records_show.html", "content", minimalRecordsShowData(row))
 	if !strings.Contains(out, "img-hover-wrap") {
 		t.Errorf("main cell for attach-step image with non-matching serial missing thumbnail markup; got:\n%s", out)
 	}
@@ -149,15 +141,7 @@ func TestRecordPrintMainCell_AttachStepPDFNonMatchingSerial(t *testing.T) {
 // collapse link to the end), whitespace-collapsed.
 func auditLogTail(t *testing.T, data map[string]any) string {
 	t.Helper()
-	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, "templates/shared/audit_log.html", "templates/records/records_show.html")
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	var buf strings.Builder
-	if err := tmpl.ExecuteTemplate(&buf, "content", data); err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	out := buf.String()
+	out := executeKeyed(t, "layout:records/records_show.html", "content", data)
 	i := strings.Index(out, `href="#auditLog"`)
 	if i < 0 {
 		t.Fatalf("no audit log in output:\n%s", out)
@@ -258,15 +242,7 @@ func TestRecordsShowMainCell_LegacyNonAttachRowStillRenders(t *testing.T) {
 		Step:   &records.TestStep{PFType: ""},
 		Result: &records.TestResult{Result: "SN-123_rID-4_tID-5.png"},
 	}
-	tmpl, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, "templates/shared/audit_log.html", "templates/records/records_show.html")
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	var buf strings.Builder
-	if err := tmpl.ExecuteTemplate(&buf, "content", minimalRecordsShowData(row)); err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	out := buf.String()
+	out := executeKeyed(t, "layout:records/records_show.html", "content", minimalRecordsShowData(row))
 	if !strings.Contains(out, "img-hover-wrap") {
 		t.Errorf("main cell for legacy non-attach row matching imageResultRe lost its thumbnail markup; got:\n%s", out)
 	}

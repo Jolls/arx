@@ -1,10 +1,5 @@
 {{define "content"}}
-<nav aria-label="breadcrumb" class="mb-3">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="/suppliers">Vendors</a></li>
-        <li class="breadcrumb-item active">{{.Supplier.Name}}</li>
-    </ol>
-</nav>
+{{template "breadcrumb" (crumbs "Vendors" "/suppliers" .Supplier.Name)}}
 <div class="content">
     {{template "supplier_detail_tabs" .}}
 
@@ -22,7 +17,7 @@
             <tbody>
                 {{range .Orders}}
                 <tr>
-                    <td>{{if .DateOrdered}}{{formatDate .DateOrdered}}{{else}}—{{end}}</td>
+                    <td>{{orDash .DateOrdered}}</td>
                     <td><a href="/po/{{.Number}}" class="part-number-link" data-popout-url="/popout/po/{{.Number}}">{{.Number}}</a></td>
                     <td style="text-align:right;">${{printf "%.2f" .Total}}</td>
                     <td>{{template "po_status_badge" .Status}}</td>
@@ -31,7 +26,7 @@
             </tbody>
         </table>
     </div>
-    <p class="table-footer-note">{{len .Orders}} order{{if ne (len .Orders) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .Orders) "order"}}</p>
     {{else}}
     <p class="no-results">No purchase order history found for this vendor.</p>
     {{end}}

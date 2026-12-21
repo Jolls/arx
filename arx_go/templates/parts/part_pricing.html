@@ -79,7 +79,7 @@
         </div>
     </div>
     {{end}}
-    <p class="table-footer-note">{{len .PriceGroups}} supplier{{if ne (len .PriceGroups) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .PriceGroups) "supplier"}}</p>
     {{else}}
     <p class="no-results">No pricing data found for this part.</p>
     {{end}}

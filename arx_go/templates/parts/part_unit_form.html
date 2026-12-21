@@ -1,11 +1,6 @@
 {{define "content"}}
-<nav aria-label="breadcrumb" class="mb-3">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="/parts">Parts</a></li>
-        <li class="breadcrumb-item"><a href="/part/{{.Part.ID}}/units">{{.Part.PartNumber}} Units</a></li>
-        <li class="breadcrumb-item active">{{if .IsNew}}Add Unit{{else}}Edit Unit {{.Unit.SerialNumber}}{{end}}</li>
-    </ol>
-</nav>
+{{$here := "Add Unit"}}{{if not .IsNew}}{{$here = printf "Edit Unit %s" .Unit.SerialNumber}}{{end}}
+{{template "breadcrumb" (crumbs "Parts" "/parts" (printf "%s Units" .Part.PartNumber) (printf "/part/%d/units" .Part.ID) $here)}}
 <div class="content">
     {{template "part_detail_tabs" .}}
 

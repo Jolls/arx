@@ -1,13 +1,6 @@
 {{define "content"}}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <nav aria-label="breadcrumb">
-        <ol class="breadcrumb mb-0">
-            <li class="breadcrumb-item"><a href="/parts">Parts</a></li>
-            <li class="breadcrumb-item"><a href="/part/{{.Part.ID}}/lots">{{.Part.PartNumber}} Lots</a></li>
-            <li class="breadcrumb-item"><a href="/part/{{.Part.ID}}/lots/{{.Lot.ID}}">Lot {{.Lot.LotNumber}}</a></li>
-            <li class="breadcrumb-item active">Edit</li>
-        </ol>
-    </nav>
+    {{template "breadcrumb_inline" (crumbs "Parts" "/parts" (printf "%s Lots" .Part.PartNumber) (printf "/part/%d/lots" .Part.ID) (printf "Lot %s" .Lot.LotNumber) (printf "/part/%d/lots/%d" .Part.ID .Lot.ID) "Edit")}}
     <a href="/part/{{.Part.ID}}/lots/{{.Lot.ID}}" class="btn btn-sm btn-outline-secondary">Cancel</a>
 </div>
 <div class="content">

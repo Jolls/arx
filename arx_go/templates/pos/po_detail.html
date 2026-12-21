@@ -61,11 +61,11 @@
         {{end}}
         <div class="part-status-cell">
             <div class="part-status-label">Ordered</div>
-            <div class="part-status-value">{{if .PO.DateOrdered}}{{formatDate .PO.DateOrdered}}{{else}}—{{end}}</div>
+            <div class="part-status-value">{{orDash .PO.DateOrdered}}</div>
         </div>
         <div class="part-status-cell">
             <div class="part-status-label">Requested</div>
-            <div class="part-status-value">{{if .PO.DateRequested}}{{formatDate .PO.DateRequested}}{{else}}—{{end}}</div>
+            <div class="part-status-value">{{orDash .PO.DateRequested}}</div>
         </div>
         <div class="part-status-cell">
             <div class="part-status-label">Closed</div>
@@ -73,7 +73,7 @@
         </div>
         <div class="part-status-cell">
             <div class="part-status-label">Printed</div>
-            <div class="part-status-value">{{if .PO.DatePrinted}}{{formatDate .PO.DatePrinted}}{{else}}—{{end}}</div>
+            <div class="part-status-value">{{orDash .PO.DatePrinted}}</div>
         </div>
         <div class="part-status-cell">
             <div class="part-status-label">Last Modified</div>

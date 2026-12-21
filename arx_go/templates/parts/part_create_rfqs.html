@@ -7,7 +7,7 @@
     {{if .Error}}<div class="alert alert-danger">{{.Error}}</div>{{end}}
 
     {{if .Created}}
-    <div class="alert alert-success mb-3">Created {{len .Created}} RFQ{{if ne (len .Created) 1}}s{{end}}.</div>
+    <div class="alert alert-success mb-3">Created {{plural (len .Created) "RFQ"}}.</div>
     <ul class="mb-3">
         {{range .Created}}<li><a href="/po/{{.Number}}">RFQ {{.Number}}</a> &mdash; {{.SupplierName}}</li>{{end}}
     </ul>

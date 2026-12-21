@@ -92,8 +92,8 @@ function printPO(btn) {
   </div>
 
   <div class="meta-strip">
-    <div class="cell"><label>Ordered</label><span>{{if .PO.DateOrdered}}{{formatDate .PO.DateOrdered}}{{else}}—{{end}}</span></div>
-    <div class="cell"><label>Requested</label><span>{{if .PO.DateRequested}}{{formatDate .PO.DateRequested}}{{else}}—{{end}}</span></div>
+    <div class="cell"><label>Ordered</label><span>{{orDash .PO.DateOrdered}}</span></div>
+    <div class="cell"><label>Requested</label><span>{{orDash .PO.DateRequested}}</span></div>
     <div class="cell"><label>Orderer</label><span>{{.PO.Orderer}}</span></div>
     <div class="cell"><label>Account ID</label><span>{{.PO.AccountID}}</span></div>
   </div>

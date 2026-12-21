@@ -4,10 +4,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.8.164] - 2026-12-21
+## [0.8.166] - 2026-12-21
 ### Security
 - An admin password reset now signs the user out of every existing session (an admin resetting their own password stays signed in where they did it), and deactivating then reactivating a user no longer revives their old sessions ([#573](https://github.com/Jolls/arx/issues/573))
 - Login takes the same time whether or not the username exists, so response timing no longer reveals valid usernames ([#575](https://github.com/Jolls/arx/issues/575))
+
+## [0.8.165] - 2026-12-21
+### Changed
+- Shared template partials for breadcrumbs, the attachment pages' row menu and duplicate warning, the "Consumed into" popout rows and the part release-status badge, plus `plural`, `orDash` and `intOrBlank` template helpers; pages look and behave the same ([#582](https://github.com/Jolls/arx/issues/582))
+
+## [0.8.164] - 2026-12-21
+### Changed
+- CLAUDE.md's message-style rule asks for short messages in complete sentences instead of "terse" ones, which newer Claude models can take literally and write clipped, hard-to-follow replies
 
 ## [0.8.163] - 2026-12-21
 ### Security

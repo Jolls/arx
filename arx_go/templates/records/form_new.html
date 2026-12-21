@@ -1,10 +1,5 @@
 {{define "content"}}
-<nav aria-label="breadcrumb" class="mb-3">
-  <ol class="breadcrumb">
-    <li class="breadcrumb-item"><a href="/records">Forms</a></li>
-    <li class="breadcrumb-item active">New Form</li>
-  </ol>
-</nav>
+{{template "breadcrumb" (crumbs "Forms" "/records" "New Form")}}
 
 <h4 class="mb-4">New Form</h4>
 
