@@ -22,6 +22,7 @@ noticed along the way are listed below.
 
 The per-lane tables, with sketches, are in [code-review-2026-12-11/](code-review-2026-12-11/). The
 finding ids below (e.g. `B3#7`) refer to them. Line numbers are as of `main` at 731f308.
+The status of each finding after the #505 epic is in [LEDGER.md](code-review-2026-12-11/LEDGER.md).
 
 ## Status of the 2026-09-24 review
 
