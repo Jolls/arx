@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -225,5 +226,38 @@ func TestIntegration_SeededNamedQueries_Postgres(t *testing.T) {
 	if err := conn.QueryRowContext(ctx, arxdb.RewriteNamedParams(sqlText, []string{"form_row_id", "record_date"}),
 		"6103", "01/13/2026").Scan(&maxResult); err != nil {
 		t.Errorf("max_subbatch_result under DateStyle DMY: %v", err)
+	}
+}
+
+// The named-query JSON endpoints' exact bytes (#580 B5#7 drops their local row types).
+func TestIntegration_NamedQueryJSON_Bytes(t *testing.T) {
+	h := liveHandler(t)
+	for _, c := range []struct{ where, want string }{
+		{"id = 3005", `{"result_type":"list","rows":[{"value":"ASM-1001","label":"Skyrunner Standard Drone (Serialized)"}]}` + "\n"},
+		{"id = -1", `{"result_type":"list","rows":null}` + "\n"},
+	} {
+		rec := httptest.NewRecorder()
+		h.SettingsNamedQueryTest(rec, postForm("/settings/named-queries/test", url.Values{
+			"sql": {"SELECT part_number, description FROM part WHERE " + c.where}}))
+		if rec.Body.String() != c.want {
+			t.Errorf("SettingsNamedQueryTest(%s) = %q, want %q", c.where, rec.Body.String(), c.want)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.APINamedQuery(rec, httptest.NewRequest(http.MethodGet,
+		"/api/named-query?spec="+url.QueryEscape("query:parts_matching(@pattern=ASM-1001)"), nil))
+	if want := `{"result_type":"list","rows":[{"value":"ASM-1001","label":"ASM-1001"}]}` + "\n"; rec.Body.String() != want ||
+		rec.Header().Get("Content-Type") != "application/json" {
+		t.Errorf("APINamedQuery = %q (Content-Type %q), want %q", rec.Body.String(), rec.Header().Get("Content-Type"), want)
+	}
+}
+
+func TestIntegration_PartsNextNumber_Bytes(t *testing.T) {
+	h := liveHandler(t)
+	rec := httptest.NewRecorder()
+	h.PartsNextNumber(rec, httptest.NewRequest(http.MethodGet, "/api/parts/next-number", nil))
+	if !regexp.MustCompile(`^\{"suggestion":"\d+"\}\n$`).MatchString(rec.Body.String()) ||
+		rec.Header().Get("Content-Type") != "application/json" {
+		t.Errorf("PartsNextNumber = %q, Content-Type %q", rec.Body.String(), rec.Header().Get("Content-Type"))
 	}
 }

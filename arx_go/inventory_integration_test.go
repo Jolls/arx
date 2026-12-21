@@ -1288,7 +1288,7 @@ func TestIntegration_PartStockAdjust(t *testing.T) {
 	h.PartStockAdjust(neitherRec, withID(postForm(fmt.Sprintf("/part/%d/adjust-stock", lotTrackedPart), url.Values{
 		"qty": {"1"}, "reason": {"itest"},
 	}), lotTrackedPart))
-	if !strings.Contains(neitherRec.Body.String(), "select a lot or enter a new lot number") {
+	if !strings.Contains(neitherRec.Body.String(), "This part is lot-controlled — select a lot or enter a new lot number.") {
 		t.Errorf("PartStockAdjust(no lot fields): expected guard message, got body: %s", neitherRec.Body.String())
 	}
 

@@ -1,12 +1,54 @@
 package db
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 )
 
 func isParamNameByte(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// skipQuoted returns the end of the '...' or "..." span starting at q[i]
+// (a doubled quote is an escape), or len(q) when unterminated.
+func skipQuoted(q string, i int) int {
+	c := q[i]
+	for e := i + 1; e < len(q); e++ {
+		if q[e] == c {
+			if e+1 < len(q) && q[e+1] == c {
+				e++
+				continue
+			}
+			return e + 1
+		}
+	}
+	return len(q)
+}
+
+// skipLineComment returns the index of the newline ending the -- comment at
+// q[i] (the newline itself is not skipped), or len(q).
+func skipLineComment(q string, i int) int {
+	if nl := strings.IndexByte(q[i:], '\n'); nl >= 0 {
+		return i + nl
+	}
+	return len(q)
+}
+
+// skipBlockComment returns the end of the /* */ comment at q[i], or len(q)
+// when unterminated.
+func skipBlockComment(q string, i int) int {
+	if cl := strings.Index(q[i+2:], "*/"); cl >= 0 {
+		return i + 2 + cl + 2
+	}
+	return len(q)
+}
+
+// paramEnd returns the end of the parameter name starting at q[from].
+func paramEnd(q string, from int) int {
+	for from < len(q) && isParamNameByte(q[from]) {
+		from++
+	}
+	return from
 }
 
 // scanNamedParams calls fn for each @name token in query outside '...' string
@@ -20,39 +62,15 @@ func scanNamedParams(query string, fn func(name string) string) string {
 		end := i + 1
 		switch {
 		case c == '\'' || c == '"':
-			for end < len(query) {
-				if query[end] == c {
-					if end+1 < len(query) && query[end+1] == c { // doubled quote escape
-						end += 2
-						continue
-					}
-					end++
-					break
-				}
-				end++
-			}
+			end = skipQuoted(query, i)
 		case c == '-' && strings.HasPrefix(query[i:], "--"):
-			if nl := strings.IndexByte(query[i:], '\n'); nl >= 0 {
-				end = i + nl
-			} else {
-				end = len(query)
-			}
+			end = skipLineComment(query, i)
 		case c == '/' && strings.HasPrefix(query[i:], "/*"):
-			if cl := strings.Index(query[i+2:], "*/"); cl >= 0 {
-				end = i + 2 + cl + 2
-			} else {
-				end = len(query)
-			}
+			end = skipBlockComment(query, i)
+		case strings.HasPrefix(query[i:], "@@"):
+			end = paramEnd(query, i+2) // written through unchanged
 		case c == '@':
-			if strings.HasPrefix(query[i:], "@@") {
-				for end = i + 2; end < len(query) && isParamNameByte(query[end]); end++ {
-				}
-				break
-			}
-			for end < len(query) && isParamNameByte(query[end]) {
-				end++
-			}
-			if end > i+1 {
+			if end = paramEnd(query, i+1); end > i+1 {
 				sb.WriteString(fn(query[i+1 : end]))
 				i = end
 				continue
@@ -92,7 +110,7 @@ func RewriteNamedParams(query string, orderedNames []string) string {
 	}
 	return scanNamedParams(query, func(name string) string {
 		if p, ok := pos[name]; ok {
-			return fmt.Sprintf("$%d", p)
+			return "$" + strconv.Itoa(p)
 		}
 		return "@" + name
 	})

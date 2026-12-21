@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
 	"reflect"
@@ -47,13 +48,13 @@ func coreTemplateFuncs() template.FuncMap {
 		// (a Go html/template block only ever receives a single ".").
 		"dict": func(pairs ...any) (map[string]any, error) {
 			if len(pairs)%2 != 0 {
-				return nil, fmt.Errorf("dict: odd number of arguments")
+				return nil, errors.New("dict: odd number of arguments")
 			}
 			m := make(map[string]any, len(pairs)/2)
 			for i := 0; i < len(pairs); i += 2 {
 				key, ok := pairs[i].(string)
 				if !ok {
-					return nil, fmt.Errorf("dict: keys must be strings")
+					return nil, errors.New("dict: keys must be strings")
 				}
 				m[key] = pairs[i+1]
 			}
@@ -211,14 +212,14 @@ func coreTemplateFuncs() template.FuncMap {
 		"decGE":   func(a, b decimal.Decimal) bool { return a.GreaterThanOrEqual(b) },
 		"decGT":   func(a decimal.Decimal, n int) bool { return a.GreaterThan(decimal.NewFromInt(int64(n))) },
 		"cityLine": func(city, state, zip string) string {
-			var parts []string
+			var segs []string
 			if city != "" {
-				parts = append(parts, city)
+				segs = append(segs, city)
 			}
 			if state != "" {
-				parts = append(parts, state)
+				segs = append(segs, state)
 			}
-			result := strings.Join(parts, ", ")
+			result := strings.Join(segs, ", ")
 			if zip != "" {
 				result += "  " + zip
 			}

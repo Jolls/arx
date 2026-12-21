@@ -26,9 +26,38 @@ func TestFindURL(t *testing.T) {
 		{inventory.FindResult{Kind: "mfg_part", PartID: 3002, ID: 3002}, "/part/3002/suppliers"},
 		{inventory.FindResult{Kind: "supplier_part", PartID: 3001, ID: 3001}, "/part/3001/suppliers"},
 		{inventory.FindResult{Kind: "po_line", ID: 5513, Name: "GR-5RAG200", PoNumber: "PO 1/2"}, "/po/PO%201%2F2"},
+		{inventory.FindResult{Kind: "other", PartID: 3005, ID: 9}, "/part/3005/build"},
+		{inventory.FindResult{Kind: "other", PartID: 3005, ID: 9, OutputLotID: 8306}, "/part/3005/lots/8306"},
 	} {
 		if got := findURL(c.r); got != c.want {
 			t.Errorf("findURL(%+v) = %q; want %q", c.r, got, c.want)
+		}
+	}
+}
+
+// TestFindRows pins the pick-list Kind/Label per result kind (#580 B5#9).
+func TestFindRows(t *testing.T) {
+	for _, c := range []struct {
+		r           inventory.FindResult
+		kind, label string
+	}{
+		{inventory.FindResult{Kind: "lot", PartID: 3012, ID: 8302}, "Lot", "Lot 8302"},
+		{inventory.FindResult{Kind: "unit", PartID: 3013, ID: 7}, "Unit", "Unit 7"},
+		{inventory.FindResult{Kind: "build", PartID: 3005, ID: 8201}, "Build", "Build 8201"},
+		{inventory.FindResult{Kind: "part", ID: 3005}, "Part", "Part 3005"},
+		{inventory.FindResult{Kind: "company", ID: 1001}, "Company", "Company 1001"},
+		{inventory.FindResult{Kind: "contact", ID: 55}, "Contact", "Contact 55"},
+		{inventory.FindResult{Kind: "po", PoNumber: "1234"}, "PO", "PO 1234"},
+		{inventory.FindResult{Kind: "po_line", ID: 5513, PoNumber: "1234"}, "PO vendor PN", "PO 1234"},
+		{inventory.FindResult{Kind: "mfg_part", PartID: 3002, ID: 3002}, "MPN", "Part 3002"},
+		{inventory.FindResult{Kind: "supplier_part", PartID: 3001, ID: 3001}, "Supplier PN", "Part 3001"},
+	} {
+		c.r.Name, c.r.PartNumber, c.r.PartDescription, c.r.MatchedName = "N", "PN", "Desc", true
+		got := findRows([]inventory.FindResult{c.r})[0]
+		want := findRow{Kind: c.kind, Label: c.label, Number: "N", PartNumber: "PN", PartDescription: "Desc",
+			Matched: matchedLabel(c.r), URL: findURL(c.r)}
+		if got != want {
+			t.Errorf("findRows(%s) = %+v, want %+v", c.r.Kind, got, want)
 		}
 	}
 }
@@ -50,6 +79,9 @@ func TestMatchedLabel(t *testing.T) {
 		{inventory.FindResult{Kind: "mfg_part", MatchedName: true}, "Manufacturer part number"},
 		{inventory.FindResult{Kind: "supplier_part", MatchedName: true}, "Supplier part number"},
 		{inventory.FindResult{Kind: "po_line", MatchedName: true}, "PO vendor part number"},
+		{inventory.FindResult{Kind: "po", MatchedID: true, MatchedName: true}, "ID, PO number"},
+		{inventory.FindResult{Kind: "build", MatchedName: true}, "Lot number"},
+		{inventory.FindResult{Kind: "other", MatchedName: true}, "Lot number"},
 	} {
 		if got := matchedLabel(c.r); got != c.want {
 			t.Errorf("matchedLabel(%+v) = %q; want %q", c.r, got, c.want)

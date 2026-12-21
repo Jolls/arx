@@ -277,7 +277,7 @@ func createCompanyAttachment(t *testing.T, h *Handler, ctx context.Context, supp
 	t.Helper()
 	rec := httptest.NewRecorder()
 	h.SupplierAttachmentCreate(rec, withID(postForm(fmt.Sprintf("/supplier/%d/attachments", supplierID), form), supplierID))
-	assert302(t, "SupplierAttachmentCreate", rec)
+	assert302To(t, "SupplierAttachmentCreate", rec, fmt.Sprintf("/supplier/%d/attachments", supplierID))
 	var id int
 	if err := h.queryRowContext(ctx,
 		`SELECT MAX(supplier_attachment_id) FROM company_attachment WHERE supplier_id=$1`, supplierID).Scan(&id); err != nil {
@@ -291,7 +291,7 @@ func updateCompanyAttachment(t *testing.T, h *Handler, supplierID, attID int, fo
 	rec := httptest.NewRecorder()
 	h.SupplierAttachmentUpdate(rec, withPath(postForm(
 		fmt.Sprintf("/supplier/%d/attachments/%d", supplierID, attID), form), "id", strconv.Itoa(supplierID), "attID", strconv.Itoa(attID)))
-	assert302(t, "SupplierAttachmentUpdate", rec)
+	assert302To(t, "SupplierAttachmentUpdate", rec, fmt.Sprintf("/supplier/%d/attachments", supplierID))
 }
 
 // TestIntegration_SupplierAttachments_ListUpdateDelete pins the supplier attachment
@@ -351,7 +351,7 @@ func TestIntegration_SupplierAttachments_ListUpdateDelete(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.SupplierSetPrimaryAttachment(rec, withID(postForm(fmt.Sprintf("/supplier/%d/primary", supplierID),
 			url.Values{"attachment_id": {v}}), supplierID))
-		assert302(t, "SupplierSetPrimaryAttachment", rec)
+		assert302To(t, "SupplierSetPrimaryAttachment", rec, fmt.Sprintf("/supplier/%d/attachments", supplierID))
 	}
 	setPrimary("")
 	if got := supplierPrimary(); got != 0 {

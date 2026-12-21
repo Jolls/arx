@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -59,6 +60,21 @@ func TestPlanRFQLines(t *testing.T) {
 		lines, _ := planRFQLines(1, d(1), edges, parts, buy)
 		if len(lines) != 1 || lines[0].Part.ID != 2 {
 			t.Fatalf("lines = %v, want only part 2", lines)
+		}
+	})
+
+	t.Run("lines sorted by part number; ties keep plan order", func(t *testing.T) {
+		// Plan order is reverse post-order: 5, 4, 3, 2. Parts 4 and 5 share a part number.
+		edges := map[int][]bomEdge{1: {edge(2, 1), edge(3, 1), edge(4, 1), edge(5, 1)}}
+		parts := map[int]rfqPart{2: p(2, "C", "BUY", 0, false), 3: p(3, "B", "BUY", 0, false),
+			4: p(4, "A", "BUY", 0, false), 5: p(5, "A", "BUY", 0, false)}
+		lines, _ := planRFQLines(1, d(1), edges, parts, buy)
+		var ids []int
+		for _, l := range lines {
+			ids = append(ids, l.Part.ID)
+		}
+		if !slices.Equal(ids, []int{5, 4, 3, 2}) {
+			t.Fatalf("line part ids = %v, want [5 4 3 2]", ids)
 		}
 	})
 

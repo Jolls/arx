@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,6 +102,53 @@ func TestNonPartsPages_BadID_Is404Page(t *testing.T) {
 		{"TestReport testID", h.TestReport, map[string]string{"id": "1", "testID": "abc"}},
 		{"SupplierAttachmentDelete id", h.SupplierAttachmentDelete, map[string]string{"id": "abc", "attID": "1"}},
 		{"SupplierAttachmentDelete attID", h.SupplierAttachmentDelete, map[string]string{"id": "1", "attID": "abc"}},
+	}
+	for _, c := range cases {
+		rec := callJSON(c.fn, "/x", c.vals)
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "Page not found.") {
+			t.Errorf("%s: status %d, want 404 and the not-found page (body %.80q)", c.name, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// #570: supplier and contact pages parse the path id once; a bad id is the 404 page, not a
+// "not found" error page. The DB is closed, so a handler that reaches it fails the assertion
+// instead of panicking.
+func TestSupplierContactPages_BadID_Is404Page(t *testing.T) {
+	db, err := sql.Open("nop-driver", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	h := New(db, &arxbase.Config{SessionSecret: "x"}, templatesFS, nil)
+	if err := h.loadTemplates(); err != nil {
+		t.Fatal(err)
+	}
+	bad := map[string]string{"id": "abc"}
+	cases := []struct {
+		name string
+		fn   http.HandlerFunc
+		vals map[string]string
+	}{
+		{"SupplierDetail", h.SupplierDetail, bad},
+		{"SupplierEdit", h.SupplierEdit, bad},
+		{"SupplierUpdate", h.SupplierUpdate, bad},
+		{"SupplierParts", h.SupplierParts, bad},
+		{"SupplierPOs", h.SupplierPOs, bad},
+		{"SupplierPartsOrdered", h.SupplierPartsOrdered, bad},
+		{"SupplierAttachments", h.SupplierAttachments, bad},
+		{"SupplierAttachmentCreate", h.SupplierAttachmentCreate, bad},
+		{"SupplierAttachmentUpdate id", h.SupplierAttachmentUpdate, map[string]string{"id": "abc", "attID": "1"}},
+		{"SupplierAttachmentUpdate attID", h.SupplierAttachmentUpdate, map[string]string{"id": "1", "attID": "abc"}},
+		{"SupplierSetPrimaryAttachment", h.SupplierSetPrimaryAttachment, bad},
+		{"SupplierFolder", h.SupplierFolder, bad},
+		{"SupplierFolderSub", h.SupplierFolderSub, bad},
+		{"SupplierFolderUpload", h.SupplierFolderUpload, bad},
+		{"SupplierFolderUploadSub", h.SupplierFolderUploadSub, bad},
+		{"SupplierFile", h.SupplierFile, bad},
+		{"ContactDetail", h.ContactDetail, bad},
+		{"ContactEdit", h.ContactEdit, bad},
+		{"ContactUpdate", h.ContactUpdate, bad},
 	}
 	for _, c := range cases {
 		rec := callJSON(c.fn, "/x", c.vals)

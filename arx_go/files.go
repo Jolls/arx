@@ -1,13 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"io"
 	"log"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"arx/internal/docfiles"
@@ -148,12 +149,14 @@ func (h *Handler) renderDirListing(w http.ResponseWriter, r *http.Request, p dir
 		http.Error(w, "Error reading directory", http.StatusInternalServerError)
 		return
 	}
-	sort.Slice(rawEntries, func(i, j int) bool {
-		di, dj := rawEntries[i].IsDir(), rawEntries[j].IsDir()
-		if di != dj {
-			return di // dirs first
+	slices.SortStableFunc(rawEntries, func(a, b os.DirEntry) int {
+		if a.IsDir() != b.IsDir() {
+			if a.IsDir() {
+				return -1 // dirs first
+			}
+			return 1
 		}
-		return strings.ToLower(rawEntries[i].Name()) < strings.ToLower(rawEntries[j].Name())
+		return cmp.Compare(strings.ToLower(a.Name()), strings.ToLower(b.Name()))
 	})
 
 	relPrefix := strings.Join(p.RelParts, "/")

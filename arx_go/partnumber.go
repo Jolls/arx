@@ -69,12 +69,8 @@ func (h *Handler) nextBaseNumber(ctx context.Context) (string, error) {
 // configured segment out of each part number, then apply cfg.Mode to pick
 // the suggestion. Split out so it's testable without a DB.
 func suggestBaseNumber(cfg parts.BaseNumberConfig, partNumbers []string) string {
-	gapFill := cfg.Mode == "next_open_after"
-	var used map[int]bool
-	if gapFill {
-		used = map[int]bool{}
-	}
-	max := 0
+	used := map[int]bool{}
+	top := 0
 	for _, pn := range partNumbers {
 		segs := strings.Split(pn, cfg.Separator)
 		if cfg.SegmentIndex < 0 || cfg.SegmentIndex >= len(segs) {
@@ -84,23 +80,17 @@ func suggestBaseNumber(cfg parts.BaseNumberConfig, partNumbers []string) string 
 		if err != nil {
 			continue
 		}
-		if gapFill {
-			used[n] = true
-		} else if n > max {
-			max = n
-		}
+		used[n] = true
+		top = max(top, n)
 	}
 
-	var next int
-	if gapFill {
+	next := top + 1
+	if cfg.Mode == "next_open_after" {
 		next = cfg.Floor
 		for used[next] {
 			next++
 		}
-	} else {
-		next = max + 1
 	}
-
 	return fmt.Sprintf("%0*d", cfg.Width, next)
 }
 
@@ -112,8 +102,7 @@ func (h *Handler) PartsNextNumber(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"suggestion": suggestion})
+	writeJSON(w, map[string]string{"suggestion": suggestion})
 }
 
 // SettingsPartNumberingSave persists the base-number config to app_config.
@@ -124,8 +113,11 @@ func (h *Handler) SettingsPartNumberingSave(w http.ResponseWriter, r *http.Reque
 	}
 	// Resolved before any write, so an unknown part number saves nothing.
 	// The field is absent (disabled) when Settings could not load it: keep the value.
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form data", http.StatusBadRequest)
+		return
+	}
 	docID := ""
-	_ = r.FormValue("numbering_doc_part_number") // parses the form
 	_, docSent := r.PostForm["numbering_doc_part_number"]
 	if pn := strings.TrimSpace(r.FormValue("numbering_doc_part_number")); pn != "" {
 		ref, err := h.parts().GetPartByNumber(r.Context(), pn)

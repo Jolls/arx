@@ -167,8 +167,11 @@ func TestIntegration_BuildCostConsolidation(t *testing.T) {
 	}
 
 	byPN := map[string]parts.BuildCostLine{}
-	for _, l := range res.Lines {
+	for i, l := range res.Lines {
 		byPN[l.PartNumber] = l
+		if i > 0 && l.PartNumber < res.Lines[i-1].PartNumber {
+			t.Errorf("BuildCost lines not sorted by part number: %q before %q", res.Lines[i-1].PartNumber, l.PartNumber)
+		}
 	}
 
 	screw, ok := byPN["BUY-1001"]

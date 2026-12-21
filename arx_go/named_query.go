@@ -55,23 +55,19 @@ func parseQuerySpec(specNom string) (name string, params map[string]string) {
 	s := strings.TrimPrefix(specNom, "query:")
 	params = map[string]string{}
 
-	parenIdx := strings.Index(s, "(")
-	if parenIdx < 0 {
+	name, rest, found := strings.Cut(s, "(")
+	if !found {
 		return strings.TrimSpace(s), params
 	}
+	name = strings.TrimSpace(name)
 
-	name = strings.TrimSpace(s[:parenIdx])
-	paramStr := strings.Trim(s[parenIdx:], "()")
-
-	for p := range strings.SplitSeq(paramStr, ",") {
+	for p := range strings.SplitSeq(strings.Trim(rest, "()"), ",") {
 		p = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(p), "@"))
-		eqIdx := strings.Index(p, "=")
-		if eqIdx < 0 {
+		key, val, ok := strings.Cut(p, "=")
+		if !ok {
 			continue
 		}
-		key := strings.TrimSpace(p[:eqIdx])
-		val := strings.TrimSpace(p[eqIdx+1:])
-		params[key] = val
+		params[strings.TrimSpace(key)] = strings.TrimSpace(val)
 	}
 	return name, params
 }
@@ -79,8 +75,8 @@ func parseQuerySpec(specNom string) (name string, params map[string]string) {
 // QueryRow is one result row from a named query.
 // Value is the stored key (col 1). Label is the human-readable display (col 2, or same as Value if absent).
 type QueryRow struct {
-	Value string
-	Label string
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
 
 // QueryResult holds the output of a named query execution.
@@ -107,7 +103,7 @@ func (h *Handler) runNamedQuery(ctx context.Context, specNom string) (QueryResul
 	}
 
 	storedSQL, resultType, err := h.records().GetActiveNamedQuery(ctx, name)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return QueryResult{}, fmt.Errorf("%w: %q", errNamedQueryNotFound, name)
 	}
 	if err != nil {
@@ -164,33 +160,37 @@ func (h *Handler) execQuery(ctx context.Context, sqlText, resultType string, par
 	if err != nil {
 		return QueryResult{}, fmt.Errorf("columns: %w", err)
 	}
-	multiCol := len(cols) >= 2
+	return scanQueryRows(rows, len(cols), resultType)
+}
 
+// rowScanner is the part of *sql.Rows scanQueryRows reads, so tests can fake it.
+type rowScanner interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+}
+
+// scanQueryRows reads a named query's rows: column 1 is the value, column 2 (if any) the label.
+func scanQueryRows(rows rowScanner, ncols int, resultType string) (QueryResult, error) {
 	result := QueryResult{ResultType: resultType}
-	scanDest := make([]any, len(cols))
-	vals := make([]sql.NullString, len(cols))
+	scanDest := make([]any, ncols)
+	vals := make([]sql.NullString, ncols)
 	for i := range vals {
 		scanDest[i] = &vals[i]
 	}
 	for rows.Next() {
 		if err := rows.Scan(scanDest...); err != nil {
-			continue
+			return QueryResult{}, fmt.Errorf("scan: %w", err)
 		}
 		val := vals[0]
-		var label sql.NullString
-		if multiCol {
-			label = vals[1]
-		} else {
-			label = val
-		}
 		if !val.Valid || val.String == "" {
 			continue
 		}
-		lbl := label.String
-		if !label.Valid || lbl == "" {
-			lbl = val.String
+		label := val.String
+		if ncols >= 2 && vals[1].Valid && vals[1].String != "" {
+			label = vals[1].String
 		}
-		result.Rows = append(result.Rows, QueryRow{Value: val.String, Label: lbl})
+		result.Rows = append(result.Rows, QueryRow{Value: val.String, Label: label})
 		if resultType == "single" {
 			break // first row only
 		}
@@ -220,18 +220,11 @@ func (h *Handler) APINamedQuery(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "database error", err)
 		return
 	}
-	type rowJSON struct {
-		Value string `json:"value"`
-		Label string `json:"label"`
-	}
 	type resp struct {
-		ResultType string    `json:"result_type"`
-		Rows       []rowJSON `json:"rows"`
+		ResultType string     `json:"result_type"`
+		Rows       []QueryRow `json:"rows"`
 	}
-	out := resp{ResultType: qr.ResultType}
-	for _, row := range qr.Rows {
-		out.Rows = append(out.Rows, rowJSON{Value: row.Value, Label: row.Label})
-	}
+	out := resp{ResultType: qr.ResultType, Rows: qr.Rows}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(out)
 }

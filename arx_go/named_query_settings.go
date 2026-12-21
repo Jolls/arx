@@ -177,16 +177,9 @@ func (h *Handler) SettingsNamedQueryTest(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	type rowJSON struct {
-		Value string `json:"value"`
-		Label string `json:"label"`
-	}
 	out := struct {
-		ResultType string    `json:"result_type"`
-		Rows       []rowJSON `json:"rows"`
-	}{ResultType: qr.ResultType}
-	for _, row := range qr.Rows {
-		out.Rows = append(out.Rows, rowJSON{Value: row.Value, Label: row.Label})
-	}
+		ResultType string     `json:"result_type"`
+		Rows       []QueryRow `json:"rows"`
+	}{ResultType: qr.ResultType, Rows: qr.Rows}
 	json.NewEncoder(w).Encode(out)
 }

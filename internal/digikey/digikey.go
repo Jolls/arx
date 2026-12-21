@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -215,7 +216,7 @@ func (c *Client) Product(ctx context.Context, clientID, clientSecret, productNum
 		if ra := resp.Header.Get("Retry-After"); ra != "" {
 			return nil, fmt.Errorf("DigiKey rate limit reached; retry after %s seconds", ra)
 		}
-		return nil, fmt.Errorf("DigiKey rate limit reached; try again shortly")
+		return nil, errors.New("DigiKey rate limit reached; try again shortly")
 	default:
 		return nil, fmt.Errorf("DigiKey lookup failed (HTTP %d)", resp.StatusCode)
 	}
@@ -325,7 +326,7 @@ func (c *Client) accessToken(ctx context.Context, clientID, clientSecret string)
 		return "", fmt.Errorf("DigiKey authentication response could not be parsed: %w", err)
 	}
 	if tok.AccessToken == "" {
-		return "", fmt.Errorf("DigiKey authentication response had no access token")
+		return "", errors.New("DigiKey authentication response had no access token")
 	}
 
 	c.token = tok.AccessToken

@@ -1,13 +1,14 @@
 package db
 
 import (
+	"cmp"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -90,7 +91,7 @@ func redact(s string, secrets []string) string {
 		forms = append(forms, sec, url.QueryEscape(sec), url.PathEscape(sec))
 	}
 	// Longest first so a DSN is masked whole before its embedded password.
-	sort.Slice(forms, func(i, j int) bool { return len(forms[i]) > len(forms[j]) })
+	slices.SortFunc(forms, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 	for _, f := range forms {
 		s = strings.ReplaceAll(s, f, "***")
 	}

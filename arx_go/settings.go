@@ -2,10 +2,10 @@ package main
 
 import (
 	"archive/zip"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/csv"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -80,9 +80,9 @@ func selectConnectPassword(testMode, allowStored bool, testPosted, storedTest, p
 		storedTest, storedDB = "", ""
 	}
 	if testMode {
-		return firstNonEmpty(testPosted, storedTest, posted, storedDB)
+		return cmp.Or(testPosted, storedTest, posted, storedDB)
 	}
-	return firstNonEmpty(posted, storedDB)
+	return cmp.Or(posted, storedDB)
 }
 
 // connectionTargetChanged reports whether the posted prod/test server, name and
@@ -95,16 +95,6 @@ func connectionTargetChanged(cur *arxbase.Config, dbServer, dbName, dbUser, test
 		testServer != cur.TestDBServer ||
 		(testName != "" && testName != cur.TestDBName) ||
 		testUser != cur.TestDBUser
-}
-
-// firstNonEmpty returns the first non-empty string in vals, or "" if all are empty.
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // fetchContactOptions returns active contacts for the Default Contact dropdown.
@@ -538,7 +528,7 @@ func (f *settingsForm) restrict(cur *arxbase.Config) error {
 	// post (e.g. an admin whose session expired). Say so instead of silently
 	// discarding their edits and reporting success.
 	if connectionTargetChanged(cur, f.dbServer, f.dbName, f.dbUser, f.testDBServer, f.testDBName, f.testDBUser) {
-		return errors.New("Nothing was saved: sign in as an admin to change the server, database or user.")
+		return badRequest("Nothing was saved: sign in as an admin to change the server, database or user.")
 	}
 	// Blank prod fields and a blank test name mean "keep"; the test server/user
 	// are written verbatim, so pin them to the current values.

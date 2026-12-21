@@ -1022,7 +1022,7 @@ func (h *Handler) POOpenFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	supplierID, err := h.purchasing().GetPOSupplierID(r.Context(), num)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	} else if err != nil {
@@ -1280,7 +1280,7 @@ func (h *Handler) POStatusTransition(w http.ResponseWriter, r *http.Request) {
 		// #261: lock the PO row and check its state inside the tx.
 		pur := purchasing.New(tx)
 		st, err := pur.LockPOState(r.Context(), num)
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			abort = func() { h.renderError(w, r, "Purchase order not found") }
 			return errTxAbort
 		}
@@ -1376,7 +1376,7 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 	}
 
 	st, err := h.purchasing().GetPOState(r.Context(), num)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		h.renderError(w, r, "Purchase order not found")
 		return
 	}
@@ -1565,7 +1565,7 @@ func (h *Handler) POApprovalAction(w http.ResponseWriter, r *http.Request) {
 		// #261: lock the PO row and check its state inside the tx.
 		pur := purchasing.New(tx)
 		st, err := pur.LockPOState(r.Context(), num)
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			abort = func() { h.renderError(w, r, "Purchase order not found") }
 			return errTxAbort
 		}
@@ -1614,7 +1614,7 @@ func (h *Handler) POApprovalAction(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) fetchPO(w http.ResponseWriter, r *http.Request, num string) (purchasing.PO, bool) {
 	po, err := h.purchasing().GetPO(r.Context(), num)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		h.renderError(w, r, "Purchase order not found")
 		return purchasing.PO{}, false
 	}
@@ -2010,7 +2010,7 @@ func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 	}
 
 	quote, err := h.purchasing().GetRFQQuote(r.Context(), num)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		h.renderError(w, r, "Purchase order not found")
 		return
 	}
@@ -2060,7 +2060,7 @@ func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 		if _, err := pur.GetPOState(r.Context(), base); err == nil {
 			abort = func() { h.renderError(w, r, "Cannot convert: PO number "+base+" is already in use.") }
 			return errTxAbort
-		} else if err != sql.ErrNoRows {
+		} else if !errors.Is(err, sql.ErrNoRows) {
 			abort = func() { h.renderError(w, r, "Error checking PO number: "+err.Error()) }
 			return errTxAbort
 		}

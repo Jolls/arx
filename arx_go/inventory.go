@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -138,18 +137,18 @@ func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
 			newLotNumber := fv(r, "new_lot_number")
 			switch {
 			case lotStr != "" && newLotNumber != "":
-				return errors.New("Choose an existing lot or enter a new lot number, not both.")
+				return badRequest("Choose an existing lot or enter a new lot number, not both.")
 			case lotStr != "":
 				picked, err := strconv.Atoi(lotStr)
 				if err != nil {
-					return errors.New("Invalid lot selection.")
+					return badRequest("Invalid lot selection.")
 				}
 				okLot, err := inventory.New(tx).LotBelongsToPart(r.Context(), picked, partID)
 				if err != nil {
 					return fmt.Errorf("Error validating lot: %w", err)
 				}
 				if !okLot {
-					return errors.New("Selected lot is not an active lot of this part.")
+					return badRequest("Selected lot is not an active lot of this part.")
 				}
 				lotID = &picked
 			case newLotNumber != "":
@@ -160,7 +159,7 @@ func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
 				}
 				lotID = &created
 			default:
-				return errors.New("This part is lot-controlled — select a lot or enter a new lot number.")
+				return badRequest("This part is lot-controlled — select a lot or enter a new lot number.")
 			}
 		}
 

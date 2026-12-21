@@ -7,7 +7,8 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
+	"strconv"
 	"time"
 
 	"arx/internal/records"
@@ -344,7 +345,7 @@ func (h *Handler) dashboardRecentActivity(ctx context.Context, limit int) ([]das
 		})
 	}
 
-	sort.Slice(items, func(i, j int) bool { return items[i].Timestamp.After(items[j].Timestamp) })
+	slices.SortStableFunc(items, func(a, b dashboardActivityItem) int { return b.Timestamp.Compare(a.Timestamp) })
 	if len(items) > limit {
 		items = items[:limit]
 	}
@@ -481,8 +482,8 @@ func (h *Handler) ReportsOnTimeExportCSV(w http.ResponseWriter, r *http.Request)
 			for _, row := range rows {
 				csvRows = append(csvRows, []string{
 					row.SupplierName,
-					fmt.Sprintf("%d", row.TotalLines),
-					fmt.Sprintf("%d", row.OnTimeLines),
+					strconv.Itoa(row.TotalLines),
+					strconv.Itoa(row.OnTimeLines),
 					fmt.Sprintf("%.1f", row.OnTimePct),
 					fmt.Sprintf("%.1f", row.AvgDaysLate),
 				})
@@ -509,7 +510,7 @@ func (h *Handler) ReportsCycleTimeExportCSV(w http.ResponseWriter, r *http.Reque
 			rows, err := h.reports().POCycleTime(ctx, rng)
 			var csvRows [][]string
 			for _, row := range rows {
-				csvRows = append(csvRows, []string{row.Stage, fmt.Sprintf("%d", row.PoCount), fmt.Sprintf("%.1f", row.AvgDays)})
+				csvRows = append(csvRows, []string{row.Stage, strconv.Itoa(row.PoCount), fmt.Sprintf("%.1f", row.AvgDays)})
 			}
 			return csvRows, err
 		})

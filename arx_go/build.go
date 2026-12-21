@@ -258,7 +258,7 @@ func (h *Handler) performBuild(r *http.Request, tx *txLogger, partID int, output
 func parseBuildQty(r *http.Request) (decimal.Decimal, error) {
 	qty, err := parseDecimal(fv(r, "qty"))
 	if err != nil || !qty.IsPositive() {
-		return decimal.Zero, fmt.Errorf("Enter a positive build quantity.")
+		return decimal.Zero, badRequest("Enter a positive build quantity.")
 	}
 	return qty, nil
 }

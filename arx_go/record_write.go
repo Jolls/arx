@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -39,7 +40,7 @@ func (h *Handler) NewRecord(w http.ResponseWriter, r *http.Request) {
 	}
 
 	form, err := h.records().GetFormHeader(r.Context(), formID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}
@@ -82,7 +83,7 @@ func (h *Handler) NewRecordUnits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hdr, err := h.records().GetFormHeader(r.Context(), formID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}
@@ -119,7 +120,7 @@ func (h *Handler) CreateRecord(w http.ResponseWriter, r *http.Request) {
 	}
 
 	form, err := h.records().GetFormHeader(r.Context(), formID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}
@@ -144,7 +145,7 @@ func (h *Handler) CreateRecord(w http.ResponseWriter, r *http.Request) {
 				snPN = pn
 				snDesc = description
 				partNumberID = &pnid
-			case lookupErr != sql.ErrNoRows: // an unknown part id just leaves the subject blank
+			case !errors.Is(lookupErr, sql.ErrNoRows): // an unknown part id just leaves the subject blank
 				serverError(w, "query error", lookupErr)
 				return
 			}
@@ -270,7 +271,7 @@ func (h *Handler) DuplicateRecord(w http.ResponseWriter, r *http.Request) {
 		// serialized unit as the source record (#745, design §2/§5), never a new unit row.
 		var err error
 		newID, err = svc.DuplicateRecord(r.Context(), recordID)
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			abort = func() { http.NotFound(w, r) }
 			return errTxAbort
 		}
@@ -305,7 +306,7 @@ func claimWIPRecord(ctx context.Context, svc *records.Service, recordID int, cla
 		return records.Record{}, serverErr(claimMsg, err)
 	}
 	record, err := svc.GetRecord(ctx, recordID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return records.Record{}, &statusErr{Code: http.StatusNotFound, Msg: "404 page not found"}
 	}
 	if err != nil {
@@ -398,7 +399,7 @@ func (h *Handler) SaveResults(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) persistResults(r *http.Request, svc *records.Service, recordID int, record records.Record, queries map[string]string) error {
 	// Form context for resolving {form.X} tokens when snapshotting (#487).
 	form, err := svc.GetFormHeader(r.Context(), record.FormID)
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return serverErr("query error", err) // a failed statement aborts the Postgres tx
 	}
 
@@ -512,7 +513,7 @@ func (h *Handler) recordSaveArgs(r *http.Request, svc *records.Service, inv *inv
 	save.LotID, save.BuildID = lotArg, buildArg
 
 	pt, e := svc.GetPartTracking(r.Context(), partID)
-	if e != nil && e != sql.ErrNoRows {
+	if e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return records.RecordSave{}, "", serverErr("could not read part tracking mode", e)
 	}
 
@@ -781,7 +782,7 @@ func parseRecordStepPath(w http.ResponseWriter, r *http.Request) (recordID, test
 // Shared by APIRecordPasteResultImage and APIRecordUploadResultFile.
 func (h *Handler) loadAttachStepRecord(ctx context.Context, recordID int) (serial, partNumber string, status int, msg string) {
 	rec, err := records.New(handlerDB{h}).GetHeader(ctx, recordID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", http.StatusNotFound, "Record not found"
 	}
 	if err != nil {

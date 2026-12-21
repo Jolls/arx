@@ -141,7 +141,7 @@ func TestIntegration_ContactUpdate(t *testing.T) {
 		"CNSUID":   {"1002"},
 		"CNActive": {"0"},
 	}), contactID))
-	assert302(t, "ContactUpdate", rec)
+	assert302To(t, "ContactUpdate", rec, fmt.Sprintf("/contact/%d", contactID))
 
 	var name, email string
 	var companyID int

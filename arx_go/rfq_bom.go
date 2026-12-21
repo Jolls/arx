@@ -1,11 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
 	"net/http"
-	"sort"
+	"slices"
 	"strconv"
 
 	"arx/internal/contacts"
@@ -59,7 +60,7 @@ type rfqPlan struct {
 // against stock once; non-purchased sub-assemblies are netted before exploding.
 // Parts are visited parents-first (reverse DFS post-order) so each part's total
 // need is final before it's netted. A BOM cycle is an error.
-func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, parts map[int]rfqPart, purchased func(category string) bool) ([]rfqLine, error) {
+func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, byID map[int]rfqPart, purchased func(category string) bool) ([]rfqLine, error) {
 	const (
 		visiting = 1
 		done     = 2
@@ -70,7 +71,7 @@ func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, parts ma
 	visit = func(id int) error {
 		switch state[id] {
 		case visiting:
-			if pn := parts[id].PartNumber; pn != "" {
+			if pn := byID[id].PartNumber; pn != "" {
 				return fmt.Errorf("BOM cycle detected at part %s", pn)
 			}
 			return fmt.Errorf("BOM cycle detected at part id %d", id)
@@ -97,7 +98,7 @@ func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, parts ma
 		id := order[i]
 		x := need[id]
 		if id != root {
-			p := parts[id]
+			p := byID[id]
 			if purchased(p.Category) {
 				if x.GreaterThan(p.Stock) {
 					qty := x.Sub(p.Stock)
@@ -117,7 +118,7 @@ func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, parts ma
 			need[e.child] = need[e.child].Add(x.Mul(e.qty))
 		}
 	}
-	sort.Slice(lines, func(i, j int) bool { return lines[i].Part.PartNumber < lines[j].Part.PartNumber })
+	slices.SortStableFunc(lines, func(a, b rfqLine) int { return cmp.Compare(a.Part.PartNumber, b.Part.PartNumber) })
 	return lines, nil
 }
 
@@ -134,7 +135,7 @@ func (h *Handler) isPurchasedCategory(code string) bool {
 // component. Purchased parts are leaves: their own BOMs are never loaded.
 func (h *Handler) loadRFQGraph(ctx context.Context, root int) (map[int][]bomEdge, map[int]rfqPart, error) {
 	edges := map[int][]bomEdge{}
-	parts := map[int]rfqPart{}
+	byID := map[int]rfqPart{}
 	queue := []int{root}
 	loaded := map[int]bool{root: true}
 	svc := h.parts()
@@ -152,7 +153,7 @@ func (h *Handler) loadRFQGraph(ctx context.Context, root int) (map[int][]bomEdge
 			if c.SupplierID != nil {
 				p.SupplierID = sql.NullInt64{Int64: int64(*c.SupplierID), Valid: true}
 			}
-			parts[p.ID] = p
+			byID[p.ID] = p
 			edges[id] = append(edges[id], bomEdge{child: p.ID, qty: c.Qty})
 			if p.HasBOM && !h.isPurchasedCategory(p.Category) && !loaded[p.ID] {
 				loaded[p.ID] = true
@@ -160,17 +161,17 @@ func (h *Handler) loadRFQGraph(ctx context.Context, root int) (map[int][]bomEdge
 			}
 		}
 	}
-	return edges, parts, nil
+	return edges, byID, nil
 }
 
 // buildRFQPlan computes the purchase lines for n assemblies of root and groups
 // them by default supplier.
 func (h *Handler) buildRFQPlan(ctx context.Context, root int, n decimal.Decimal) (rfqPlan, error) {
-	edges, parts, err := h.loadRFQGraph(ctx, root)
+	edges, byID, err := h.loadRFQGraph(ctx, root)
 	if err != nil {
 		return rfqPlan{}, err
 	}
-	lines, err := planRFQLines(root, n, edges, parts, h.isPurchasedCategory)
+	lines, err := planRFQLines(root, n, edges, byID, h.isPurchasedCategory)
 	if err != nil {
 		return rfqPlan{}, err
 	}
@@ -195,7 +196,7 @@ func (h *Handler) buildRFQPlan(ctx context.Context, root int, n decimal.Decimal)
 	for _, g := range bySupplier {
 		plan.Groups = append(plan.Groups, *g)
 	}
-	sort.Slice(plan.Groups, func(i, j int) bool { return plan.Groups[i].SupplierName < plan.Groups[j].SupplierName })
+	slices.SortFunc(plan.Groups, func(a, b rfqSupplierGroup) int { return cmp.Compare(a.SupplierName, b.SupplierName) })
 	return plan, nil
 }
 

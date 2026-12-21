@@ -26,7 +26,7 @@ type Sibling struct {
 
 type Service struct{ q *dbq.Queries }
 
-func New(db dbq.DBTX) *Service { return &Service{q: dbq.New(db)} }
+func New(conn dbq.DBTX) *Service { return &Service{q: dbq.New(conn)} }
 
 // List returns every contact, ordered by company name then contact name.
 func (s *Service) List(ctx context.Context) ([]Contact, error) {

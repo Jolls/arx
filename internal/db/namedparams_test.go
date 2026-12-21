@@ -39,3 +39,22 @@ func TestNamedParamRefs(t *testing.T) {
 		t.Errorf("NamedParamRefs = %v, want [b a]", got)
 	}
 }
+
+func TestScanNamedParams_EdgeCases(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"'abc @pn", "'abc @pn"},     // unterminated string
+		{"/* @pn", "/* @pn"},         // unterminated block comment
+		{"-- @pn", "-- @pn"},         // line comment at EOF
+		{"-- @pn\n@pn", "-- @pn\n$1"}, // comment ends at the newline
+		{"@ x @", "@ x @"},           // lone @
+		{`"a""b @pn"`, `"a""b @pn"`}, // doubled-quote escape
+		{"@@pn @pn", "@@pn $1"},
+		{"a / b - c @pn", "a / b - c $1"}, // single / and - are not comments
+		{"@pn@pn", "$1$1"},
+		{"@pn::text", "$1::text"},
+	} {
+		if got := RewriteNamedParams(c.in, []string{"pn"}); got != c.want {
+			t.Errorf("RewriteNamedParams(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}

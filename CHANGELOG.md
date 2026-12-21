@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.163] - 2026-12-21
+### Security
+- Debug SQL logging masks bcrypt password hashes as `[REDACTED]` ([#574](https://github.com/Jolls/arx/issues/574))
+
+### Changed
+- Supplier and contact pages parse the path id once with `pathID`; a non-numeric id now shows the 404 page instead of a lookup error ([#570](https://github.com/Jolls/arx/issues/570))
+- Go idiom and lint cleanup: `errors.Is` for `sql.ErrNoRows`, `slices.SortFunc`/`cmp` instead of `sort.Slice`, `strings.Cut`, `cmp.Or`, `errors.AsType`, a kind table for `/find`, helper splits in the named-param scanner, and zero hits on the issue's lint set; user-facing messages are unchanged ([#580](https://github.com/Jolls/arx/issues/580))
+
+### Fixed
+- A named query whose row fails to scan now reports an error instead of silently dropping the row; a cross-origin Referer no longer sets the back link; a malformed part-numbering Settings form returns 400 ([#580](https://github.com/Jolls/arx/issues/580))
+
 ## [0.8.162] - 2026-12-20
 ### Security
 - Cancel on the duplicate-attachment warning deletes only a file the upload itself copied in, recorded in the session when the warning renders; a forged `discard_import` naming any other unlinked file under the Doc Control or supplier root is ignored, and attachment file deletes do nothing when no root is configured instead of resolving against the working directory ([#572](https://github.com/Jolls/arx/issues/572))

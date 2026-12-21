@@ -14,33 +14,59 @@ type findRow struct {
 	Kind, Label, Number, PartNumber, PartDescription, Matched, URL string
 }
 
-// findURL is the page a find result opens: the lot or unit trace, the part, PO, company or
-// contact detail page, the owning part's Sourcing tab for an MPN or supplier PN match, the
-// owning PO for a PO line vendor PN match, or for a build its output lot's trace (else the
-// part's Build tab, as the build links in the lists do).
-func findURL(r inventory.FindResult) string {
-	switch {
-	case r.Kind == "unit":
-		return fmt.Sprintf("/part/%d/units/%d", r.PartID, r.ID)
-	case r.Kind == "lot":
-		return fmt.Sprintf("/part/%d/lots/%d", r.PartID, r.ID)
-	case r.Kind == "part":
-		return fmt.Sprintf("/part/%d", r.ID)
-	case r.Kind == "po" || r.Kind == "po_line":
-		// po.id isn't user-facing (the /po/{id} route keys on po.number, which is free text, not
-		// guaranteed to be URL-safe).
-		return "/po/" + url.PathEscape(r.PoNumber)
-	case r.Kind == "company":
-		return fmt.Sprintf("/supplier/%d", r.ID)
-	case r.Kind == "contact":
-		return fmt.Sprintf("/contact/%d", r.ID)
-	case r.Kind == "mfg_part" || r.Kind == "supplier_part":
-		return fmt.Sprintf("/part/%d/suppliers", r.PartID)
-	case r.OutputLotID != 0:
-		return fmt.Sprintf("/part/%d/lots/%d", r.PartID, r.OutputLotID)
-	}
-	return fmt.Sprintf("/part/%d/build", r.PartID)
+// kindDetail is how the /find page treats one result kind.
+type kindDetail struct {
+	url     func(r inventory.FindResult) string
+	matched string                              // name-match label
+	kind    string                              // pick-list Kind column; "" = r.Kind with its first letter upper-cased
+	label   func(r inventory.FindResult) string // nil = "<Kind> <ID>"
 }
+
+// poURL opens a PO: po.id isn't user-facing (the /po/{id} route keys on po.number, which is
+// free text, not guaranteed to be URL-safe).
+func poURL(r inventory.FindResult) string { return "/po/" + url.PathEscape(r.PoNumber) }
+
+// poLabel labels a PO match with its number; a po_line match lands on its owning PO.
+func poLabel(r inventory.FindResult) string { return "PO " + r.PoNumber }
+
+// sourcingURL opens the owning part's Sourcing tab: MPN and supplier PN matches have no page of their own.
+func sourcingURL(r inventory.FindResult) string { return fmt.Sprintf("/part/%d/suppliers", r.PartID) }
+
+func ownerPartLabel(r inventory.FindResult) string { return fmt.Sprintf("Part %d", r.ID) }
+
+var kindInfo = map[string]kindDetail{
+	"unit":          {url: func(r inventory.FindResult) string { return fmt.Sprintf("/part/%d/units/%d", r.PartID, r.ID) }, matched: "Serial number"},
+	"lot":           {url: func(r inventory.FindResult) string { return fmt.Sprintf("/part/%d/lots/%d", r.PartID, r.ID) }, matched: "Lot number"},
+	"part":          {url: func(r inventory.FindResult) string { return fmt.Sprintf("/part/%d", r.ID) }, matched: "Part number"},
+	"po":            {url: poURL, matched: "PO number", kind: "PO", label: poLabel},
+	"po_line":       {url: poURL, matched: "PO vendor part number", kind: "PO vendor PN", label: poLabel},
+	"company":       {url: func(r inventory.FindResult) string { return fmt.Sprintf("/supplier/%d", r.ID) }, matched: "Company name"},
+	"contact":       {url: func(r inventory.FindResult) string { return fmt.Sprintf("/contact/%d", r.ID) }, matched: "Contact name"},
+	"mfg_part":      {url: sourcingURL, matched: "Manufacturer part number", kind: "MPN", label: ownerPartLabel},
+	"supplier_part": {url: sourcingURL, matched: "Supplier part number", kind: "Supplier PN", label: ownerPartLabel},
+}
+
+// defaultKind covers a build (and any unknown kind): its output lot's trace, else the part's
+// Build tab, as the build links in the lists do.
+var defaultKind = kindDetail{
+	url: func(r inventory.FindResult) string {
+		if r.OutputLotID != 0 {
+			return fmt.Sprintf("/part/%d/lots/%d", r.PartID, r.OutputLotID)
+		}
+		return fmt.Sprintf("/part/%d/build", r.PartID)
+	},
+	matched: "Lot number",
+}
+
+func kindOf(r inventory.FindResult) kindDetail {
+	if d, ok := kindInfo[r.Kind]; ok {
+		return d
+	}
+	return defaultKind
+}
+
+// findURL is the page a find result opens.
+func findURL(r inventory.FindResult) string { return kindOf(r).url(r) }
 
 // matchedLabel names the fields a result matched on.
 func matchedLabel(r inventory.FindResult) string {
@@ -49,26 +75,7 @@ func matchedLabel(r inventory.FindResult) string {
 		fields = append(fields, "ID")
 	}
 	if r.MatchedName {
-		switch r.Kind {
-		case "unit":
-			fields = append(fields, "Serial number")
-		case "part":
-			fields = append(fields, "Part number")
-		case "po":
-			fields = append(fields, "PO number")
-		case "company":
-			fields = append(fields, "Company name")
-		case "contact":
-			fields = append(fields, "Contact name")
-		case "mfg_part":
-			fields = append(fields, "Manufacturer part number")
-		case "supplier_part":
-			fields = append(fields, "Supplier part number")
-		case "po_line":
-			fields = append(fields, "PO vendor part number")
-		default:
-			fields = append(fields, "Lot number")
-		}
+		fields = append(fields, kindOf(r).matched)
 	}
 	return strings.Join(fields, ", ")
 }
@@ -104,32 +111,27 @@ func (h *Handler) Find(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, findURL(res[0]), http.StatusFound)
 			return
 		default:
-			rows := make([]findRow, len(res))
-			for i, x := range res {
-				kind := strings.ToUpper(x.Kind[:1]) + x.Kind[1:]
-				label := fmt.Sprintf("%s %d", kind, x.ID)
-				switch x.Kind {
-				case "po", "po_line":
-					// po.id isn't user-facing (the /po/{id} route keys on po.number); label with
-					// the PO number instead. A po_line match lands on its owning PO.
-					kind = "PO"
-					if x.Kind == "po_line" {
-						kind = "PO vendor PN"
-					}
-					label = "PO " + x.PoNumber
-				case "mfg_part":
-					// Matches land on the owning part's Sourcing tab, not a page of their own.
-					kind = "MPN"
-					label = fmt.Sprintf("Part %d", x.ID)
-				case "supplier_part":
-					kind = "Supplier PN"
-					label = fmt.Sprintf("Part %d", x.ID)
-				}
-				rows[i] = findRow{Kind: kind, Label: label, Number: x.Name,
-					PartNumber: x.PartNumber, PartDescription: x.PartDescription, Matched: matchedLabel(x), URL: findURL(x)}
-			}
-			data["Results"] = rows
+			data["Results"] = findRows(res)
 		}
 	}
 	h.render(w, r, "parts/find.html", data)
+}
+
+// findRows builds the pick-list rows for several find results.
+func findRows(res []inventory.FindResult) []findRow {
+	rows := make([]findRow, len(res))
+	for i, x := range res {
+		d := kindOf(x)
+		kind := d.kind
+		if kind == "" {
+			kind = strings.ToUpper(x.Kind[:1]) + x.Kind[1:]
+		}
+		label := fmt.Sprintf("%s %d", kind, x.ID)
+		if d.label != nil {
+			label = d.label(x)
+		}
+		rows[i] = findRow{Kind: kind, Label: label, Number: x.Name,
+			PartNumber: x.PartNumber, PartDescription: x.PartDescription, Matched: matchedLabel(x), URL: findURL(x)}
+	}
+	return rows
 }

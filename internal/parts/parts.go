@@ -262,7 +262,7 @@ type PriceTier struct {
 
 type Service struct{ q *dbq.Queries }
 
-func New(db dbq.DBTX) *Service { return &Service{q: dbq.New(db)} }
+func New(conn dbq.DBTX) *Service { return &Service{q: dbq.New(conn)} }
 
 // UOM is a unit of measure, for dropdowns.
 type UOM struct {
@@ -493,7 +493,7 @@ var ErrCompanyNameTaken = errors.New("company name already exists")
 // CreateManufacturer inserts a manufacturer-only company and returns its id.
 func (s *Service) CreateManufacturer(ctx context.Context, name string) (int, error) {
 	id, err := s.q.CreateManufacturer(ctx, name)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrCompanyNameTaken
 	}
 	return id, err

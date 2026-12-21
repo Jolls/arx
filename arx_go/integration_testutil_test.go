@@ -237,6 +237,15 @@ func assert302(t *testing.T, label string, rec *httptest.ResponseRecorder) {
 	}
 }
 
+// assert302To is assert302 plus the redirect target.
+func assert302To(t *testing.T, label string, rec *httptest.ResponseRecorder, wantLoc string) {
+	t.Helper()
+	assert302(t, label, rec)
+	if loc := rec.Header().Get("Location"); loc != wantLoc {
+		t.Errorf("%s: Location = %q, want %q", label, loc, wantLoc)
+	}
+}
+
 // assertStatus fails the test if the recorder's status doesn't match want, printing the body.
 func assertStatus(t *testing.T, label string, rec *httptest.ResponseRecorder, want int) {
 	t.Helper()
