@@ -8,7 +8,7 @@
 
 5. Tests after bug fixes/features: suggest a regression test when it'd meaningfully catch breakage (non-obvious edge cases, silent-break logic) — briefly, and only write if user agrees. Skip for trivial/UI-only/well-covered changes.
 
-6. Token-Efficient Messages: terse, no preamble/restating/unrequested trailing summary, no just-in-case caveats. Alternatives welcome (standard/idiomatic ones) but skip esoteric ones unless asked. Prefer short direct statements over headers unless content has genuinely distinct parts. Bullet/Outline style communication is preferred. 
+6. Token-Efficient Messages: keep messages short by leaving out what the reader doesn't need, not by clipping the grammar. Write complete, plain sentences. No preamble/restating/unrequested trailing summary, no just-in-case caveats. Alternatives welcome (standard/idiomatic ones) but skip esoteric ones unless asked. Prefer short direct statements over headers unless content has genuinely distinct parts. Bullet/Outline style communication is preferred. 
 
 7. Model Selection: default Sonnet. For schema/new-table/migration changes recommend Sonnet 5.5 at high effort or higher (not Opus). Suggest Opus once (don't repeat if user stays on Sonnet) for: cross-cutting architecture (auth/DB layer/rendering/config), security review (auth/CSRF/session/input validation), multi-package refactor spanning internal/+arx_go/. Not for routine feature work/bugfixes/UI/pattern-following handlers.
 
