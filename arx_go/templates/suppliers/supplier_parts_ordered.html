@@ -1,10 +1,5 @@
 {{define "content"}}
-<nav aria-label="breadcrumb" class="mb-3">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="/suppliers">Vendors</a></li>
-        <li class="breadcrumb-item active">{{.Supplier.Name}}</li>
-    </ol>
-</nav>
+{{template "breadcrumb" (crumbs "Vendors" "/suppliers" .Supplier.Name)}}
 <div class="content">
     {{template "supplier_detail_tabs" .}}
 

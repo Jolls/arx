@@ -43,7 +43,7 @@
             </tbody>
         </table>
     </div>
-    <p class="table-footer-note">{{len .Lots}} lot{{if ne (len .Lots) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .Lots) "lot"}}</p>
     {{else}}
     <p class="no-results">No lots yet. A lot is created when this part is received on a PO or produced by a build.</p>
     {{end}}

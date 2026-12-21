@@ -38,7 +38,7 @@
             </tbody>
         </table>
     </div>
-    <p class="table-footer-note">{{len .OrderItems}} order line{{if ne (len .OrderItems) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .OrderItems) "order line"}}</p>
     {{else}}
     <p class="no-results">No purchase order history found for this part.</p>
     {{end}}

@@ -42,7 +42,7 @@
             </tbody>
         </table>
     </div>
-    <p class="table-footer-note">{{len .Units}} unit{{if ne (len .Units) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .Units) "unit"}}</p>
     {{else}}
     <p class="no-results">No units yet. Add one for a pre-existing serial, or test a serial of this part.</p>
     {{end}}

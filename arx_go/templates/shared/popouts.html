@@ -4,16 +4,25 @@
    define a template here, add an endpoint that calls renderPopout, and put
    data-popout-url on the trigger element. Links inside are clickable. */}}
 
+{{/* popout_consumer_li — one lot or unit in a consumed/consumed-into list. Pipeline: dict
+     "Node" (IsUnit, ID, Number, PartID, PartNumber), "Qty", optional "Desc". */}}
+{{define "popout_consumer_li"}}
+<li>
+    {{with .Node}}{{if .IsUnit}}<a href="/part/{{.PartID}}/units/{{.ID}}">{{.Number}}</a> <span class="badge bg-info text-dark">unit</span>
+    {{else}}<a href="/part/{{.PartID}}/lots/{{.ID}}">{{.Number}}</a>{{end}}{{end}}
+    <span class="text-muted">{{.Node.PartNumber}}{{with .Desc}} &mdash; {{.}}{{end}} (qty {{.Qty}})</span>
+</li>
+{{end}}
+
+{{/* popout_more — the "list was cut short" line. Pipeline: the More flag. */}}
+{{define "popout_more"}}{{if .}}<div class="text-muted">and more&hellip;</div>{{end}}{{end}}
+
 {{define "popout_lot_consumers"}}
 <div class="popout-title">Consumed into</div>
 {{if .}}
 <ul class="popout-list">
     {{range .}}
-    <li>
-        {{if .IsUnit}}<a href="/part/{{.PartID}}/units/{{.ID}}">{{.Number}}</a> <span class="badge bg-info text-dark">unit</span>
-        {{else}}<a href="/part/{{.PartID}}/lots/{{.ID}}">{{.Number}}</a>{{end}}
-        <span class="text-muted">{{.PartNumber}}{{if .PartDescription}} &mdash; {{.PartDescription}}{{end}} (qty {{.Qty}})</span>
-    </li>
+    {{template "popout_consumer_li" dict "Node" . "Qty" .Qty "Desc" .PartDescription}}
     {{end}}
 </ul>
 {{else}}
@@ -49,7 +58,7 @@
     </li>
     {{end}}
 </ul>
-{{if .More}}<div class="text-muted">and more&hellip;</div>{{end}}
+{{template "popout_more" .More}}
 {{else}}
 <div class="text-muted">Nothing on order.</div>
 {{end}}
@@ -64,7 +73,7 @@
     {{end}}
     {{if nonZero .Unlotted}}<li><span class="text-muted">Not assigned to a lot: {{printf "%.5g" .Unlotted}}</span></li>{{end}}
 </ul>
-{{if .More}}<div class="text-muted">and more&hellip;</div>{{end}}
+{{template "popout_more" .More}}
 {{else}}
 <div class="text-muted">No stock recorded.</div>
 {{end}}
@@ -101,7 +110,7 @@
     <li>{{.LineNumber}}. {{if .PartID}}<a href="/part/{{derefInt .PartID}}">{{.PartNumberSnapshot}}</a>{{else}}{{.PartNumberSnapshot}}{{end}} <span class="text-muted">qty {{printf "%.5g" .Qty}}</span></li>
     {{end}}
 </ul>
-{{if .More}}<div class="text-muted">and more&hellip;</div>{{end}}
+{{template "popout_more" .More}}
 {{end}}
 {{end}}
 
@@ -117,7 +126,7 @@
     <li><a href="/po/{{.Number}}">{{.Number}}</a> <span class="text-muted">{{.Role}} &mdash; {{.Counterparty}}</span></li>
     {{end}}
 </ul>
-{{if .More}}<div class="text-muted">and more&hellip;</div>{{end}}
+{{template "popout_more" .More}}
 {{else}}
 <div class="text-muted">No open POs.</div>
 {{end}}
@@ -128,10 +137,10 @@
     {{if .IsActive}}<span class="badge bg-success">Active</span>{{else}}<span class="badge bg-secondary">Scrapped</span>{{end}}</div>
 <div><a href="/part/{{.PartID}}">{{.PartNumber}}</a></div>
 <div class="text-muted">Lot: {{if .LotID}}<a href="/part/{{.PartID}}/lots/{{derefInt .LotID}}">{{.LotNumber}}</a>{{else}}&mdash;{{end}}</div>
-<div class="text-muted">Build: {{if .BuildLabel}}{{.BuildLabel}}{{else}}&mdash;{{end}}</div>
+<div class="text-muted">Build: {{orDash .BuildLabel}}</div>
 <div class="popout-title mt-2">Test records</div>
 {{if .Records}}
-<div class="text-muted">{{.RecTotal}} record{{if ne .RecTotal 1}}s{{end}}: {{.RecPass}} pass, {{.RecFail}} fail</div>
+<div class="text-muted">{{plural .RecTotal "record"}}: {{.RecPass}} pass, {{.RecFail}} fail</div>
 <ul class="popout-list">
     {{range .Records}}
     <li>
@@ -140,7 +149,7 @@
     </li>
     {{end}}
 </ul>
-{{if .RecMore}}<div class="text-muted">and more&hellip;</div>{{end}}
+{{template "popout_more" .RecMore}}
 {{else}}
 <div class="text-muted">No test records.</div>
 {{end}}
@@ -148,14 +157,10 @@
 {{if .Consumers}}
 <ul class="popout-list">
     {{range .Consumers}}
-    <li>
-        {{if .IsUnit}}<a href="/part/{{.PartID}}/units/{{.ID}}">{{.Number}}</a> <span class="badge bg-info text-dark">unit</span>
-        {{else}}<a href="/part/{{.PartID}}/lots/{{.ID}}">{{.Number}}</a>{{end}}
-        <span class="text-muted">{{.PartNumber}}{{if .PartDescription}} &mdash; {{.PartDescription}}{{end}} (qty {{.Qty}})</span>
-    </li>
+    {{template "popout_consumer_li" dict "Node" . "Qty" .Qty "Desc" .PartDescription}}
     {{end}}
 </ul>
-{{if .ConsMore}}<div class="text-muted">and more&hellip;</div>{{end}}
+{{template "popout_more" .ConsMore}}
 {{else}}
 <div class="text-muted">Not consumed into anything yet.</div>
 {{end}}
@@ -169,14 +174,10 @@
 {{if .Consumed}}
 <ul class="popout-list">
     {{range .Consumed}}
-    <li>
-        {{if .IsUnit}}<a href="/part/{{.PartID}}/units/{{.ID}}">{{.Number}}</a> <span class="badge bg-info text-dark">unit</span>
-        {{else}}<a href="/part/{{.PartID}}/lots/{{.ID}}">{{.Number}}</a>{{end}}
-        <span class="text-muted">{{.PartNumber}} (qty {{printf "%.5g" .Qty}})</span>
-    </li>
+    {{template "popout_consumer_li" dict "Node" . "Qty" (printf "%.5g" .Qty)}}
     {{end}}
 </ul>
-{{if .ConsMore}}<div class="text-muted">and more&hellip;</div>{{end}}
+{{template "popout_more" .ConsMore}}
 {{else}}
 <div class="text-muted">No components recorded.</div>
 {{end}}
@@ -187,7 +188,7 @@
     <li><a href="/part/{{.PartID}}/units/{{.ID}}">{{.SerialNumber}}</a>{{if not .IsActive}} <span class="badge bg-secondary">Scrapped</span>{{end}}</li>
     {{end}}
 </ul>
-{{if .UnitsMore}}<div class="text-muted">and more&hellip;</div>{{end}}
+{{template "popout_more" .UnitsMore}}
 {{else}}
 <div class="text-muted">No units produced.</div>
 {{end}}

@@ -1,11 +1,5 @@
 {{define "content"}}
-<nav aria-label="breadcrumb" class="mb-3">
-  <ol class="breadcrumb">
-    <li class="breadcrumb-item"><a href="/records">Forms</a></li>
-    <li class="breadcrumb-item"><a href="/forms/{{.Form.ID}}/records">{{.Form.PartNumber}}</a></li>
-    <li class="breadcrumb-item active">Failure Modes</li>
-  </ol>
-</nav>
+{{template "breadcrumb" (crumbs "Forms" "/records" .Form.PartNumber (printf "/forms/%d/records" .Form.ID) "Failure Modes")}}
 
 <h4 class="mb-3">{{.Form.PartNumber}} &mdash; {{.Form.Description}} <span class="text-muted">Failure Modes</span></h4>
 

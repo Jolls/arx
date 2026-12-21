@@ -1,38 +1,14 @@
 {{define "content"}}
-<nav aria-label="breadcrumb" class="mb-3">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="/suppliers">Vendors</a></li>
-        <li class="breadcrumb-item active">{{.Supplier.Name}}</li>
-    </ol>
-</nav>
+{{template "breadcrumb" (crumbs "Vendors" "/suppliers" .Supplier.Name)}}
 <div class="content">
     {{template "supplier_detail_tabs" .}}
 
     {{if .Error}}<div class="alert alert-danger"><strong>Error:</strong> {{.Error}}</div>{{end}}
 
     {{if .DuplicateWarning}}
-    <div class="alert alert-warning">
-        <p class="mb-2">This file or link is identical to an attachment that already exists on
-            <a href="{{.DuplicateWarning.DupURL}}">{{.DuplicateWarning.DupLabel}}</a>.
-            Nothing has been saved yet.</p>
-        <form method="post"
-              action="{{if .DuplicateWarning.AttID}}/supplier/{{.Supplier.ID}}/attachments/{{.DuplicateWarning.AttID}}{{else}}/supplier/{{.Supplier.ID}}/attachments{{end}}"
-              class="d-inline">
-            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-            <input type="hidden" name="file_path" value="{{.DuplicateWarning.FilePath}}">
-            <input type="hidden" name="notes" value="{{.DuplicateWarning.Notes}}">
-            <input type="hidden" name="sort_order" value="{{.DuplicateWarning.SortOrder}}">
-            <input type="hidden" name="confirm_duplicate" value="1">
-            <button type="submit" class="btn btn-sm btn-warning">Add anyway</button>
-        </form>
-        <form method="post" action="/supplier/{{.Supplier.ID}}/attachments" class="d-inline">
-            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-            {{if .DuplicateWarning.Imported}}
-            <input type="hidden" name="discard_import" value="{{.DuplicateWarning.FilePath}}">
-            {{end}}
-            <button type="submit" class="btn btn-sm btn-secondary">Cancel</button>
-        </form>
-    </div>
+    {{$w := .DuplicateWarning}}
+    {{template "duplicate_warning_alert" dict "Warning" $w "Base" (printf "/supplier/%d" .Supplier.ID) "CSRFToken" .CSRFToken "File" $w.FilePath
+        "Fields" (dict "file_path" $w.FilePath "notes" $w.Notes "sort_order" $w.SortOrder)}}
     {{end}}
 
     {{if .Attachments}}
@@ -51,44 +27,21 @@
                 {{$f := .FilePath}}
                 {{$isPrimary := and $.Supplier.PrimaryAttachmentID (eq .ID (derefInt $.Supplier.PrimaryAttachmentID))}}
                 <tr>
-                    <td class="text-center text-muted">{{if .SortOrder}}{{derefInt .SortOrder}}{{end}}</td>
+                    <td class="text-center text-muted">{{intOrBlank .SortOrder}}</td>
                     <td class="text-truncate" style="max-width:400px;">
                         {{if $isPrimary}}<span style="color:#f5a623; font-size:1.1em;" title="Default attachment">&#9733;</span> {{end}}
                         {{template "attachment_anchor" dict "File" $f "Scope" "supplier" "TextClass" "font-monospace"}}
                     </td>
                     <td>{{.Notes}}</td>
                     <td class="text-center">
-                        <div class="dropdown">
-                            {{template "kebab_toggle"}}
-                            <ul class="dropdown-menu dropdown-menu-end">
-                                {{if not $isPrimary}}
-                                <li>
-                                    <form method="post" action="/supplier/{{$.Supplier.ID}}/primary_attachment" class="m-0">
-                                        <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                                        <input type="hidden" name="attachment_id" value="{{.ID}}">
-                                        <button type="submit" class="dropdown-item">Set as default</button>
-                                    </form>
-                                </li>
-                                {{end}}
-                                <li><a class="dropdown-item" href="/supplier/{{$.Supplier.ID}}/attachments?edit={{.ID}}#edit-form">Edit</a></li>
-                                <li><a class="dropdown-item" href="/attachments/where-used?file={{$f | urlquery}}">Where used</a></li>
-                                <li><hr class="dropdown-divider"></li>
-                                <li>
-                                    <form method="post" action="/supplier/{{$.Supplier.ID}}/attachments/{{.ID}}/delete"
-                                          class="m-0" onsubmit="return confirm('Remove this attachment?')">
-                                        <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                                        <button type="submit" class="dropdown-item text-danger">Delete</button>
-                                    </form>
-                                </li>
-                            </ul>
-                        </div>
+                        {{template "attachment_kebab" dict "Base" (printf "/supplier/%d" $.Supplier.ID) "ID" .ID "File" $f "IsPrimary" $isPrimary "PrimaryField" "attachment_id" "CSRFToken" $.CSRFToken}}
                     </td>
                 </tr>
                 {{end}}
             </tbody>
         </table>
     </div>
-    <p class="table-footer-note">{{len .Attachments}} attachment{{if ne (len .Attachments) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .Attachments) "attachment"}}</p>
     {{else}}
     <p class="no-results">No attachments found for this vendor.</p>
     {{end}}
@@ -117,7 +70,7 @@
             <div class="detail-row">
                 <label class="form-label">Sort Order</label>
                 <input type="number" name="sort_order" class="form-control" style="max-width:100px;"
-                       value="{{if .EditingAtt.SortOrder}}{{derefInt .EditingAtt.SortOrder}}{{end}}">
+                       value="{{intOrBlank .EditingAtt.SortOrder}}">
             </div>
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary">Save Changes</button>

@@ -53,7 +53,7 @@
             </tfoot>
         </table>
     </div>
-    <p class="table-footer-note">{{len .Lines}} unique part{{if ne (len .Lines) 1}}s{{end}} — parts marked Missing need an active price row for the default supplier before they can be included.</p>
+    <p class="table-footer-note">{{plural (len .Lines) "unique part"}} — parts marked Missing need an active price row for the default supplier before they can be included.</p>
     {{else}}
     <p class="no-results">No BOM data found for this part.</p>
     {{end}}

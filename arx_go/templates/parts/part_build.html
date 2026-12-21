@@ -133,7 +133,7 @@
             </tbody>
         </table>
     </div>
-    <p class="table-footer-note">{{len .Builds}} build{{if ne (len .Builds) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .Builds) "build"}}</p>
     {{else}}
     <p class="no-results">No builds yet. Use the form above to consume this part's BOM and produce output stock.</p>
     {{end}}

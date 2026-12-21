@@ -21,9 +21,9 @@
                     <div class="detail-row"><strong>Part Number:</strong><span>{{.Part.PartNumber}}</span></div>
                     <div class="detail-row"><strong>Description:</strong><span>{{.Part.Description}}</span></div>
                     <div class="detail-row"><strong>Category:</strong><span>{{.Part.Category}}</span></div>
-                    <div class="detail-row"><strong>Revision:</strong><span>{{if .Part.Revision}}{{.Part.Revision}}{{else}}—{{end}}</span></div>
+                    <div class="detail-row"><strong>Revision:</strong><span>{{orDash .Part.Revision}}</span></div>
                     <div class="detail-row"><strong>Detail:</strong><span>{{.Part.Detail}}</span></div>
-                    <div class="detail-row"><strong>Unit:</strong><span>{{if .Part.UnitAbbr}}{{.Part.UnitAbbr}}{{else}}—{{end}}</span></div>
+                    <div class="detail-row"><strong>Unit:</strong><span>{{orDash .Part.UnitAbbr}}</span></div>
                     <div class="detail-row"><strong>Requested By:</strong><span>{{.Part.RequestedBy}}</span></div>
                     {{range .Part.UserFields}}
                     <div class="detail-row"><strong>{{.Label}}:</strong><span>{{.Value}}</span></div>
@@ -66,8 +66,8 @@
                 <div class="card-body">
                     {{with .PreferredSupplier}}
                     <div class="detail-row"><strong>Supplier:</strong><span><a href="/supplier/{{.SupplierID}}">{{.SupplierName}}</a></span></div>
-                    <div class="detail-row"><strong>Supplier P/N:</strong><span class="font-monospace">{{if .SupplierPN}}{{.SupplierPN}}{{else}}—{{end}}</span></div>
-                    <div class="detail-row"><strong>Supplier Description:</strong><span>{{if .SupplierDesc}}{{.SupplierDesc}}{{else}}—{{end}}</span></div>
+                    <div class="detail-row"><strong>Supplier P/N:</strong><span class="font-monospace">{{orDash .SupplierPN}}</span></div>
+                    <div class="detail-row"><strong>Supplier Description:</strong><span>{{orDash .SupplierDesc}}</span></div>
                     <div class="detail-row"><strong>Supplier Price:</strong><span>{{if .Price}}${{printf "%.4f" (deref .Price)}}{{else}}—{{end}}</span></div>
                     {{if not .HasLink}}<p class="text-muted mb-0 mt-2">No supplier part details on file.</p>{{end}}
                     {{else}}
@@ -176,7 +176,7 @@
                         <tbody>
                         {{range .RecentPOs}}
                             <tr>
-                                <td>{{if .DateOrdered}}{{formatDate .DateOrdered}}{{else}}—{{end}}</td>
+                                <td>{{orDash .DateOrdered}}</td>
                                 <td><a href="/po/{{.Number}}" data-popout-url="/popout/po/{{.Number}}">{{.Number}}</a></td>
                                 <td class="text-truncate" style="max-width:10rem;">{{.SupplierName}}</td>
                                 <td class="text-end">{{printf "%.0f" .Qty}}</td>
@@ -283,7 +283,7 @@
                         {{else if isLocalDir $f}}<i class="bi bi-folder2-open"></i>
                         {{else if isLocalFile $f}}<i class="bi {{fileIcon $f}}"></i>
                         {{else}}<i class="bi bi-file-earmark"></i>{{end}}
-                        {{if .OrderID}}{{derefInt .OrderID}}{{end}}</strong>
+                        {{intOrBlank .OrderID}}</strong>
                         <span class="text-break">
                         {{template "attachment_anchor" dict "File" $f "Scope" "part"}}
                         {{if $n}} <span class="text-muted small">({{$n}})</span>{{end}}

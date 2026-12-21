@@ -52,7 +52,7 @@
             </tbody>
         </table>
     </div>
-    <p class="table-footer-note">{{len .MfgParts}} manufacturer part{{if ne (len .MfgParts) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .MfgParts) "manufacturer part"}}</p>
     {{else}}
     <p class="no-results">No manufacturer parts recorded for this part.</p>
     {{end}}

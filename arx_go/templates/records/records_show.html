@@ -1,14 +1,6 @@
 {{define "content"}}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-  <nav aria-label="breadcrumb">
-    <ol class="breadcrumb mb-0">
-      <li class="breadcrumb-item"><a href="/records">Forms</a></li>
-      <li class="breadcrumb-item">
-        <a href="/forms/{{.Form.ID}}/records">{{.Form.PartNumber}}</a>
-      </li>
-      <li class="breadcrumb-item active">SN: {{.Record.SerialNumber}}</li>
-    </ol>
-  </nav>
+  {{template "breadcrumb_inline" (crumbs "Forms" "/records" .Form.PartNumber (printf "/forms/%d/records" .Form.ID) (printf "SN: %s" .Record.SerialNumber))}}
   <div class="btn-group btn-group-sm">
     {{if .PrevID}}
     <a href="/records/{{.PrevID}}" class="btn btn-outline-secondary" title="Previous record">
