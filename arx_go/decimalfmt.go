@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/shopspring/decimal"
 )
@@ -77,24 +78,15 @@ func templatePrintf(format string, args ...any) string {
 		default:
 			s = d.String()
 		}
-		if hasFlag(flags, '+') && !d.IsNegative() {
+		if strings.ContainsRune(flags, '+') && !d.IsNegative() {
 			s = "+" + s
 		}
 		args[idx] = s
 		left := ""
-		if hasFlag(flags, '-') {
+		if strings.ContainsRune(flags, '-') {
 			left = "-"
 		}
 		return "%" + left + width + "s"
 	})
 	return fmt.Sprintf(format, args...)
-}
-
-func hasFlag(flags string, f byte) bool {
-	for i := 0; i < len(flags); i++ {
-		if flags[i] == f {
-			return true
-		}
-	}
-	return false
 }

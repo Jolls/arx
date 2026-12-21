@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -74,7 +75,7 @@ func renderPDFFirstPage(pdfBytes []byte, dpi int) (image.Image, error) {
 		return nil, fmt.Errorf("page count: %w", err)
 	}
 	if count.PageCount < 1 {
-		return nil, fmt.Errorf("pdf has no pages")
+		return nil, errors.New("pdf has no pages")
 	}
 
 	render, err := instance.RenderPageInDPI(&requests.RenderPageInDPI{

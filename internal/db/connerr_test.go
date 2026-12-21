@@ -83,3 +83,10 @@ func TestDBConnectionErrorsDocHasSectionPerCode(t *testing.T) {
 		}
 	}
 }
+
+// redact masks the longest form first, so a secret containing another is masked whole.
+func TestRedact_LongestFirst(t *testing.T) {
+	if got := redact("x pw-long y", []string{"pw", "pw-long"}); got != "x *** y" {
+		t.Errorf("redact = %q, want %q", got, "x *** y")
+	}
+}

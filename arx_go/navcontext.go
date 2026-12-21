@@ -26,14 +26,9 @@ func resourceBase(path string) string {
 func (h *Handler) setNavContext(w http.ResponseWriter, r *http.Request, url, label string) {
 	sess := h.session(r)
 
-	if ref := r.Referer(); ref != "" {
-		refPath, _, _ := strings.Cut(ref, "?")
-		if idx := strings.Index(refPath, "://"); idx >= 0 {
-			refPath = refPath[idx+3:]
-			if sl := strings.Index(refPath, "/"); sl >= 0 {
-				refPath = refPath[sl:]
-			}
-		}
+	// A cross-origin or unparsable Referer leaves the back link alone (#580).
+	if refPath := sameOriginRefererPath(r); refPath != "" {
+		refPath, _, _ = strings.Cut(refPath, "?")
 		refPath = strings.TrimRight(refPath, "/")
 		if refPath == "" {
 			refPath = "/"

@@ -121,14 +121,14 @@ func (r *StepResolver) Step(id int) *ResolvedStep {
 		}
 		return "", false
 	}
-	min := r.evalField(id, "min", s.SpecMin, nomUnits)
-	max := r.evalField(id, "max", s.SpecMax, nomUnits)
+	minV := r.evalField(id, "min", s.SpecMin, nomUnits)
+	maxV := r.evalField(id, "max", s.SpecMax, nomUnits)
 	all := func(name string) (string, bool) {
 		switch name {
 		case "min":
-			return min.text, min.ok
+			return minV.text, minV.ok
 		case "max":
-			return max.text, max.ok
+			return maxV.text, maxV.ok
 		}
 		return nomUnits(name)
 	}
@@ -136,8 +136,8 @@ func (r *StepResolver) Step(id int) *ResolvedStep {
 	rs := &ResolvedStep{
 		Parameter:     r.subst(s.Parameter, idNominal, all),
 		Specification: r.subst(s.Specification, idNominal, all),
-		SpecMin:       min.text,
-		SpecMax:       max.text,
+		SpecMin:       minV.text,
+		SpecMax:       maxV.text,
 		SpecUnits:     units,
 		DefaultResult: r.defaultResult(s.DefaultResult, all),
 		Hidden:        hideFormulaHides(r.subst(s.HideFormula, idHide, nil)),
@@ -152,11 +152,11 @@ func (r *StepResolver) Step(id int) *ResolvedStep {
 	if v, ok := r.noms[id]; ok && v.ok {
 		rs.Evals.Nom = v.text
 	}
-	if min.ok {
-		rs.Evals.Min = min.text
+	if minV.ok {
+		rs.Evals.Min = minV.text
 	}
-	if max.ok {
-		rs.Evals.Max = max.text
+	if maxV.ok {
+		rs.Evals.Max = maxV.text
 	}
 	r.memo[id] = rs
 	return rs

@@ -35,7 +35,7 @@ func (h *Handler) saveQueryValues(ctx context.Context, recordID int, form url.Va
 		return nil, err
 	}
 	record, err := h.records().GetRecord(ctx, recordID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

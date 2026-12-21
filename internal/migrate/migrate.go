@@ -99,8 +99,7 @@ func Run(ctx context.Context, args []string, getenv func(string) string, in io.R
 	}
 
 	res, err := p.Up(ctx)
-	var pe *goose.PartialError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*goose.PartialError](err); ok {
 		res = pe.Applied
 	}
 	for _, r := range res {

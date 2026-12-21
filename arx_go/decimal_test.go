@@ -32,6 +32,8 @@ func TestTemplatePrintf(t *testing.T) {
 		{"%.5g", []any{decimal.RequireFromString("1234.5678")}, "1234.6"},
 		{"%d / %.2f", []any{3, decimal.RequireFromString("1.5")}, "3 / 1.50"},
 		{"%.1f%%", []any{12.34}, "12.3%"}, // non-decimal args pass through
+		{"%-8.2f|", []any{decimal.RequireFromString("1.5")}, "1.50    |"},
+		{"%+-8.2f|", []any{decimal.RequireFromString("1.5")}, "+1.50   |"},
 	}
 	for _, c := range cases {
 		if got := templatePrintf(c.format, c.args...); got != c.want {

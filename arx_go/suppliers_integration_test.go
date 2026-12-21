@@ -86,6 +86,24 @@ func TestIntegration_SupplierDetail_NotFound(t *testing.T) {
 	}
 }
 
+// A numeric id with no row keeps the "Supplier not found" page on every supplier sub-page (#570).
+func TestIntegration_SupplierSubPages_NotFound(t *testing.T) {
+	h := liveHandler(t)
+	for name, fn := range map[string]http.HandlerFunc{
+		"SupplierPOs":          h.SupplierPOs,
+		"SupplierPartsOrdered": h.SupplierPartsOrdered,
+		"SupplierAttachments":  h.SupplierAttachments,
+		"SupplierFolder":       h.SupplierFolder,
+		"SupplierFile":         h.SupplierFile,
+	} {
+		rec := httptest.NewRecorder()
+		fn(rec, withID(httptest.NewRequest(http.MethodGet, "/supplier/999999999/file/x.pdf", nil), 999999999))
+		if !strings.Contains(rec.Body.String(), "Supplier not found") {
+			t.Errorf("%s(999999999): status %d, body missing %q", name, rec.Code, "Supplier not found")
+		}
+	}
+}
+
 // TestIntegration_SupplierEdit verifies the edit form renders supplier data
 // plus its contactsForSupplier dropdown (#817).
 func TestIntegration_SupplierEdit(t *testing.T) {
@@ -134,7 +152,7 @@ func TestIntegration_SupplierUpdate(t *testing.T) {
 		"is_manufacturer": {"0"},
 		"default_contact": {""},
 	}), supplierID))
-	assert302(t, "SupplierUpdate", rec)
+	assert302To(t, "SupplierUpdate", rec, fmt.Sprintf("/supplier/%d", supplierID))
 
 	var name, code string
 	var active, isSupplier, isManufacturer bool

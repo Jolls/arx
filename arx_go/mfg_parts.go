@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -78,7 +79,7 @@ func (h *Handler) MfgPartEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mp, err := h.parts().GetMfgPart(r.Context(), mfgPartID, p.ID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		h.renderError(w, r, "Manufacturer part not found")
 		return
 	}

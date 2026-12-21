@@ -19,7 +19,19 @@ func (h *Handler) logSQL(query string, args ...any) {
 	if !h.cfg().DebugMode {
 		return
 	}
-	log.Printf("[SQL] %s | args=%v", strings.Join(strings.Fields(query), " "), args)
+	log.Printf("[SQL] %s | args=%v", strings.Join(strings.Fields(query), " "), redactArgs(args))
+}
+
+// redactArgs masks bcrypt hashes so the debug log never prints a password hash (#574).
+func redactArgs(args []any) []any {
+	out := make([]any, len(args))
+	for i, a := range args {
+		if s, ok := a.(string); ok && (strings.HasPrefix(s, "$2a$") || strings.HasPrefix(s, "$2b$") || strings.HasPrefix(s, "$2y$")) {
+			a = "[REDACTED]"
+		}
+		out[i] = a
+	}
+	return out
 }
 
 const slowQueryThreshold = 100 * time.Millisecond

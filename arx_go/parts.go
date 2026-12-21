@@ -15,7 +15,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -123,13 +122,13 @@ func (h *Handler) PartsRows(w http.ResponseWriter, r *http.Request) {
 
 	// Thumb is the /parts hover-tooltip image from a part's generated PDF thumbnail
 	// (#696), pulled with the parts rather than a separate round-trip.
-	parts, err := h.parts().ListParts(r.Context(), thumbnailCategory)
+	all, err := h.parts().ListParts(r.Context(), thumbnailCategory)
 	if err != nil {
 		serverError(w, "database error", err)
 		return
 	}
-	out := make([]row, len(parts))
-	for i, lp := range parts {
+	out := make([]row, len(all))
+	for i, lp := range all {
 		p := row{ID: lp.ID, PN: lp.PartNumber, Rev: lp.Revision, Description: lp.Description, Detail: lp.Detail,
 			ReqBy: lp.RequestedBy, Date: recordsFormatDate(lp.CreatedDate), Cat: lp.Category, Modified: recordsFormatDate(lp.ModifiedDate),
 			Active: lp.IsActive, Attach: lp.AttachmentCount, POLines: lp.POLineCount, BelowMin: lp.BelowMin}
@@ -151,7 +150,7 @@ func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p, err := h.fetchPartFull(r.Context(), id)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		h.renderError(w, r, "Part not found")
 		return
 	}
@@ -857,7 +856,7 @@ func (h *Handler) PartBOMPastePreview(w http.ResponseWriter, r *http.Request) {
 	// dumping the whole app shell into that div instead of a clean message.
 	// (A non-numeric id, above, does get the 404 page; the JS shows only its status.)
 	p, err := h.fetchPartBasic(r.Context(), id)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Part not found", http.StatusNotFound)
 		return
 	}
@@ -893,7 +892,7 @@ func (h *Handler) PartBOMPastePreview(w http.ResponseWriter, r *http.Request) {
 
 		var ref parts.PartRef
 		if line.PartNumber != "" {
-			if ref, err = h.parts().GetPartByNumber(r.Context(), line.PartNumber); err != nil && err != sql.ErrNoRows {
+			if ref, err = h.parts().GetPartByNumber(r.Context(), line.PartNumber); err != nil && !errors.Is(err, sql.ErrNoRows) {
 				serverError(w, "Error looking up part number", err)
 				return
 			}
@@ -1048,7 +1047,7 @@ func (h *Handler) renderPartAttachmentsPage(w http.ResponseWriter, r *http.Reque
 	var editingAtt *parts.Attachment
 	if editID != "" {
 		for i := range atts {
-			if fmt.Sprintf("%d", atts[i].ID) == editID {
+			if strconv.Itoa(atts[i].ID) == editID {
 				editingAtt = &atts[i]
 				break
 			}
@@ -1387,17 +1386,11 @@ func (h *Handler) APIPartLocalAttachments(w http.ResponseWriter, r *http.Request
 	}
 	out := []att{}
 	for _, row := range rows {
-		a := att{ID: row.ID}
 		fn := row.FileName
-		if !strings.HasPrefix(strings.ToUpper(fn), "LOCAL:") {
+		if !urlutil.IsLocalFile(fn) || urlutil.IsLocalDir(fn) {
 			continue
 		}
-		stripped := fn[6:]
-		if strings.HasSuffix(stripped, "/") || strings.HasSuffix(stripped, "\\") {
-			continue
-		}
-		a.BaseName = filepath.Base(strings.ReplaceAll(stripped, "\\", "/"))
-		out = append(out, a)
+		out = append(out, att{ID: row.ID, BaseName: urlutil.FileBaseName(fn)})
 	}
 	writeJSON(w, out)
 }
@@ -1668,7 +1661,7 @@ func (h *Handler) PriceEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pp, err := h.parts().GetPartPrice(r.Context(), priceID, p.ID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		h.renderError(w, r, "Price not found")
 		return
 	}
@@ -1708,7 +1701,7 @@ func (h *Handler) PriceUpdate(w http.ResponseWriter, r *http.Request) {
 		err := svc.CreatePrice(r.Context(), p.ID, supplierID, nullableDecimal(r.FormValue("pack_size")), priceEA, pricePack, effectiveDate)
 		if err != nil {
 			if isDuplicatePrice(err) {
-				return errors.New("A price already exists for this supplier and pack size. Deactivate the existing row first.")
+				return badRequest("A price already exists for this supplier and pack size. Deactivate the existing row first.")
 			}
 			return fmt.Errorf("Error saving price: %w", err)
 		}
@@ -1778,7 +1771,7 @@ func (h *Handler) PriceActivate(w http.ResponseWriter, r *http.Request) {
 // ── PartsExportCSV — GET /parts/export.csv ──────────────────────────────────
 
 func (h *Handler) PartsExportCSV(w http.ResponseWriter, r *http.Request) {
-	parts, err := h.parts().ListPartsExport(r.Context())
+	all, err := h.parts().ListPartsExport(r.Context())
 	if err != nil {
 		serverError(w, "database error", err)
 		return
@@ -1787,7 +1780,7 @@ func (h *Handler) PartsExportCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="parts.csv"`)
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"Part Number", "Revision", "Description", "Detail", "Requested By", "Created Date", "Category", "Modified Date", "Active"})
-	for _, p := range parts {
+	for _, p := range all {
 		_ = cw.Write([]string{p.PartNumber, p.Revision, p.Description, p.Detail, p.RequestedBy,
 			recordsFormatDate(p.CreatedDate), p.Category, recordsFormatDate(p.ModifiedDate), strconv.FormatBool(p.IsActive)})
 	}
@@ -1816,7 +1809,7 @@ func (h *Handler) BOMExportCSV(w http.ResponseWriter, r *http.Request) {
 	_ = cw.Write([]string{"Line #", "Qty", "Part Number", "Description", "Revision", "Category", "Unit Cost", "Ext Cost", "Cost Source"})
 	for _, item := range items {
 		_ = cw.Write([]string{
-			fmt.Sprintf("%d", item.LineNumber),
+			strconv.Itoa(item.LineNumber),
 			item.Qty.String(),
 			item.PartNumber, item.Description, item.Revision, item.Category,
 			item.LineUnitCost.StringFixed(2),
@@ -2044,7 +2037,7 @@ func (h *Handler) APIPartPasteAttachmentReplace(w http.ResponseWriter, r *http.R
 
 	old, err := h.attachments().GetPartAttachment(r.Context(), attID, id)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			writeJSONError(w, http.StatusNotFound, "Attachment not found")
 			return
 		}
@@ -2164,7 +2157,7 @@ func (h *Handler) APIPartGenerateThumbnail(w http.ResponseWriter, r *http.Reques
 
 	src, err := h.attachments().GetActivePartAttachment(r.Context(), attID, id)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			writeJSONError(w, http.StatusNotFound, "Attachment not found")
 			return
 		}
@@ -2231,7 +2224,7 @@ func (h *Handler) APIPartGenerateThumbnail(w http.ResponseWriter, r *http.Reques
 func (h *Handler) upsertGeneratedAttachment(ctx context.Context, partID int, rev, category, newFile, hash string) error {
 	svc := h.attachments()
 	existing, err := svc.GetGeneratedAttachment(ctx, partID, category)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return svc.CreateGeneratedAttachment(ctx, attachments.PartAttachment{PartID: partID, FileName: newFile,
 			PartRevision: rev, Category: category, Hash: hash})
 	}
@@ -2267,7 +2260,7 @@ func (h *Handler) saveGeneratedAttachment(ctx context.Context, partID int, rev, 
 	name := docfiles.BuildAttachmentFileName(partNumber, rev, description, category, ".png")
 
 	existing, err := h.attachments().GetGeneratedAttachment(ctx, partID, category)
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("Error loading existing attachment: %w", err)
 	}
 

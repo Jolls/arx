@@ -7,6 +7,7 @@ package attachments
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"arx/internal/dbq"
 )
@@ -171,7 +172,7 @@ func (s *Service) FindDuplicatePartAttachment(ctx context.Context, hash string, 
 		return nil, nil
 	}
 	r, err := s.q.FindDuplicatePartAttachment(ctx, dbq.FindDuplicatePartAttachmentParams{Hash: hash, ExcludeID: excludeID})
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -293,7 +294,7 @@ func (s *Service) FindDuplicateCompanyAttachment(ctx context.Context, hash strin
 		return nil, nil
 	}
 	r, err := s.q.FindDuplicateCompanyAttachment(ctx, dbq.FindDuplicateCompanyAttachmentParams{Hash: hash, ExcludeID: excludeID})
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

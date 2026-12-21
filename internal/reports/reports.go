@@ -5,8 +5,9 @@
 package reports
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
 	"time"
 
 	"arx/internal/db"
@@ -16,7 +17,7 @@ import (
 // Service wraps the generated queries over one DBTX.
 type Service struct{ q *dbq.Queries }
 
-func New(db dbq.DBTX) *Service { return &Service{q: dbq.New(db)} }
+func New(conn dbq.DBTX) *Service { return &Service{q: dbq.New(conn)} }
 
 // DateRange is a report's date filter. A zero From/To leaves that side open; To is an inclusive
 // day (applied as an exclusive bound on the following day), like recordFilters.
@@ -93,7 +94,7 @@ func (s *Service) LowestYieldForms(ctx context.Context, limit int) ([]FormYield,
 	for _, id := range order {
 		out = append(out, *byForm[id])
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].FPYPct() < out[j].FPYPct() })
+	slices.SortStableFunc(out, func(a, b FormYield) int { return cmp.Compare(a.FPYPct(), b.FPYPct()) })
 	if len(out) > limit {
 		out = out[:limit]
 	}
@@ -168,11 +169,8 @@ func (s *Service) OnTimeDelivery(ctx context.Context, r DateRange) ([]OnTimeSupp
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].OnTimePct != out[j].OnTimePct {
-			return out[i].OnTimePct < out[j].OnTimePct
-		}
-		return out[i].SupplierName < out[j].SupplierName
+	slices.SortFunc(out, func(a, b OnTimeSupplier) int {
+		return cmp.Or(cmp.Compare(a.OnTimePct, b.OnTimePct), cmp.Compare(a.SupplierName, b.SupplierName))
 	})
 	return out, nil
 }

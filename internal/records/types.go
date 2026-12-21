@@ -199,18 +199,18 @@ func ComputePassFail(value string, step *TestStep) *bool {
 		}
 		pass := true
 		if hasMin {
-			min, ok := DecimalNumber(step.SpecMin)
+			minV, ok := DecimalNumber(step.SpecMin)
 			if !ok {
 				return nil
 			}
-			pass = pass && f >= min
+			pass = pass && f >= minV
 		}
 		if hasMax {
-			max, ok := DecimalNumber(step.SpecMax)
+			maxV, ok := DecimalNumber(step.SpecMax)
 			if !ok {
 				return nil
 			}
-			pass = pass && f <= max
+			pass = pass && f <= maxV
 		}
 		return &pass
 	}

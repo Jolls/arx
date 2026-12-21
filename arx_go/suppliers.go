@@ -32,10 +32,10 @@ func validateFolderStub(code string) error {
 		return nil
 	}
 	if code == "." || code == ".." {
-		return fmt.Errorf(`folder stub cannot be "." or ".."`)
+		return errors.New(`folder stub cannot be "." or ".."`)
 	}
 	if strings.ContainsAny(code, "/\\:*?\"<>|") {
-		return fmt.Errorf(`folder stub cannot contain / \ : * ? " < > |`)
+		return errors.New(`folder stub cannot contain / \ : * ? " < > |`)
 	}
 	return nil
 }
@@ -73,7 +73,10 @@ func (h *Handler) SuppliersRows(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) SupplierDetail(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	s, ok := h.fetchSupplier(w, r, id)
 	if !ok {
 		return
@@ -146,33 +149,35 @@ func (h *Handler) SuppliersCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) SupplierEdit(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	s, ok := h.fetchSupplier(w, r, id)
 	if !ok {
 		return
 	}
-	contacts := h.contactsForSupplier(r, s.ID)
+	cs := h.contactsForSupplier(r, s.ID)
 	h.setNavContext(w, r, fmt.Sprintf("/supplier/%d", s.ID), s.Name)
 	sess := h.session(r)
 	backURL, backLabel := navBack(sess)
 	h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-		"Supplier": s, "IsNew": false, "Contacts": contacts,
+		"Supplier": s, "IsNew": false, "Contacts": cs,
 		"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
 		"NavBackURL": backURL, "NavBackLabel": backLabel,
 	})
 }
 
 func (h *Handler) SupplierUpdate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	name := fv(r, "name")
-	idInt := 0
-	if v, err2 := strconv.Atoi(id); err2 == nil {
-		idInt = v
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
 	}
-	contacts := h.contactsForSupplier(r, idInt)
+	name := fv(r, "name")
+	cs := h.contactsForSupplier(r, id)
 	if name == "" {
 		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": contacts,
+			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": cs,
 			"Error":     "Supplier name is required",
 			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
 		})
@@ -180,21 +185,21 @@ func (h *Handler) SupplierUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := validateFolderStub(fv(r, "supplier_code")); err != nil {
 		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": contacts,
+			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": cs,
 			"Error":     err.Error(),
 			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
 		})
 		return
 	}
-	if err := h.purchasing().UpdateSupplier(r.Context(), idInt, supplierFromForm(r)); err != nil {
+	if err := h.purchasing().UpdateSupplier(r.Context(), id, supplierFromForm(r)); err != nil {
 		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": contacts,
+			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": cs,
 			"Error":     "Error saving supplier: " + err.Error(),
 			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
 		})
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/supplier/%s", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/supplier/%d", id), http.StatusFound)
 }
 
 // supplierPartLink is one row of the supplier's Parts tab: the link, its part's /parts-style
@@ -207,7 +212,10 @@ type supplierPartLink struct {
 }
 
 func (h *Handler) SupplierParts(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	s, ok := h.fetchSupplier(w, r, id)
 	if !ok {
 		return
@@ -243,7 +251,10 @@ func (h *Handler) SupplierParts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) SupplierPOs(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	s, ok := h.fetchSupplier(w, r, id)
 	if !ok {
 		return
@@ -264,7 +275,11 @@ func (h *Handler) SupplierPOs(w http.ResponseWriter, r *http.Request) {
 // SupplierPartsOrdered renders the vendor's Parts Ordered detail tab (#496); the
 // rows come from SupplierPOLineRows.
 func (h *Handler) SupplierPartsOrdered(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.fetchSupplier(w, r, r.PathValue("id"))
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	s, ok := h.fetchSupplier(w, r, id)
 	if !ok {
 		return
 	}
@@ -314,13 +329,17 @@ func (h *Handler) SupplierPOLineRows(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) SupplierAttachments(w http.ResponseWriter, r *http.Request) {
-	h.renderSupplierAttachments(w, r, r.PathValue("id"), nil)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	h.renderSupplierAttachments(w, r, id, nil)
 }
 
 // renderSupplierAttachments loads a supplier's attachments and renders the
 // attachments page. extra is merged into the template data (used to surface
 // errors or a duplicate-hash warning on the POST path, #71).
-func (h *Handler) renderSupplierAttachments(w http.ResponseWriter, r *http.Request, id string, extra map[string]any) {
+func (h *Handler) renderSupplierAttachments(w http.ResponseWriter, r *http.Request, id int, extra map[string]any) {
 	s, ok := h.fetchSupplier(w, r, id)
 	if !ok {
 		return
@@ -376,7 +395,7 @@ func (h *Handler) renderSupplierAttachments(w http.ResponseWriter, r *http.Reque
 // against). Returns the LOCAL:<name> value to store.
 func (h *Handler) saveSupplierUpload(hdr *multipart.FileHeader) (filePath string, err error) {
 	if h.cfg().SupplierFilesRoot == "" {
-		return "", fmt.Errorf("Supplier Files Root is not configured; cannot import files")
+		return "", &statusErr{Code: http.StatusInternalServerError, Msg: "Supplier Files Root is not configured; cannot import files"}
 	}
 	ext := filepath.Ext(hdr.Filename)
 	base := docfiles.SanitizeFileNamePart(strings.TrimSuffix(filepath.Base(hdr.Filename), ext))
@@ -396,14 +415,17 @@ func (h *Handler) saveSupplierUpload(hdr *multipart.FileHeader) (filePath string
 }
 
 func (h *Handler) SupplierAttachmentCreate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 
 	// Cancel from a duplicate-hash warning (#71): the file was already copied
 	// into SupplierFilesRoot by the time the duplicate was detected, so discard
 	// it unless some other active row already links the same name.
 	if link := fv(r, "discard_import"); link != "" {
 		h.discardPendingImport(w, r, "supplier", link, h.companyFileInUse, h.companyAttachmentRoot())
-		http.Redirect(w, r, fmt.Sprintf("/supplier/%s/attachments", id), http.StatusFound)
+		http.Redirect(w, r, fmt.Sprintf("/supplier/%d/attachments", id), http.StatusFound)
 		return
 	}
 
@@ -420,7 +442,7 @@ func (h *Handler) SupplierAttachmentCreate(w http.ResponseWriter, r *http.Reques
 	} else {
 		filePath = strings.TrimSpace(r.FormValue("file_path"))
 		if filePath == "" {
-			http.Redirect(w, r, fmt.Sprintf("/supplier/%s/attachments", id), http.StatusFound)
+			http.Redirect(w, r, fmt.Sprintf("/supplier/%d/attachments", id), http.StatusFound)
 			return
 		}
 		filePath = urlutil.NormalizeLink(filePath)
@@ -439,22 +461,18 @@ func (h *Handler) SupplierAttachmentCreate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	supplierID, err := strconv.Atoi(id)
-	if err == nil {
-		err = h.inTx(r.Context(), func(tx *txLogger) error {
-			s := attachments.New(tx)
-			if err := s.CreateCompanyAttachment(r.Context(), attachments.CompanyAttachment{SupplierID: supplierID,
-				FilePath: filePath, Notes: notes, SortOrder: sortOrderVal, Hash: hash}); err != nil {
-				return err
-			}
-			return s.EnsureCompanyPrimary(r.Context(), supplierID)
-		})
-	}
-	if err != nil {
+	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		s := attachments.New(tx)
+		if err := s.CreateCompanyAttachment(r.Context(), attachments.CompanyAttachment{SupplierID: id,
+			FilePath: filePath, Notes: notes, SortOrder: sortOrderVal, Hash: hash}); err != nil {
+			return err
+		}
+		return s.EnsureCompanyPrimary(r.Context(), id)
+	}); err != nil {
 		h.renderError(w, r, "Error adding attachment: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/supplier/%s/attachments", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/supplier/%d/attachments", id), http.StatusFound)
 }
 
 // companyAttachmentDuplicateWarning runs the #71 duplicate-hash check shared
@@ -462,7 +480,7 @@ func (h *Handler) SupplierAttachmentCreate(w http.ResponseWriter, r *http.Reques
 // renders the dismissible warning banner and returns true (the caller must
 // return immediately without writing); on no match, or confirm_duplicate=1,
 // it returns false. attID is "" for the create path.
-func (h *Handler) companyAttachmentDuplicateWarning(w http.ResponseWriter, r *http.Request, id, attID, hash string, excludeID int, imported bool, filePath, notes, sortOrderStr string) bool {
+func (h *Handler) companyAttachmentDuplicateWarning(w http.ResponseWriter, r *http.Request, id int, attID, hash string, excludeID int, imported bool, filePath, notes, sortOrderStr string) bool {
 	if fv(r, "confirm_duplicate") == "1" {
 		h.takePendingDiscard(w, r, "supplier", filePath) // kept, so no longer discardable
 		return false
@@ -514,9 +532,14 @@ func (h *Handler) SupplierAttachmentDelete(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) SupplierAttachmentUpdate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	attID := r.PathValue("attID")
-	attIDInt, _ := strconv.Atoi(attID)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	attID, ok := h.pathID(w, r, "attID")
+	if !ok {
+		return
+	}
 	notes := strings.TrimSpace(r.FormValue("notes"))
 	sortOrderStr := strings.TrimSpace(r.FormValue("sort_order"))
 	var newFilePath string
@@ -539,11 +562,7 @@ func (h *Handler) SupplierAttachmentUpdate(w http.ResponseWriter, r *http.Reques
 
 	sortOrderVal := intPtrOrNil(sortOrderStr)
 
-	supplierID, err := strconv.Atoi(id)
-	var oldFilePath string
-	if err == nil {
-		oldFilePath, err = h.attachments().CompanyAttachmentPath(r.Context(), attIDInt, supplierID)
-	}
+	oldFilePath, err := h.attachments().CompanyAttachmentPath(r.Context(), attID, id)
 	if err != nil {
 		h.renderError(w, r, "Error loading attachment: "+err.Error())
 		return
@@ -553,11 +572,11 @@ func (h *Handler) SupplierAttachmentUpdate(w http.ResponseWriter, r *http.Reques
 	var hash string
 	if fileChanged {
 		hash = docfiles.ComputeAttachmentHash(h.companyAttachmentRoot(), newFilePath)
-		if h.companyAttachmentDuplicateWarning(w, r, id, attID, hash, attIDInt, imported, newFilePath, notes, sortOrderStr) {
+		if h.companyAttachmentDuplicateWarning(w, r, id, strconv.Itoa(attID), hash, attID, imported, newFilePath, notes, sortOrderStr) {
 			return
 		}
 	}
-	att := attachments.CompanyAttachment{ID: attIDInt, SupplierID: supplierID, FilePath: newFilePath,
+	att := attachments.CompanyAttachment{ID: attID, SupplierID: id, FilePath: newFilePath,
 		Notes: notes, SortOrder: sortOrderVal, Hash: hash}
 	if fileChanged {
 		err = h.attachments().UpdateCompanyAttachmentFile(r.Context(), att)
@@ -571,19 +590,18 @@ func (h *Handler) SupplierAttachmentUpdate(w http.ResponseWriter, r *http.Reques
 
 	if fileChanged && urlutil.IsLocalFile(oldFilePath) {
 		if err := deleteAttachmentFileIfUnshared(r.Context(), h.companyFileInUse,
-			attIDInt, oldFilePath, h.companyAttachmentRoot(), urlutil.StripLocalPrefix(oldFilePath)); err != nil {
+			attID, oldFilePath, h.companyAttachmentRoot(), urlutil.StripLocalPrefix(oldFilePath)); err != nil {
 			h.renderError(w, r, "Attachment updated, but the old file could not be removed: "+err.Error())
 			return
 		}
 	}
-	http.Redirect(w, r, fmt.Sprintf("/supplier/%s/attachments", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/supplier/%d/attachments", id), http.StatusFound)
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
-func (h *Handler) fetchSupplier(w http.ResponseWriter, r *http.Request, id string) (purchasing.Supplier, bool) {
-	n, _ := strconv.Atoi(id) // a non-numeric id reads as 0: not found
-	su, err := h.purchasing().GetSupplier(r.Context(), n)
+func (h *Handler) fetchSupplier(w http.ResponseWriter, r *http.Request, id int) (purchasing.Supplier, bool) {
+	su, err := h.purchasing().GetSupplier(r.Context(), id)
 	if err != nil {
 		h.renderError(w, r, loadErr("supplier", err).Error())
 		return purchasing.Supplier{}, false
@@ -592,18 +610,20 @@ func (h *Handler) fetchSupplier(w http.ResponseWriter, r *http.Request, id strin
 }
 
 func (h *Handler) SupplierSetPrimaryAttachment(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	idInt, _ := strconv.Atoi(id)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	attIDStr := r.FormValue("attachment_id")
 	var val *int
 	if n, err2 := strconv.Atoi(attIDStr); err2 == nil && n != 0 {
 		val = &n
 	}
-	if err := h.attachments().SetCompanyPrimary(r.Context(), idInt, val); err != nil {
+	if err := h.attachments().SetCompanyPrimary(r.Context(), id, val); err != nil {
 		h.renderError(w, r, "Error setting primary attachment: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/supplier/%s/attachments", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/supplier/%d/attachments", id), http.StatusFound)
 }
 
 // ── Supplier folder ──────────────────────────────────────────────────────────
@@ -648,18 +668,25 @@ func (h *Handler) renderSupplierFolder(w http.ResponseWriter, r *http.Request, s
 
 // SupplierFolderUpload — POST /supplier/{id}/folder-upload
 func (h *Handler) SupplierFolderUpload(w http.ResponseWriter, r *http.Request) {
-	h.supplierFolderUpload(w, r, nil)
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	h.supplierFolderUpload(w, r, id, nil)
 }
 
 // SupplierFolderUploadSub — POST /supplier/{id}/folder-upload/*
 func (h *Handler) SupplierFolderUploadSub(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	splat := strings.TrimPrefix(r.URL.Path, fmt.Sprintf("/supplier/%s/folder-upload/", id))
-	h.supplierFolderUpload(w, r, docfiles.SplatParts(splat))
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	// The prefix uses the raw path text so it matches the URL as typed (#570).
+	splat := strings.TrimPrefix(r.URL.Path, fmt.Sprintf("/supplier/%s/folder-upload/", r.PathValue("id")))
+	h.supplierFolderUpload(w, r, id, docfiles.SplatParts(splat))
 }
 
-func (h *Handler) supplierFolderUpload(w http.ResponseWriter, r *http.Request, subParts []string) {
-	id := r.PathValue("id")
+func (h *Handler) supplierFolderUpload(w http.ResponseWriter, r *http.Request, id int, subParts []string) {
 	s, ok := h.fetchSupplier(w, r, id)
 	if !ok {
 		return
@@ -672,7 +699,10 @@ func (h *Handler) supplierFolderUpload(w http.ResponseWriter, r *http.Request, s
 }
 
 func (h *Handler) SupplierFolder(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	s, ok := h.fetchSupplier(w, r, id)
 	if !ok {
 		return
@@ -682,28 +712,35 @@ func (h *Handler) SupplierFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) SupplierFolderSub(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	s, ok := h.fetchSupplier(w, r, id)
 	if !ok {
 		return
 	}
 	h.setNavContext(w, r, fmt.Sprintf("/supplier/%d", s.ID), s.Name)
-	splat := strings.TrimPrefix(r.URL.Path, fmt.Sprintf("/supplier/%s/folder/", id))
+	splat := strings.TrimPrefix(r.URL.Path, fmt.Sprintf("/supplier/%s/folder/", r.PathValue("id")))
 	h.renderSupplierFolder(w, r, s, docfiles.SplatParts(splat))
 }
 
 func (h *Handler) SupplierFile(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	s, ok := h.fetchSupplier(w, r, id)
 	if !ok {
 		return
 	}
-	h.serveSupplierFile(w, r, s, id)
+	h.serveSupplierFile(w, r, s, r.PathValue("id"))
 }
 
 // serveSupplierFile holds SupplierFile's logic once the supplier row is in
-// hand, split out so it can be exercised in tests without a DB (#863).
-func (h *Handler) serveSupplierFile(w http.ResponseWriter, r *http.Request, s purchasing.Supplier, id string) {
+// hand, split out so it can be exercised in tests without a DB (#863). rawID is
+// the path id as typed, so the prefix below matches the URL (#570).
+func (h *Handler) serveSupplierFile(w http.ResponseWriter, r *http.Request, s purchasing.Supplier, rawID string) {
 	root := h.companyAttachmentRoot()
 	if root == "" {
 		http.Error(w, "SUPPLIER_FILES_ROOT is not configured", http.StatusServiceUnavailable)
@@ -715,7 +752,7 @@ func (h *Handler) serveSupplierFile(w http.ResponseWriter, r *http.Request, s pu
 	}
 
 	base := filepath.Join(root, s.SupplierCode)
-	prefix := fmt.Sprintf("/supplier/%s/file/", id)
+	prefix := fmt.Sprintf("/supplier/%s/file/", rawID)
 	// The router's own handleWildcard sibling already 404s a bare
 	// "/supplier/{id}/file" (no trailing slash) before this handler ever
 	// runs (#319) — but serveSupplierFile is also called directly by

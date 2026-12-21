@@ -43,7 +43,7 @@ type LinkedPart = dbq.ListSupplierLinkedPartsRow
 
 type Service struct{ q *dbq.Queries }
 
-func New(db dbq.DBTX) *Service { return &Service{q: dbq.New(db)} }
+func New(conn dbq.DBTX) *Service { return &Service{q: dbq.New(conn)} }
 
 // ListSupplierRows returns every company by name, for the /suppliers grid.
 func (s *Service) ListSupplierRows(ctx context.Context) ([]SupplierRow, error) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -28,7 +29,7 @@ func (h *Handler) FormDef(w http.ResponseWriter, r *http.Request) {
 	}
 
 	form, err := h.records().GetFormHeader(r.Context(), formID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}
@@ -176,7 +177,7 @@ func (h *Handler) EditFormDef(w http.ResponseWriter, r *http.Request) {
 	}
 
 	form, err := h.records().GetFormHeader(r.Context(), formID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}
@@ -373,7 +374,7 @@ func saveStepOrder(ctx context.Context, svc *records.Service, formID int, order 
 		return nil
 	}
 	current, err := svc.GetFormHeader(ctx, formID)
-	if err != nil && err != sql.ErrNoRows { // a missing form reads as an empty order
+	if err != nil && !errors.Is(err, sql.ErrNoRows) { // a missing form reads as an empty order
 		return serverErr("could not read step order", err)
 	}
 	if order == "" {

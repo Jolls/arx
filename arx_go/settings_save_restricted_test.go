@@ -53,6 +53,15 @@ func localJSONExists() bool {
 }
 
 // A forged post that changes the connection target is refused and nothing is written.
+// The refusal message is shown to the user as-is.
+func TestSettingsForm_Restrict_Message(t *testing.T) {
+	f := &settingsForm{restricted: true, dbServer: "other-server"}
+	err := f.restrict(&arxbase.Config{DBServer: "server"})
+	if want := "Nothing was saved: sign in as an admin to change the server, database or user."; err == nil || err.Error() != want {
+		t.Errorf("restrict err = %v, want %q", err, want)
+	}
+}
+
 func TestSettingsSave_Restricted_TargetChangeRefused(t *testing.T) {
 	h := restrictedHandler(t)
 	dialed := false

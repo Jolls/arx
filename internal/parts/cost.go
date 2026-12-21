@@ -5,8 +5,9 @@ package parts
 // tree (one query) and prices, then run them.
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
 
 	"github.com/shopspring/decimal"
 )
@@ -217,8 +218,6 @@ func (s *Service) BuildCost(ctx context.Context, pnid int, qty decimal.Decimal) 
 		result.Total = result.Total.Add(line.ExtCost)
 		result.Lines = append(result.Lines, line)
 	}
-	sort.Slice(result.Lines, func(i, j int) bool {
-		return result.Lines[i].PartNumber < result.Lines[j].PartNumber
-	})
+	slices.SortFunc(result.Lines, func(a, b BuildCostLine) int { return cmp.Compare(a.PartNumber, b.PartNumber) })
 	return result, nil
 }

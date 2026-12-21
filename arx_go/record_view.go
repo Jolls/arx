@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -68,7 +69,7 @@ func (h *Handler) RecordsList(w http.ResponseWriter, r *http.Request) {
 
 	// Load the form header.
 	form, err := h.records().GetFormHeader(r.Context(), formID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}
@@ -293,7 +294,7 @@ func (h *Handler) RecordDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	record, err := h.records().GetRecord(r.Context(), recordID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}
@@ -386,7 +387,7 @@ func (h *Handler) RecordPrint(w http.ResponseWriter, r *http.Request) {
 	}
 
 	record, err := h.records().GetRecord(r.Context(), recordID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}
@@ -482,7 +483,7 @@ func (h *Handler) loadRecordTrace(ctx context.Context, record *records.Record, e
 	// part_id is a logical reference with no FK, so a stale id may not resolve —
 	// treat that as simply having no trace rather than failing the whole page.
 	tracking, err := h.records().GetPartTracking(ctx, record.PartID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -562,14 +563,14 @@ func (h *Handler) recordLinkageArgs(r *http.Request, inv *inventory.Service, par
 	belongs := func(owns func(context.Context, int, int) (bool, error), v string) (*int, error) {
 		id, convErr := strconv.Atoi(v)
 		if convErr != nil || id <= 0 {
-			return nil, fmt.Errorf("invalid selection")
+			return nil, errors.New("invalid selection")
 		}
 		ok, e := owns(ctx, id, partID)
 		if e != nil {
 			return nil, e
 		}
 		if !ok {
-			return nil, fmt.Errorf("selection does not belong to this record's part")
+			return nil, errors.New("selection does not belong to this record's part")
 		}
 		return &id, nil
 	}
@@ -594,7 +595,7 @@ func (h *Handler) EditRecord(w http.ResponseWriter, r *http.Request) {
 	}
 
 	record, err := h.records().GetRecord(r.Context(), recordID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}

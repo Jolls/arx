@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -20,7 +21,7 @@ func (h *Handler) TestReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	form, err := h.records().GetFormHeader(r.Context(), formID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}
@@ -30,7 +31,7 @@ func (h *Handler) TestReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	step, err := h.records().GetStep(r.Context(), testID)
-	if err == sql.ErrNoRows || (err == nil && step.FormID != formID) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && step.FormID != formID) {
 		http.NotFound(w, r)
 		return
 	}
@@ -61,7 +62,7 @@ func (h *Handler) TestReportRows(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 
 	format, err := h.records().GetStepFormat(r.Context(), testID, formID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}

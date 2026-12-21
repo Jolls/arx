@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -202,7 +203,7 @@ func (h *Handler) prepareDigiKeyFiles(ctx context.Context, r *http.Request, part
 			continue
 		}
 		if h.cfg().DocControlRoot == "" {
-			return nil, nil, fmt.Errorf("DOC_CONTROL_ROOT is not configured; cannot import DigiKey files")
+			return nil, nil, errors.New("DOC_CONTROL_ROOT is not configured; cannot import DigiKey files")
 		}
 		if part == nil {
 			fetched, ferr := h.fetchPartBasic(ctx, partID)
@@ -283,7 +284,7 @@ func (h *Handler) applyDigiKeyImportExtras(r *http.Request, tx *txLogger, partID
 		if mfgChoice == "create" {
 			mfgName := strings.TrimSpace(r.FormValue("dk_mfg_name"))
 			if mfgName == "" {
-				return pricesInserted, nil, fmt.Errorf("manufacturer name is required to create a new manufacturer")
+				return pricesInserted, nil, errors.New("manufacturer name is required to create a new manufacturer")
 			}
 			newID, err := svc.CreateManufacturer(ctx, mfgName)
 			if err == parts.ErrCompanyNameTaken {
@@ -317,7 +318,7 @@ func (h *Handler) SupplierPartEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sp, err := h.parts().GetSupplierPart(r.Context(), spID, p.ID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		h.renderError(w, r, "Supplier link not found")
 		return
 	}

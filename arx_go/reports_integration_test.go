@@ -287,6 +287,11 @@ func TestIntegration_DashboardFailureModesAndYield(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for i := 1; i < len(forms); i++ {
+		if forms[i].FPYPct() < forms[i-1].FPYPct() {
+			t.Errorf("LowestYieldForms not sorted by FPY: %v before %v", forms[i-1].FPYPct(), forms[i].FPYPct())
+		}
+	}
 	var yf *reports.FormYield
 	for i := range forms {
 		if forms[i].FormID == 6001 {

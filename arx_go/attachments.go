@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -198,7 +199,7 @@ func (h *Handler) startAttachmentBatch(w http.ResponseWriter, r *http.Request, i
 		h.renderError(w, r, "Error starting import: "+err.Error())
 		return
 	}
-	if err := os.WriteFile(filepath.Join(dir, batchPartIDMarker), []byte(strconv.Itoa(id)), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, batchPartIDMarker), []byte(strconv.Itoa(id)), 0600); err != nil {
 		os.RemoveAll(dir)
 		h.renderError(w, r, "Error starting import: "+err.Error())
 		return
@@ -467,11 +468,11 @@ func (h *Handler) resolveVendorScope(ctx context.Context, partID int, token stri
 	}
 	kind, rest, ok := strings.Cut(token, ":")
 	if !ok {
-		return nil, nil, fmt.Errorf("invalid linked vendor selection")
+		return nil, nil, errors.New("invalid linked vendor selection")
 	}
 	id, convErr := strconv.Atoi(rest)
 	if convErr != nil {
-		return nil, nil, fmt.Errorf("invalid linked vendor selection")
+		return nil, nil, errors.New("invalid linked vendor selection")
 	}
 	var linked bool
 	switch kind {
@@ -480,13 +481,13 @@ func (h *Handler) resolveVendorScope(ctx context.Context, partID int, token stri
 	case "m":
 		linked, err = h.attachments().MfgPartOfPart(ctx, id, partID)
 	default:
-		return nil, nil, fmt.Errorf("invalid linked vendor selection")
+		return nil, nil, errors.New("invalid linked vendor selection")
 	}
 	if err != nil {
 		return nil, nil, err
 	}
 	if !linked {
-		return nil, nil, fmt.Errorf("that supplier or manufacturer is not linked to this part")
+		return nil, nil, errors.New("that supplier or manufacturer is not linked to this part")
 	}
 	if kind == "s" {
 		return &id, nil, nil
@@ -654,17 +655,17 @@ var attachResultExts = func() map[string]string {
 func decodeDataURL(dataURL string, exts map[string]string) (ext string, data []byte, err error) {
 	commaIdx := strings.Index(dataURL, ",")
 	if commaIdx < 0 || !strings.HasPrefix(dataURL, "data:") {
-		return "", nil, fmt.Errorf("image_data must be a data: URL")
+		return "", nil, errors.New("image_data must be a data: URL")
 	}
 	header := dataURL[len("data:"):commaIdx]
 	mime := strings.TrimSuffix(header, ";base64")
 	ext, ok := exts[mime]
 	if !ok {
-		return "", nil, fmt.Errorf("Unsupported image type: %s", mime)
+		return "", nil, badRequest("Unsupported image type: " + mime)
 	}
 	data, err = base64.StdEncoding.DecodeString(dataURL[commaIdx+1:])
 	if err != nil {
-		return "", nil, fmt.Errorf("Invalid base64 image data: %w", err)
+		return "", nil, &statusErr{Code: http.StatusBadRequest, Msg: "Invalid base64 image data", Err: err}
 	}
 	return ext, data, nil
 }

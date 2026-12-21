@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"testing"
 )
 
@@ -109,6 +110,26 @@ func TestParseQuerySpec(t *testing.T) {
 		_, params := parseQuerySpec("query:foo(@a=1,@bogus)")
 		if len(params) != 1 || params["a"] != "1" {
 			t.Errorf("params = %v, want only {a:1}", params)
+		}
+	})
+
+	t.Run("edge cases", func(t *testing.T) {
+		for _, c := range []struct {
+			spec string
+			want map[string]string
+		}{
+			{"query:foo()", map[string]string{}},
+			{"query:foo(@a=1", map[string]string{"a": "1"}},
+			{"query:foo(@a=x=y)", map[string]string{"a": "x=y"}},
+			{"query:foo((@a=1))", map[string]string{"a": "1"}},
+			{"query:foo(@a=(1))", map[string]string{"a": "(1"}}, // Trim strips every outer paren
+			{"query:foo( @a = 1 , @b=2 )", map[string]string{"a": "1", "b": "2"}},
+			{"query:foo(=5)", map[string]string{"": "5"}},
+		} {
+			name, params := parseQuerySpec(c.spec)
+			if name != "foo" || !maps.Equal(params, c.want) {
+				t.Errorf("parseQuerySpec(%q) = %q %v, want foo %v", c.spec, name, params, c.want)
+			}
 		}
 	})
 }

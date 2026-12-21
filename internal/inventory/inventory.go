@@ -24,7 +24,7 @@ import (
 // Service wraps the generated queries over one DBTX (a connection wrapper or a tx).
 type Service struct{ q *dbq.Queries }
 
-func New(db dbq.DBTX) *Service { return &Service{q: dbq.New(db)} }
+func New(conn dbq.DBTX) *Service { return &Service{q: dbq.New(conn)} }
 
 func nullText(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
 
@@ -512,7 +512,7 @@ func (s *Service) upsertTestUnit(ctx context.Context, partID int, serial string,
 // serial first, the insert does nothing and only a new statement's snapshot sees that row.
 func (s *Service) findOrCreateTestUnit(ctx context.Context, partID int, serial string) (int, error) {
 	id, err := s.q.InsertTestUnitIfAbsent(ctx, dbq.InsertTestUnitIfAbsentParams{PartID: partID, SerialNumber: serial})
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return s.q.FindUnitIDBySerial(ctx, dbq.FindUnitIDBySerialParams{PartID: partID, SerialNumber: serial})
 	}
 	return id, err

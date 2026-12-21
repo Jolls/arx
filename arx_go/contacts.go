@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strconv"
 	"time"
 
 	"arx/internal/contacts"
@@ -58,7 +57,10 @@ func (h *Handler) ContactsRows(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ContactDetail(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	c, ok := h.fetchContact(w, r, id)
 	if !ok {
 		return
@@ -132,7 +134,10 @@ func (h *Handler) ContactsCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ContactEdit(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	c, ok := h.fetchContact(w, r, id)
 	if !ok {
 		return
@@ -148,7 +153,10 @@ func (h *Handler) ContactEdit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ContactUpdate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	name := fv(r, "CNName")
 	if name == "" {
 		h.render(w, r, "contacts/contact_edit.html", map[string]any{
@@ -157,30 +165,20 @@ func (h *Handler) ContactUpdate(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	contactID, err := strconv.Atoi(id)
-	if err != nil {
-		h.renderError(w, r, "Contact not found")
-		return
-	}
-	if err := h.contacts().Update(r.Context(), contactID, contactInput(r)); err != nil {
+	if err := h.contacts().Update(r.Context(), id, contactInput(r)); err != nil {
 		h.render(w, r, "contacts/contact_edit.html", map[string]any{
 			"Contact": contactFromForm(r), "IsNew": false,
 			"Error": "Error saving contact: " + err.Error(), "ActiveTab": "suppliers", "SectionTab": "contacts",
 		})
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/contact/%s", id), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("/contact/%d", id), http.StatusFound)
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
-func (h *Handler) fetchContact(w http.ResponseWriter, r *http.Request, id string) (contacts.Contact, bool) {
-	contactID, err := strconv.Atoi(id)
-	if err != nil {
-		h.renderError(w, r, "Contact not found")
-		return contacts.Contact{}, false
-	}
-	c, err := h.contacts().Get(r.Context(), contactID)
+func (h *Handler) fetchContact(w http.ResponseWriter, r *http.Request, id int) (contacts.Contact, bool) {
+	c, err := h.contacts().Get(r.Context(), id)
 	if err != nil {
 		h.renderError(w, r, loadErr("contact", err).Error())
 		return c, false
@@ -212,7 +210,7 @@ func (h *Handler) APISupplierContacts(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	contacts, err := h.contacts().ListActiveForCompany(r.Context(), id)
+	cs, err := h.contacts().ListActiveForCompany(r.Context(), id)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Error loading contacts: "+err.Error())
 		return
@@ -229,8 +227,8 @@ func (h *Handler) APISupplierContacts(w http.ResponseWriter, r *http.Request) {
 		Fax     string `json:"fax"`
 		Email   string `json:"email"`
 	}
-	out := make([]result, len(contacts))
-	for i, c := range contacts {
+	out := make([]result, len(cs))
+	for i, c := range cs {
 		out[i] = result{ID: c.ID, Name: c.DisplayName, Address: c.Address, City: c.City, State: c.State,
 			Zipcode: c.Zipcode, Country: c.Country, Phone: c.Phone1, Fax: c.Fax, Email: c.Email}
 	}

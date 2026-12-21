@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -118,7 +119,7 @@ func (h *Handler) copyFormSteps(ctx context.Context, svc *records.Service, sourc
 	idParts := make([]string, 0, len(orderedIDs))
 	for _, oldID := range orderedIDs {
 		newStepID, err := svc.CopyStep(ctx, sourceID, oldID, newFormID)
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
@@ -215,7 +216,7 @@ func (h *Handler) DuplicateForm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	form, err := h.records().GetFormHeader(r.Context(), formID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}
