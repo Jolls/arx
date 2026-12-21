@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.164] - 2026-12-21
+### Security
+- An admin password reset now signs the user out of every existing session (an admin resetting their own password stays signed in where they did it), and deactivating then reactivating a user no longer revives their old sessions ([#573](https://github.com/Jolls/arx/issues/573))
+- Login takes the same time whether or not the username exists, so response timing no longer reveals valid usernames ([#575](https://github.com/Jolls/arx/issues/575))
+
 ## [0.8.163] - 2026-12-21
 ### Security
 - Debug SQL logging masks bcrypt password hashes as `[REDACTED]` ([#574](https://github.com/Jolls/arx/issues/574))

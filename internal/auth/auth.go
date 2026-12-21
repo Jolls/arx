@@ -36,6 +36,9 @@ type User struct {
 	// the DB with a default, but "" (or an unknown zone) falls back to
 	// defaultTimezone.
 	Timezone string
+	// SessionEpoch is users.session_epoch (#573): an admin password reset or toggle-active increments
+	// it, and a session cookie stamped with a different value is logged out.
+	SessionEpoch int
 }
 
 // Listed is one row of the Settings user-management table.
@@ -73,7 +76,7 @@ func (s *Service) ByID(ctx context.Context, id int) (*User, error) {
 		ID: r.ID, Username: r.Username, DisplayName: r.DisplayName,
 		CanApprovePO: r.CanApprovePo, CanApproveRecords: r.CanApproveRecords, IsAdmin: r.IsAdmin,
 		DefaultPOContactID: deref(r.DefaultPoContactID), DefaultPOReceiverID: deref(r.DefaultPoReceiverID),
-		AccentColor: r.AccentColor, DefaultRoute: r.DefaultRoute, Timezone: r.Timezone,
+		AccentColor: r.AccentColor, DefaultRoute: r.DefaultRoute, Timezone: r.Timezone, SessionEpoch: r.SessionEpoch,
 	}, nil
 }
 
@@ -90,23 +93,33 @@ func (s *Service) ByUsername(ctx context.Context, username string) (*User, error
 	return loginUser(r), nil
 }
 
-// loginUser maps a GetActiveUserByUsername row to a User with only the login fields filled.
+// loginUser maps a GetActiveUserByUsername row to a User with only the login fields (and SessionEpoch, #573) filled.
 func loginUser(r dbq.GetActiveUserByUsernameRow) *User {
-	return &User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, DefaultRoute: r.DefaultRoute}
+	return &User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, DefaultRoute: r.DefaultRoute, SessionEpoch: r.SessionEpoch}
 }
+
+// dummyHash is a bcrypt hash (cost bcrypt.DefaultCost) of a throwaway password. Authenticate
+// compares against it when no active user matches, so unknown/inactive usernames cost the same
+// bcrypt time as known ones (#575).
+const dummyHash = "$2a$10$m0eElhN9d/m8wq4Ij2mn2.oVPgPwene8rngZ2XkO3PWw2nk3WpSeC"
+
+// compareHash is swapped in tests to observe the compare.
+var compareHash = bcrypt.CompareHashAndPassword
 
 // Authenticate returns the active user (only the login fields filled) when password matches the
 // stored hash, or (nil, nil) for an unknown or inactive username or a wrong password. The error is
-// non-nil only on a DB failure. An unknown username returns without a bcrypt compare.
+// non-nil only on a DB failure. An unknown or inactive username still runs a bcrypt compare against
+// dummyHash, so login timing does not reveal whether a username exists (#575).
 func (s *Service) Authenticate(ctx context.Context, username, password string) (*User, error) {
 	r, err := s.q.GetActiveUserByUsername(ctx, username)
 	if errors.Is(err, sql.ErrNoRows) {
+		_ = compareHash([]byte(dummyHash), []byte(password)) // result irrelevant: only the time it takes matters
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if bcrypt.CompareHashAndPassword([]byte(r.PasswordHash), []byte(password)) != nil {
+	if compareHash([]byte(r.PasswordHash), []byte(password)) != nil {
 		return nil, nil
 	}
 	return loginUser(r), nil
@@ -143,17 +156,24 @@ func (s *Service) List(ctx context.Context) ([]Listed, error) {
 	return out, nil
 }
 
-// SetPassword hashes password (bcrypt, DefaultCost) and stores it. A password bcrypt refuses (over
-// 72 bytes) returns its error and updates nothing. An unknown id updates nothing and is not an error.
-func (s *Service) SetPassword(ctx context.Context, id int, password string) error {
+// SetPassword hashes password (bcrypt, DefaultCost), stores it and increments session_epoch, which
+// ends the user's existing sessions (#573). It returns the new epoch. A password bcrypt refuses (over
+// 72 bytes) returns its error and updates nothing. An unknown id updates nothing and returns (0, nil).
+func (s *Service) SetPassword(ctx context.Context, id int, password string) (int, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	return s.q.SetUserPassword(ctx, dbq.SetUserPasswordParams{PasswordHash: string(hash), ID: id})
+	epoch, err := s.q.SetUserPassword(ctx, dbq.SetUserPasswordParams{PasswordHash: string(hash), ID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return epoch, err
 }
 
 // The toggles flip one flag and bump updated_at. An unknown id updates nothing and is not an error.
+// ToggleActive also increments session_epoch (either direction), so reactivating a user doesn't revive
+// sessions from before the deactivation (#573).
 func (s *Service) ToggleActive(ctx context.Context, id int) error {
 	return s.q.ToggleUserActive(ctx, id)
 }

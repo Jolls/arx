@@ -46,7 +46,7 @@ const getActiveUserByID = `-- name: GetActiveUserByID :one
 
 SELECT id, username, display_name, can_approve_po, can_approve_records, is_admin,
        default_po_contact_id, default_po_receiver_id,
-       COALESCE(accent_color, '') AS accent_color, COALESCE(default_route, '') AS default_route, timezone
+       COALESCE(accent_color, '') AS accent_color, COALESCE(default_route, '') AS default_route, timezone, session_epoch
 FROM users WHERE id = $1::int AND is_active = TRUE
 `
 
@@ -62,10 +62,11 @@ type GetActiveUserByIDRow struct {
 	AccentColor         string
 	DefaultRoute        string
 	Timezone            string
+	SessionEpoch        int
 }
 
 // users: accounts, admin toggles and per-user preferences (#190, #251, #247). Sessions and CSRF live
-// in the signed cookie, not the DB, so this is the whole auth data layer. Password hashing and
+// in the signed cookie; users.session_epoch (#573) lets a reset or deactivation end them. Password hashing and
 // checking live in auth.Service (#513); these queries only store and return hashes.
 func (q *Queries) GetActiveUserByID(ctx context.Context, id int) (GetActiveUserByIDRow, error) {
 	row := q.db.QueryRowContext(ctx, getActiveUserByID, id)
@@ -82,12 +83,13 @@ func (q *Queries) GetActiveUserByID(ctx context.Context, id int) (GetActiveUserB
 		&i.AccentColor,
 		&i.DefaultRoute,
 		&i.Timezone,
+		&i.SessionEpoch,
 	)
 	return i, err
 }
 
 const getActiveUserByUsername = `-- name: GetActiveUserByUsername :one
-SELECT id, username, display_name, password_hash, COALESCE(default_route, '') AS default_route
+SELECT id, username, display_name, password_hash, COALESCE(default_route, '') AS default_route, session_epoch
 FROM users WHERE username = $1::text AND is_active = TRUE
 `
 
@@ -97,6 +99,7 @@ type GetActiveUserByUsernameRow struct {
 	DisplayName  string
 	PasswordHash string
 	DefaultRoute string
+	SessionEpoch int
 }
 
 func (q *Queries) GetActiveUserByUsername(ctx context.Context, username string) (GetActiveUserByUsernameRow, error) {
@@ -108,6 +111,7 @@ func (q *Queries) GetActiveUserByUsername(ctx context.Context, username string) 
 		&i.DisplayName,
 		&i.PasswordHash,
 		&i.DefaultRoute,
+		&i.SessionEpoch,
 	)
 	return i, err
 }
@@ -204,8 +208,10 @@ func (q *Queries) SetUserPODefaults(ctx context.Context, arg SetUserPODefaultsPa
 	return err
 }
 
-const setUserPassword = `-- name: SetUserPassword :exec
-UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2::int
+const setUserPassword = `-- name: SetUserPassword :one
+UPDATE users SET password_hash = $1, session_epoch = session_epoch + 1, updated_at = CURRENT_TIMESTAMP
+WHERE id = $2::int
+RETURNING session_epoch
 `
 
 type SetUserPasswordParams struct {
@@ -213,9 +219,11 @@ type SetUserPasswordParams struct {
 	ID           int
 }
 
-func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error {
-	_, err := q.db.ExecContext(ctx, setUserPassword, arg.PasswordHash, arg.ID)
-	return err
+func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams) (int, error) {
+	row := q.db.QueryRowContext(ctx, setUserPassword, arg.PasswordHash, arg.ID)
+	var session_epoch int
+	err := row.Scan(&session_epoch)
+	return session_epoch, err
 }
 
 const setUserTimezone = `-- name: SetUserTimezone :exec
@@ -233,7 +241,7 @@ func (q *Queries) SetUserTimezone(ctx context.Context, arg SetUserTimezoneParams
 }
 
 const toggleUserActive = `-- name: ToggleUserActive :exec
-UPDATE users SET is_active = NOT is_active, updated_at = CURRENT_TIMESTAMP WHERE id = $1::int
+UPDATE users SET is_active = NOT is_active, session_epoch = session_epoch + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $1::int
 `
 
 func (q *Queries) ToggleUserActive(ctx context.Context, id int) error {

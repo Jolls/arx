@@ -1010,3 +1010,151 @@ func TestIntegration_SettingsBackup_UsersExcludesPasswordHash(t *testing.T) {
 	}
 	t.Fatal("backup zip has no users.csv")
 }
+
+// loginCookies signs username in through LoginPost and returns the session cookies (#573).
+func loginCookies(t *testing.T, h *Handler, username, password string) []*http.Cookie {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.LoginPost(rec, postForm("/login", url.Values{"username": {username}, "password": {password}}))
+	if rec.Code != http.StatusSeeOther || len(rec.Result().Cookies()) == 0 {
+		t.Fatalf("LoginPost(%s): status %d, %d cookies; want 303 + a session cookie", username, rec.Code, len(rec.Result().Cookies()))
+	}
+	return rec.Result().Cookies()
+}
+
+// sessionUser replays cookies on a GET through withUser, the way RequireAuth resolves a session.
+func sessionUser(h *Handler, cookies []*http.Cookie) *User {
+	req := httptest.NewRequest(http.MethodGet, "/parts", nil)
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	_, u := h.withUser(httptest.NewRecorder(), req)
+	return u
+}
+
+func TestIntegration_LoginPost_StampsSessionEpoch(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	id := seedUser(t, h, ctx, "itest-epoch-login-", "pw-epoch")
+	repExec(t, h, `UPDATE users SET session_epoch=4 WHERE id=$1`, id)
+
+	cookies := loginCookies(t, h, userField[string](t, h, "username", id), "pw-epoch")
+	req := httptest.NewRequest(http.MethodGet, "/parts", nil)
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	if got, ok := h.session(req).Values["session_epoch"].(int); !ok || got != 4 {
+		t.Errorf("session_epoch = %v (int ok=%v), want 4", got, ok)
+	}
+}
+
+func TestIntegration_ResetPassword_EndsOtherSession(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	id := seedUser(t, h, ctx, "itest-epoch-reset-", "old-pw")
+	cookies := loginCookies(t, h, userField[string](t, h, "username", id), "old-pw")
+	if sessionUser(h, cookies) == nil {
+		t.Fatal("fresh login session did not resolve")
+	}
+	if h.userCache[id] == nil {
+		t.Fatal("session lookup did not cache the user")
+	}
+
+	rec := httptest.NewRecorder()
+	h.SettingsUsersResetPassword(rec, withUserID(adminCtx(postForm(
+		fmt.Sprintf("/settings/users/%d/password", id), url.Values{"password": {"new-pw"}},
+	)), id))
+	assertRedirect(t, rec, "/settings?tab=users")
+
+	if got := userField[int](t, h, "session_epoch", id); got != 1 {
+		t.Errorf("session_epoch = %d after reset, want 1", got)
+	}
+	if h.userCache[id] != nil {
+		t.Error("cache entry still present after reset")
+	}
+	if u := sessionUser(h, cookies); u != nil {
+		t.Errorf("old session still resolves to %+v after reset, want logged out", u)
+	}
+}
+
+func TestIntegration_ResetPassword_SelfKeepsActingSession(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	id := seedUser(t, h, ctx, "itest-epoch-self-", "old-pw")
+	username := userField[string](t, h, "username", id)
+	acting := loginCookies(t, h, username, "old-pw")
+	other := loginCookies(t, h, username, "old-pw")
+
+	req := postForm(fmt.Sprintf("/settings/users/%d/password", id), url.Values{"password": {"new-pw"}})
+	for _, c := range acting {
+		req.AddCookie(c)
+	}
+	r2, u := h.withUser(httptest.NewRecorder(), req)
+	if u == nil || u.ID != id {
+		t.Fatalf("acting session resolved to %+v, want user %d", u, id)
+	}
+	rec := httptest.NewRecorder()
+	h.SettingsUsersResetPassword(rec, withUserID(r2, id))
+	assertRedirect(t, rec, "/settings?tab=users")
+
+	restamped := rec.Result().Cookies()
+	if len(restamped) != 1 {
+		t.Fatalf("%d cookies written by self-reset, want 1 (re-stamped session)", len(restamped))
+	}
+	if u := sessionUser(h, restamped); u == nil || u.ID != id {
+		t.Errorf("re-stamped acting session resolved to %+v, want user %d", u, id)
+	}
+	if u := sessionUser(h, other); u != nil {
+		t.Errorf("other session still resolves to %+v after self-reset, want logged out", u)
+	}
+}
+
+func TestIntegration_DeactivateReactivate_DoesNotReviveSession(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	id := seedUser(t, h, ctx, "itest-epoch-toggle-", "pw-toggle")
+	cookies := loginCookies(t, h, userField[string](t, h, "username", id), "pw-toggle")
+	if sessionUser(h, cookies) == nil {
+		t.Fatal("fresh login session did not resolve")
+	}
+
+	toggle := func() {
+		rec := httptest.NewRecorder()
+		h.SettingsUsersToggleActive(rec, withUserID(adminCtx(postForm(
+			fmt.Sprintf("/settings/users/%d/toggle-active", id), url.Values{},
+		)), id))
+		assertRedirect(t, rec, "/settings?tab=users")
+	}
+	toggle()
+	if u := sessionUser(h, cookies); u != nil {
+		t.Fatalf("session resolves to %+v while deactivated, want logged out", u)
+	}
+	toggle()
+	if !userField[bool](t, h, "is_active", id) {
+		t.Fatal("user not active after the second toggle")
+	}
+	if got := userField[int](t, h, "session_epoch", id); got != 2 {
+		t.Errorf("session_epoch = %d after two toggles, want 2", got)
+	}
+	if u := sessionUser(h, cookies); u != nil {
+		t.Errorf("reactivation revived the old session (%+v), want logged out", u)
+	}
+}
+
+// A login after another process bumped the epoch must not be rejected by this process's
+// older cached entry: the cookie carries the newer epoch, so the cache is re-read (#573).
+func TestIntegration_ReloginAfterRemoteBump_NotRejectedByStaleCache(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	id := seedUser(t, h, ctx, "itest-epoch-relogin-", "pw-relogin")
+	username := userField[string](t, h, "username", id)
+	if sessionUser(h, loginCookies(t, h, username, "pw-relogin")) == nil {
+		t.Fatal("fresh login session did not resolve")
+	}
+	// Another Arx.exe reset the password: the DB epoch moves on, this process's cache doesn't.
+	repExec(t, h, `UPDATE users SET session_epoch = session_epoch + 1 WHERE id=$1`, id)
+
+	if u := sessionUser(h, loginCookies(t, h, username, "pw-relogin")); u == nil || u.ID != id {
+		t.Errorf("new login resolved to %+v, want user %d (stale cache must be re-read)", u, id)
+	}
+}

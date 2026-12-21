@@ -109,7 +109,7 @@ func (h *Handler) refreshUserAsync(id int, entry *userCacheEntry) {
 
 // invalidateUserCache evicts a user's cached entry so the next request
 // re-fetches current fields from the DB. Called after any UPDATE that changes
-// a field cachedUserByID caches (is_active, can_approve_po, can_approve_records).
+// a field cachedUserByID caches (is_active, can_approve_po, can_approve_records, session_epoch).
 func (h *Handler) invalidateUserCache(id int) {
 	h.userMu.Lock()
 	delete(h.userCache, id)
@@ -147,7 +147,9 @@ const sessionIdleTimeout = 7 * 24 * time.Hour
 
 // withUser fetches the session user from the DB and stashes it on r's context.
 // It also enforces sessionIdleTimeout: a session whose last authenticated
-// request predates the timeout is treated as logged out.
+// request predates the timeout is treated as logged out. A session whose stamped
+// epoch differs from the user's session_epoch (bumped by a password reset or
+// toggle-active, #573) is also treated as logged out.
 func (h *Handler) withUser(w http.ResponseWriter, r *http.Request) (*http.Request, *User) {
 	sess := h.session(r)
 	id, ok := sess.Values["user_id"].(int)
@@ -162,6 +164,21 @@ func (h *Handler) withUser(w http.ResponseWriter, r *http.Request) (*http.Reques
 	}
 	u, err := h.cachedUserByID(r.Context(), id, r.Method == http.MethodGet || r.Method == http.MethodHead)
 	if err != nil || u == nil {
+		return r, nil
+	}
+	// A cookie from before #573 has no epoch and reads as 0.
+	epoch, _ := sess.Values["session_epoch"].(int)
+	if epoch > u.SessionEpoch {
+		// The cookie saw a bump the cached entry predates (a login or self-reset after the cache
+		// was filled, possibly in another Arx.exe): re-read before deciding.
+		h.invalidateUserCache(id)
+		if u, err = h.cachedUserByID(r.Context(), id, false); err != nil || u == nil {
+			return r, nil
+		}
+	}
+	if epoch != u.SessionEpoch {
+		delete(sess.Values, "user_id")
+		sess.Save(r, w)
 		return r, nil
 	}
 	// Only re-stamp last_activity (and re-save the cookie) once it's gone stale
@@ -349,6 +366,7 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) saveSessionUser(w http.ResponseWriter, r *http.Request, u *User) {
 	sess := h.session(r)
 	sess.Values["user_id"] = u.ID
+	sess.Values["session_epoch"] = u.SessionEpoch    // the epoch this session is valid under (#573)
 	sess.Values["last_activity"] = time.Now().Unix() // reset the idle clock on login (#757)
 	delete(sess.Values, "csrf_token")                // rotate CSRF across the privilege change (#757)
 	sess.Save(r, w)
@@ -424,9 +442,17 @@ func (h *Handler) SettingsUsersResetPassword(w http.ResponseWriter, r *http.Requ
 		http.Redirect(w, r, "/settings?tab=users&error=password+required", http.StatusSeeOther)
 		return
 	}
-	if err := h.users().SetPassword(r.Context(), id, password); err != nil {
+	epoch, err := h.users().SetPassword(r.Context(), id, password)
+	if err != nil {
 		http.Redirect(w, r, "/settings?tab=users&error=could+not+reset+password", http.StatusSeeOther)
 		return
+	}
+	h.invalidateUserCache(id)
+	// Resetting your own password keeps this session, re-stamped with the new epoch; your other sessions end (#573).
+	if cu := h.currentUser(r); cu != nil && cu.ID == id {
+		sess := h.session(r)
+		sess.Values["session_epoch"] = epoch
+		sess.Save(r, w)
 	}
 	http.Redirect(w, r, "/settings?tab=users", http.StatusSeeOther)
 }
