@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -31,6 +32,7 @@ type attachmentFileInput struct {
 	FileName  string
 	Collision map[string]string
 	ErrMsg    string
+	Imported  bool // FileName is a new file this request copied into Doc Control
 }
 
 // attachmentUploads returns the files submitted under the given multipart form
@@ -140,6 +142,7 @@ func (h *Handler) resolveAttachmentFileInput(ctx context.Context, r *http.Reques
 				"Comment": comment, "VendorScope": fv(r, "vendor_scope"),
 			}}
 		}
+		return attachmentFileInput{FileName: "LOCAL:" + name, Imported: true}
 	}
 	return attachmentFileInput{FileName: "LOCAL:" + name}
 }
@@ -333,8 +336,13 @@ func (h *Handler) importAttachmentBatch(w http.ResponseWriter, r *http.Request, 
 // fullFileName (e.g. via the "Link to existing file" import flow), in which case
 // the file is left in place for that row. A file that's already gone is treated
 // as success, not an error. strippedName comes from form input or a stored
-// file_name, so a name that would escape root is refused.
+// file_name, so a name that would escape root is refused. With no root
+// configured there is no managed file to remove, so it does nothing rather than
+// resolve strippedName against the working directory (#572).
 func deleteAttachmentFileIfUnshared(ctx context.Context, inUse func(context.Context, string, int) (bool, error), excludeID int, fullFileName, root, strippedName string) error {
+	if root == "" {
+		return nil
+	}
 	target, err := docfiles.Target(root, strippedName)
 	if err != nil {
 		return err
@@ -350,6 +358,56 @@ func deleteAttachmentFileIfUnshared(ctx context.Context, inUse func(context.Cont
 		return err
 	}
 	return nil
+}
+
+// pendingDiscardKey is the session key listing the imported files that
+// duplicate-hash warnings (#71) have offered to discard, as NUL-separated
+// "<scope>|<link>" entries (NUL can't occur in a file name). Cancel deletes only
+// a listed name, never one taken from the form alone (#572). scope
+// ("part"/"supplier") keeps a name issued under one root from being deleted
+// under the other. The list holds the last maxPendingDiscards, so warnings open
+// in several tabs each keep a working Cancel.
+const (
+	pendingDiscardKey  = "pending_discards"
+	maxPendingDiscards = 10
+)
+
+// rememberPendingDiscard lists link as an import the warning now rendering may discard.
+func (h *Handler) rememberPendingDiscard(w http.ResponseWriter, r *http.Request, scope, link string) {
+	sess := h.session(r)
+	s, _ := sess.Values[pendingDiscardKey].(string)
+	list := append(strings.FieldsFunc(s, func(c rune) bool { return c == 0 }), scope+"|"+link)
+	if len(list) > maxPendingDiscards {
+		list = list[len(list)-maxPendingDiscards:]
+	}
+	sess.Values[pendingDiscardKey] = strings.Join(list, "\x00")
+	sess.Save(r, w)
+}
+
+// takePendingDiscard reports whether rememberPendingDiscard listed link for
+// scope, and unlists it so it can't be replayed.
+func (h *Handler) takePendingDiscard(w http.ResponseWriter, r *http.Request, scope, link string) bool {
+	sess := h.session(r)
+	s, _ := sess.Values[pendingDiscardKey].(string)
+	list := strings.FieldsFunc(s, func(c rune) bool { return c == 0 })
+	i := slices.Index(list, scope+"|"+link)
+	if i < 0 {
+		return false
+	}
+	sess.Values[pendingDiscardKey] = strings.Join(slices.Delete(list, i, i+1), "\x00")
+	sess.Save(r, w)
+	return true
+}
+
+// discardPendingImport handles Cancel on a duplicate-hash warning: it removes
+// link from root only if a warning issued it for scope.
+func (h *Handler) discardPendingImport(w http.ResponseWriter, r *http.Request, scope, link string, inUse func(context.Context, string, int) (bool, error), root string) {
+	if !h.takePendingDiscard(w, r, scope, link) {
+		return
+	}
+	if urlutil.IsLocalFile(link) && !urlutil.IsLocalDir(link) {
+		_ = deleteAttachmentFileIfUnshared(r.Context(), inUse, 0, link, root, urlutil.StripLocalPrefix(link))
+	}
 }
 
 // Vendor-scope columns on part_attachment (#56); fetchAttachmentsByVendor keys by one.

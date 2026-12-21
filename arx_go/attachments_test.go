@@ -36,6 +36,22 @@ func TestDocControlRejectsEscapingNames(t *testing.T) {
 	}
 }
 
+// An unconfigured (empty) root must not resolve names against the working
+// directory (#572).
+func TestDeleteAttachmentFileRefusesEmptyRoot(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("victim.txt", []byte("keep"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	notInUse := func(context.Context, string, int) (bool, error) { return false, nil }
+	if err := deleteAttachmentFileIfUnshared(context.Background(), notInUse, 0, "LOCAL:victim.txt", "", "victim.txt"); err != nil {
+		t.Errorf("delete with empty root: %v, want nil (nothing to remove)", err)
+	}
+	if _, err := os.Stat("victim.txt"); err != nil {
+		t.Fatalf("delete with empty root removed a file in the working directory: %v", err)
+	}
+}
+
 func TestAttachmentUploads(t *testing.T) {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)

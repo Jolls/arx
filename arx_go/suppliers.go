@@ -402,10 +402,7 @@ func (h *Handler) SupplierAttachmentCreate(w http.ResponseWriter, r *http.Reques
 	// into SupplierFilesRoot by the time the duplicate was detected, so discard
 	// it unless some other active row already links the same name.
 	if link := fv(r, "discard_import"); link != "" {
-		if urlutil.IsLocalFile(link) && !urlutil.IsLocalDir(link) {
-			_ = deleteAttachmentFileIfUnshared(r.Context(), h.companyFileInUse,
-				0, link, h.companyAttachmentRoot(), urlutil.StripLocalPrefix(link))
-		}
+		h.discardPendingImport(w, r, "supplier", link, h.companyFileInUse, h.companyAttachmentRoot())
 		http.Redirect(w, r, fmt.Sprintf("/supplier/%s/attachments", id), http.StatusFound)
 		return
 	}
@@ -467,6 +464,7 @@ func (h *Handler) SupplierAttachmentCreate(w http.ResponseWriter, r *http.Reques
 // it returns false. attID is "" for the create path.
 func (h *Handler) companyAttachmentDuplicateWarning(w http.ResponseWriter, r *http.Request, id, attID, hash string, excludeID int, imported bool, filePath, notes, sortOrderStr string) bool {
 	if fv(r, "confirm_duplicate") == "1" {
+		h.takePendingDiscard(w, r, "supplier", filePath) // kept, so no longer discardable
 		return false
 	}
 	dup, err := h.findDuplicateCompanyAttachment(r.Context(), hash, excludeID)
@@ -480,6 +478,7 @@ func (h *Handler) companyAttachmentDuplicateWarning(w http.ResponseWriter, r *ht
 	importedFlag := ""
 	if imported {
 		importedFlag = "1"
+		h.rememberPendingDiscard(w, r, "supplier", filePath)
 	}
 	h.renderSupplierAttachments(w, r, id, map[string]any{"DuplicateWarning": map[string]string{
 		"FilePath": filePath,

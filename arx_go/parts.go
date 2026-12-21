@@ -1108,10 +1108,7 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 	// into Doc Control by the time the duplicate was detected, so discard it
 	// unless some other active row already links the same name.
 	if link := fv(r, "discard_import"); link != "" {
-		if urlutil.IsLocalFile(link) && !urlutil.IsLocalDir(link) {
-			_ = deleteAttachmentFileIfUnshared(r.Context(), h.partFileInUse,
-				0, link, h.cfg().DocControlRoot, urlutil.StripLocalPrefix(link))
-		}
+		h.discardPendingImport(w, r, "part", link, h.partFileInUse, h.cfg().DocControlRoot)
 		http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)
 		return
 	}
@@ -1196,7 +1193,7 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	hash := docfiles.ComputeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
-	if h.partAttachmentDuplicateWarning(w, r, "", hash, 0, upload, in.FileName, category, rev, comment) {
+	if h.partAttachmentDuplicateWarning(w, r, "", hash, 0, in.Imported, in.FileName, category, rev, comment) {
 		return
 	}
 
@@ -1211,9 +1208,11 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 // PartAttachmentCreate and PartAttachmentUpdate. On a match it renders the
 // dismissible warning banner and returns true (the caller must return
 // immediately without writing); on no match, or confirm_duplicate=1, it
-// returns false. attID is "" for the create path.
-func (h *Handler) partAttachmentDuplicateWarning(w http.ResponseWriter, r *http.Request, attID, hash string, excludeID int, upload *attachmentUploadSource, fileName, category, rev, comment string) bool {
+// returns false. attID is "" for the create path. imported marks fileName as a
+// new file this request copied into Doc Control, which Cancel may discard.
+func (h *Handler) partAttachmentDuplicateWarning(w http.ResponseWriter, r *http.Request, attID, hash string, excludeID int, imported bool, fileName, category, rev, comment string) bool {
 	if fv(r, "confirm_duplicate") == "1" {
+		h.takePendingDiscard(w, r, "part", fileName) // kept, so no longer discardable
 		return false
 	}
 	dup, err := h.findDuplicatePartAttachment(r.Context(), hash, excludeID)
@@ -1224,9 +1223,10 @@ func (h *Handler) partAttachmentDuplicateWarning(w http.ResponseWriter, r *http.
 	if dup == nil {
 		return false
 	}
-	imported := ""
-	if upload != nil && urlutil.IsLocalFile(fileName) {
-		imported = "1"
+	importedFlag := ""
+	if imported {
+		importedFlag = "1"
+		h.rememberPendingDiscard(w, r, "part", fileName)
 	}
 	h.renderPartAttachments(w, r, map[string]any{"DuplicateWarning": map[string]string{
 		"FileName": fileName,
@@ -1234,7 +1234,7 @@ func (h *Handler) partAttachmentDuplicateWarning(w http.ResponseWriter, r *http.
 		"DupURL":   dup.URL,
 		"Category": category, "Rev": rev, "OrderID": fv(r, "order_id"),
 		"Comment": comment, "VendorScope": fv(r, "vendor_scope"),
-		"Imported": imported,
+		"Imported": importedFlag,
 		"AttID":    attID,
 	}})
 	return true
@@ -1303,7 +1303,7 @@ func (h *Handler) PartAttachmentUpdate(w http.ResponseWriter, r *http.Request) {
 	var hash string
 	if contentChanged {
 		hash = docfiles.ComputeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
-		if h.partAttachmentDuplicateWarning(w, r, strconv.Itoa(attID), hash, attID, upload, in.FileName, category, rev, comment) {
+		if h.partAttachmentDuplicateWarning(w, r, strconv.Itoa(attID), hash, attID, in.Imported, in.FileName, category, rev, comment) {
 			return
 		}
 	}
