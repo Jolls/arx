@@ -1,11 +1,7 @@
 {{define "content"}}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <nav aria-label="breadcrumb">
-        <ol class="breadcrumb mb-0">
-            <li class="breadcrumb-item"><a href="{{if .NavBackURL}}{{.NavBackURL}}{{else}}/contacts{{end}}">{{if .NavBackLabel}}{{.NavBackLabel}}{{else}}Contacts{{end}}</a></li>
-            <li class="breadcrumb-item active">{{if .IsNew}}New Contact{{else}}{{.Contact.DisplayName}}{{end}}</li>
-        </ol>
-    </nav>
+    {{$here := .Contact.DisplayName}}{{if .IsNew}}{{$here = "New Contact"}}{{end}}
+    {{template "breadcrumb_inline" (crumbs (or .NavBackLabel "Contacts") (or .NavBackURL "/contacts") $here)}}
     {{if not .IsNew}}
     <a href="/contact/{{.Contact.ID}}" class="btn btn-sm btn-outline-secondary">Cancel</a>
     {{end}}
@@ -31,7 +27,7 @@
                            data-typeahead="supplier" data-typeahead-id="CNSUID"
                            value="{{.Contact.SupplierName}}" placeholder="Type to search…" autocomplete="off">
                     <input type="hidden" id="CNSUID" name="CNSUID"
-                           value="{{if .Contact.CompanyID}}{{derefInt .Contact.CompanyID}}{{end}}">
+                           value="{{intOrBlank .Contact.CompanyID}}">
                 </div>
             </div>
             <div class="detail-row">

@@ -75,7 +75,7 @@
             </tbody>
         </table>
     </div>
-    <p class="table-footer-note">{{len .Txns}} transaction{{if ne (len .Txns) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .Txns) "transaction"}}</p>
     {{else}}
     <p class="no-results">No inventory transactions yet. Use the adjust form above to set an opening balance.</p>
     {{end}}

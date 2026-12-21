@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"html/template"
@@ -85,6 +86,10 @@ func coreTemplateFuncs() template.FuncMap {
 			}
 			return *i
 		},
+		"intOrBlank": intOrBlank,
+		"orDash":     orDash,
+		"plural":     plural,
+		"crumbs":     crumbs,
 		"packSizeStr": func(d *decimal.Decimal) string {
 			if d == nil {
 				return "—"
@@ -226,6 +231,61 @@ func coreTemplateFuncs() template.FuncMap {
 			return result
 		},
 	}
+}
+
+// intOrBlank renders a nullable int, "" for NULL. Use derefInt where the value is compared.
+func intOrBlank(i *int) string {
+	if i == nil {
+		return ""
+	}
+	return strconv.Itoa(*i)
+}
+
+// orDash renders a string, nullable int or nullable date, with an em dash for ""/NULL.
+func orDash(v any) (string, error) {
+	var s string
+	switch v := v.(type) {
+	case string:
+		s = v
+	case *int:
+		s = intOrBlank(v)
+	case *time.Time:
+		if v != nil {
+			s = formatDate(v)
+		}
+	default:
+		return "", fmt.Errorf("orDash: unsupported type %T", v)
+	}
+	return cmp.Or(s, "—"), nil
+}
+
+// plural renders a count with its noun: "1 lot", "3 lots". Regular nouns only.
+func plural(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return strconv.Itoa(n) + " " + noun
+}
+
+type crumb struct{ Label, URL string }
+
+// crumbs builds the breadcrumb partial's list: label/url pairs, then the current page's label.
+// It takes any so a missing page value leaves a blank label instead of failing the page.
+func crumbs(args ...any) ([]crumb, error) {
+	if len(args)%2 != 1 {
+		return nil, errors.New("crumbs: want label/url pairs and a final label")
+	}
+	text := func(v any) string {
+		if v == nil {
+			return ""
+		}
+		return fmt.Sprint(v)
+	}
+	var out []crumb
+	for i := 0; i+1 < len(args); i += 2 {
+		out = append(out, crumb{text(args[i]), text(args[i+1])})
+	}
+	return append(out, crumb{Label: text(args[len(args)-1])}), nil
 }
 
 func formatDate(t *time.Time) string {

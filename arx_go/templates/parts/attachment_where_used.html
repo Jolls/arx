@@ -1,10 +1,5 @@
 {{define "content"}}
-<nav aria-label="breadcrumb" class="mb-3">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="/parts">Parts</a></li>
-        <li class="breadcrumb-item active">Where used</li>
-    </ol>
-</nav>
+{{template "breadcrumb" (crumbs "Parts" "/parts" "Where used")}}
 <div class="content">
     <h3 class="mb-2">Where used</h3>
     <p class="font-monospace" style="font-size:0.9em; word-break:break-all;">
@@ -43,7 +38,7 @@
             </tbody>
         </table>
     </div>
-    <p class="table-footer-note">Linked in {{len .Usages}} place{{if ne (len .Usages) 1}}s{{end}}</p>
+    <p class="table-footer-note">Linked in {{plural (len .Usages) "place"}}</p>
     {{else}}
     <p class="no-results">This file link is not attached anywhere.</p>
     {{end}}

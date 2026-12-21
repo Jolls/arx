@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.165] - 2026-12-21
+### Changed
+- Shared template partials for breadcrumbs, the attachment pages' row menu and duplicate warning, the "Consumed into" popout rows and the part release-status badge, plus `plural`, `orDash` and `intOrBlank` template helpers; pages look and behave the same ([#582](https://github.com/Jolls/arx/issues/582))
+
 ## [0.8.164] - 2026-12-21
 ### Changed
 - CLAUDE.md's message-style rule asks for short messages in complete sentences instead of "terse" ones, which newer Claude models can take literally and write clipped, hard-to-follow replies

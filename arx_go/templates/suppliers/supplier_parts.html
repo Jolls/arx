@@ -1,10 +1,5 @@
 {{define "content"}}
-<nav aria-label="breadcrumb" class="mb-3">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="/suppliers">Vendors</a></li>
-        <li class="breadcrumb-item active">{{.Supplier.Name}}</li>
-    </ol>
-</nav>
+{{template "breadcrumb" (crumbs "Vendors" "/suppliers" .Supplier.Name)}}
 <div class="content">
     {{template "supplier_detail_tabs" .}}
 
@@ -53,7 +48,7 @@
             </tbody>
         </table>
     </div>
-    <p class="table-footer-note">{{len .Links}} linked part{{if ne (len .Links) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .Links) "linked part"}}</p>
     {{else}}
     <p class="no-results">No linked parts found for this vendor.</p>
     {{end}}

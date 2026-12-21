@@ -1,10 +1,6 @@
 {{define "content"}}
-<nav aria-label="breadcrumb" class="mb-3">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="/suppliers">Vendors</a></li>
-        <li class="breadcrumb-item active">{{if .IsNew}}New Vendor{{else}}{{.Supplier.Name}}{{end}}</li>
-    </ol>
-</nav>
+{{$here := .Supplier.Name}}{{if .IsNew}}{{$here = "New Vendor"}}{{end}}
+{{template "breadcrumb" (crumbs "Vendors" "/suppliers" $here)}}
 <div class="content">
     {{if not .IsNew}}
     {{template "supplier_detail_tabs" .}}

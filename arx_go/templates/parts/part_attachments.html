@@ -68,31 +68,9 @@
     {{end}}
 
     {{if .DuplicateWarning}}
-    <div class="alert alert-warning">
-        <p class="mb-2">This file or link is identical to an attachment that already exists on
-            <a href="{{.DuplicateWarning.DupURL}}">{{.DuplicateWarning.DupLabel}}</a>.
-            Nothing has been saved yet.</p>
-        <form method="post"
-              action="{{if .DuplicateWarning.AttID}}/part/{{.Part.ID}}/attachments/{{.DuplicateWarning.AttID}}{{else}}/part/{{.Part.ID}}/attachments{{end}}"
-              class="d-inline">
-            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-            <input type="hidden" name="FILFileName" value="{{.DuplicateWarning.FileName}}">
-            <input type="hidden" name="category" value="{{.DuplicateWarning.Category}}">
-            <input type="hidden" name="FILPNRev" value="{{.DuplicateWarning.Rev}}">
-            <input type="hidden" name="order_id" value="{{.DuplicateWarning.OrderID}}">
-            <input type="hidden" name="comment" value="{{.DuplicateWarning.Comment}}">
-            <input type="hidden" name="vendor_scope" value="{{.DuplicateWarning.VendorScope}}">
-            <input type="hidden" name="confirm_duplicate" value="1">
-            <button type="submit" class="btn btn-sm btn-warning">Add anyway</button>
-        </form>
-        <form method="post" action="/part/{{.Part.ID}}/attachments" class="d-inline">
-            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-            {{if .DuplicateWarning.Imported}}
-            <input type="hidden" name="discard_import" value="{{.DuplicateWarning.FileName}}">
-            {{end}}
-            <button type="submit" class="btn btn-sm btn-secondary">Cancel</button>
-        </form>
-    </div>
+    {{$w := .DuplicateWarning}}
+    {{template "duplicate_warning_alert" dict "Warning" $w "Base" (printf "/part/%d" .Part.ID) "CSRFToken" .CSRFToken "File" $w.FileName
+        "Fields" (dict "FILFileName" $w.FileName "category" $w.Category "FILPNRev" $w.Rev "order_id" $w.OrderID "comment" $w.Comment "vendor_scope" $w.VendorScope)}}
     {{end}}
 
     {{if .Attachments}}
@@ -114,7 +92,7 @@
                 {{$f := .FileName}}
                 {{$isPrimary := and $.Part.PrimaryAttachmentID (eq .ID (derefInt $.Part.PrimaryAttachmentID))}}
                 <tr>
-                    <td class="text-center text-muted">{{if .OrderID}}{{derefInt .OrderID}}{{end}}</td>
+                    <td class="text-center text-muted">{{intOrBlank .OrderID}}</td>
                     <td>{{.PartRevision}}</td>
                     <td class="text-truncate" style="max-width:340px;">
                         {{if $isPrimary}}<span style="color:#f5a623; font-size:1.1em;" title="Primary attachment">&#9733;</span> {{end}}
@@ -124,45 +102,15 @@
                     <td>{{if .VendorName}}{{.VendorName}}{{else}}<span class="text-muted">&mdash;</span>{{end}}</td>
                     <td class="text-truncate" style="max-width:200px;">{{.Comment}}</td>
                     <td class="text-center">
-                        <div class="dropdown">
-                            {{template "kebab_toggle"}}
-                            <ul class="dropdown-menu dropdown-menu-end">
-                                {{if not $isPrimary}}
-                                <li>
-                                    <form method="post" action="/part/{{$.Part.ID}}/primary_attachment" class="m-0">
-                                        <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                                        <input type="hidden" name="filid" value="{{.ID}}">
-                                        <button type="submit" class="dropdown-item">Set as default</button>
-                                    </form>
-                                </li>
-                                {{end}}
-                                <li><a class="dropdown-item" href="/part/{{$.Part.ID}}/attachments?edit={{.ID}}#edit-form">Edit</a></li>
-                                <li><a class="dropdown-item" href="/attachments/where-used?file={{$f | urlquery}}">Where used</a></li>
-                                {{if and (isLocalFile $f) (isPDF $f)}}
-                                <li>
-                                    <button type="button" class="dropdown-item" onclick="generateThumbnail(this, {{.ID}})"
-                                            {{if not $.DocControlConfigured}}disabled title="DOC_CONTROL_ROOT is not configured"{{end}}>
-                                        {{if $.HasThumbnail}}Replace thumbnail{{else}}Generate thumbnail{{end}}
-                                    </button>
-                                </li>
-                                {{end}}
-                                <li><hr class="dropdown-divider"></li>
-                                <li>
-                                    <form method="post" action="/part/{{$.Part.ID}}/attachments/{{.ID}}/delete"
-                                          class="m-0" onsubmit="return confirm('Remove this attachment?')">
-                                        <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                                        <button type="submit" class="dropdown-item text-danger">Delete</button>
-                                    </form>
-                                </li>
-                            </ul>
-                        </div>
+                        {{template "attachment_kebab" dict "Base" (printf "/part/%d" $.Part.ID) "ID" .ID "File" $f "IsPrimary" $isPrimary "PrimaryField" "filid" "CSRFToken" $.CSRFToken
+                            "Thumbnail" (and (isLocalFile $f) (isPDF $f)) "HasThumbnail" $.HasThumbnail "DocControlConfigured" $.DocControlConfigured}}
                     </td>
                 </tr>
                 {{end}}
             </tbody>
         </table>
     </div>
-    <p class="table-footer-note">{{len .Attachments}} attachment{{if ne (len .Attachments) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .Attachments) "attachment"}}</p>
     {{else}}
     <p class="no-results">No attachments found for this part.</p>
     {{end}}
@@ -212,7 +160,7 @@
             <div class="detail-row">
                 <label class="form-label">Sort Order</label>
                 <input type="number" name="order_id" id="edit_order_id" class="form-control" style="max-width:100px;"
-                       value="{{if .EditingAtt.OrderID}}{{derefInt .EditingAtt.OrderID}}{{end}}">
+                       value="{{intOrBlank .EditingAtt.OrderID}}">
             </div>
             <div class="detail-row">
                 <label class="form-label">Comment</label>

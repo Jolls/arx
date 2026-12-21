@@ -142,7 +142,7 @@
             </tbody>
         </table>
     </div>
-    <p class="table-footer-note">{{len .Links}} supplier{{if ne (len .Links) 1}}s{{end}}</p>
+    <p class="table-footer-note">{{plural (len .Links) "supplier"}}</p>
     {{else}}
     <p class="no-results">No supplier links recorded for this part.</p>
     {{end}}

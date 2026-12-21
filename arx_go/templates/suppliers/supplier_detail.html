@@ -1,10 +1,5 @@
 {{define "content"}}
-<nav aria-label="breadcrumb" class="mb-3">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="/suppliers">Vendors</a></li>
-        <li class="breadcrumb-item active">{{.Supplier.Name}}</li>
-    </ol>
-</nav>
+{{template "breadcrumb" (crumbs "Vendors" "/suppliers" .Supplier.Name)}}
 <div class="content">
     {{template "supplier_detail_tabs" .}}
 
@@ -37,9 +32,9 @@
                 <div class="card-body">
                     {{if .Supplier.DefaultContact}}
                     <div class="detail-row"><strong>Name:</strong><span><a href="/contact/{{derefInt .Supplier.DefaultContact}}" data-popout-url="/popout/contact/{{derefInt .Supplier.DefaultContact}}">{{.Supplier.ContactName}}</a></span></div>
-                    <div class="detail-row"><strong>Phone:</strong><span>{{if .Supplier.ContactPhone}}{{.Supplier.ContactPhone}}{{else}}—{{end}}</span></div>
-                    <div class="detail-row"><strong>Email:</strong><span>{{if .Supplier.ContactEmail}}{{.Supplier.ContactEmail}}{{else}}—{{end}}</span></div>
-                    <div class="detail-row"><strong>City:</strong><span>{{if .Supplier.ContactCity}}{{.Supplier.ContactCity}}{{else}}—{{end}}</span></div>
+                    <div class="detail-row"><strong>Phone:</strong><span>{{orDash .Supplier.ContactPhone}}</span></div>
+                    <div class="detail-row"><strong>Email:</strong><span>{{orDash .Supplier.ContactEmail}}</span></div>
+                    <div class="detail-row"><strong>City:</strong><span>{{orDash .Supplier.ContactCity}}</span></div>
                     {{else}}<p class="text-muted mb-0">No default contact set.</p>{{end}}
                 </div>
             </div>
@@ -57,8 +52,8 @@
                         {{range .OtherContacts}}
                             <tr>
                                 <td><a href="/contact/{{.ID}}" data-popout-url="/popout/contact/{{.ID}}">{{.DisplayName}}</a></td>
-                                <td class="text-truncate" style="max-width:14rem;">{{if .Email}}{{.Email}}{{else}}—{{end}}</td>
-                                <td>{{if .Phone1}}{{.Phone1}}{{else}}—{{end}}</td>
+                                <td class="text-truncate" style="max-width:14rem;">{{orDash .Email}}</td>
+                                <td>{{orDash .Phone1}}</td>
                             </tr>
                         {{end}}
                         </tbody>
@@ -118,7 +113,7 @@
                         <tbody>
                         {{range .RecentPOs}}
                             <tr>
-                                <td>{{if .DateOrdered}}{{formatDate .DateOrdered}}{{else}}—{{end}}</td>
+                                <td>{{orDash .DateOrdered}}</td>
                                 <td><a href="/po/{{.Number}}">{{.Number}}</a></td>
                                 <td class="text-end">${{printf "%.2f" .Total}}</td>
                                 <td>{{template "po_status_badge" .Status}}</td>
