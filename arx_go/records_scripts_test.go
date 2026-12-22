@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -637,5 +638,26 @@ process.stdout.write(JSON.stringify(copied));`, &got)
 	want := "Serial Number\tPart Number\tRecord Date\tResult Date\tResult\tP/F\tComment\na\tb\tc\td\te\tf\tg\nh\t\t\t\t\t\t"
 	if got != want {
 		t.Errorf("copied %q, want %q", got, want)
+	}
+}
+
+// A new step row offers the same pf_type values as an existing row (#607).
+func TestFormDefEditNewRowPFTypes(t *testing.T) {
+	out := executeKeyed(t, "layout:records/form_def_edit.html", "layout", coreLayoutFakeData(map[string]any{
+		"ActiveTab": "records", "Form": records.TestForm{}, "Steps": []*records.TestStep{{ID: 11}}}))
+	option := regexp.MustCompile(`<option value="([^"]*)"`)
+	want := []string{"", "range", "filled", "comment", "attach"}
+	for _, name := range []string{"pf_type_11", "new_row[IDX][pf_type]"} {
+		sel := regexp.MustCompile(`(?s)<select[^>]*name="` + regexp.QuoteMeta(name) + `"[^>]*>(.*?)</select>`).FindStringSubmatch(out)
+		if sel == nil {
+			t.Fatalf("no select %s", name)
+		}
+		var got []string
+		for _, m := range option.FindAllStringSubmatch(sel[1], -1) {
+			got = append(got, m[1])
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s options = %q, want %q", name, got, want)
+		}
 	}
 }

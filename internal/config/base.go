@@ -2,7 +2,6 @@
 package config
 
 import (
-	"fmt"
 	"net/url"
 )
 
@@ -56,18 +55,6 @@ func (c *Config) DSN() string {
 		return ""
 	}
 	return c.BuildDSN(c.activePassword())
-}
-
-// ConnectionSummary returns a non-sensitive description of the active DB target.
-func (c *Config) ConnectionSummary() string {
-	if c.activeServer() == "" {
-		return "(not configured)"
-	}
-	name := c.ActiveDBName()
-	if c.TestMode {
-		name += " (TEST)"
-	}
-	return fmt.Sprintf("%s / %s", c.activeServer(), name)
 }
 
 // Pick returns testVal when test is true, otherwise prodVal.

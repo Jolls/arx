@@ -137,16 +137,3 @@ func TestBuildDSN_TestProfileInheritsProd(t *testing.T) {
 		t.Errorf("test DSN should swap to ArxDev: %s", dev)
 	}
 }
-
-func TestConnectionSummary(t *testing.T) {
-	b := Config{DBServer: "myserver", DBName: "ArxProd", TestDBName: "ArxDev"}
-
-	if got := b.ConnectionSummary(); got != "myserver / ArxProd" {
-		t.Errorf("prod summary: got %q", got)
-	}
-
-	b.TestMode = true
-	if got := b.ConnectionSummary(); got != "myserver / ArxDev (TEST)" {
-		t.Errorf("test summary: got %q", got)
-	}
-}
