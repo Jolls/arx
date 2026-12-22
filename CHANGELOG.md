@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.171] - 2026-12-21
+### Changed
+- The DB wrappers log and time statements through one `loggedDB` type; debug output is unchanged ([#581](https://github.com/Jolls/arx/issues/581))
+- `config.Base` is merged into `Config`, and `config.Load` uses `cmp.Or` per field; the load order is unchanged ([#581](https://github.com/Jolls/arx/issues/581))
+- Browser-tab icons come from the main-tab list, and the DigiKey token and product calls share one request helper ([#581](https://github.com/Jolls/arx/issues/581))
+
+### Fixed
+- A cut-off DigiKey response reports the connection error instead of a JSON syntax error ([#581](https://github.com/Jolls/arx/issues/581))
+
 ## [0.8.170] - 2026-12-21
 ### Changed
 - The Create RFQs preview reads the whole BOM in one query, so it makes 2 database round trips at any BOM depth instead of one per sub-assembly and supplier ([#579](https://github.com/Jolls/arx/issues/579))

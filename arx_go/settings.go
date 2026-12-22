@@ -69,7 +69,7 @@ func sanitizeLandingRoute(raw string) (string, bool) {
 // selectConnectPassword picks the password SettingsSave connects with: in test
 // mode, a freshly-posted test password wins, falling back through the stored
 // test password and the prod password/stored-prod-password (mirrors
-// Base.activePassword); in prod mode, only the prod posted/stored pair applies.
+// Config.activePassword); in prod mode, only the prod posted/stored pair applies.
 // allowStored is false for an unauthenticated caller (see SettingsSave): the
 // stored secrets are then ignored entirely, so only a freshly-typed password
 // can produce a connect attempt.
@@ -634,7 +634,7 @@ type settingsConnectResult struct {
 // It connects with the active profile's password: prefer a freshly-entered value,
 // then the stored one. This lets test-mode toggles take effect immediately
 // without re-entering credentials. In test mode the test password wins and
-// falls back to the prod password when unset (mirrors Base.activePassword).
+// falls back to the prod password when unset (mirrors Config.activePassword).
 //
 // An unauthenticated caller reaches this handler when the DB is unusable — no
 // connection at all, or h.dbConnError set (#852) — or, since #401, when signed

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	arxdb "arx/internal/db"
+	"arx/internal/dbq"
 )
 
 func (h *Handler) logSQL(query string, args ...any) {
@@ -163,16 +165,37 @@ func pageErr(prefix string, err error) error {
 	return fmt.Errorf("%s: %w", prefix, err)
 }
 
+// loggedDB runs statements on a *sql.DB or *sql.Tx with [SQL] logging and round-trip timing;
+// handlerDB and txLogger build on it (#581). PrepareContext is promoted, neither logged nor timed.
+type loggedDB struct {
+	dbq.DBTX
+	logFn func(string, ...any)
+}
+
+func (d loggedDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	d.logFn(query, args...)
+	return timeQueryErr(ctx, query, func() (sql.Result, error) { return d.DBTX.ExecContext(ctx, query, args...) })
+}
+
+func (d loggedDB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	d.logFn(query, args...)
+	return timeQueryErr(ctx, query, func() (*sql.Rows, error) { return d.DBTX.QueryContext(ctx, query, args...) })
+}
+
+func (d loggedDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	d.logFn(query, args...)
+	return timeQuery(ctx, query, func() *sql.Row { return d.DBTX.QueryRowContext(ctx, query, args...) })
+}
+
+// logged wraps the current connection. Call it per statement: a Settings save can swap the connection.
+func (h *Handler) logged() loggedDB { return loggedDB{h.st().conn.db, h.logSQL} }
+
 func (h *Handler) queryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	c := h.st().conn
-	h.logSQL(query, args...)
-	return timeQueryErr(ctx, query, func() (*sql.Rows, error) { return c.db.QueryContext(ctx, query, args...) })
+	return h.logged().QueryContext(ctx, query, args...)
 }
 
 func (h *Handler) queryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	c := h.st().conn
-	h.logSQL(query, args...)
-	return timeQuery(ctx, query, func() *sql.Row { return c.db.QueryRowContext(ctx, query, args...) })
+	return h.logged().QueryRowContext(ctx, query, args...)
 }
 
 // queryReadOnlyContext is queryContext on the read-only handle (falls back to
@@ -180,45 +203,25 @@ func (h *Handler) queryRowContext(ctx context.Context, query string, args ...any
 // no extra round trip, unlike a ReadOnly transaction).
 func (h *Handler) queryReadOnlyContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	c := h.st().conn
-	db := c.db
-	if c.ro != nil {
-		db = c.ro
-	}
-	h.logSQL(query, args...)
-	return timeQueryErr(ctx, query, func() (*sql.Rows, error) { return db.QueryContext(ctx, query, args...) })
+	return loggedDB{cmp.Or(c.ro, c.db), h.logSQL}.QueryContext(ctx, query, args...)
 }
 
 func (h *Handler) execContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	c := h.st().conn
-	h.logSQL(query, args...)
-	return timeQueryErr(ctx, query, func() (sql.Result, error) { return c.db.ExecContext(ctx, query, args...) })
+	return h.logged().ExecContext(ctx, query, args...)
 }
 
+// txLogger is a transaction whose statements, COMMIT and ROLLBACK are logged. tx is a named field
+// so that *sql.Tx's own statement methods can't bypass loggedDB.
 type txLogger struct {
-	*sql.Tx
-	logFn func(string, ...any)
-	done  bool // set by Commit/Rollback; a later Rollback is a silent no-op (no log, nil)
-}
-
-func (t *txLogger) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	t.logFn(query, args...)
-	return timeQueryErr(ctx, query, func() (sql.Result, error) { return t.Tx.ExecContext(ctx, query, args...) })
-}
-
-func (t *txLogger) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	t.logFn(query, args...)
-	return timeQuery(ctx, query, func() *sql.Row { return t.Tx.QueryRowContext(ctx, query, args...) })
-}
-
-func (t *txLogger) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	t.logFn(query, args...)
-	return timeQueryErr(ctx, query, func() (*sql.Rows, error) { return t.Tx.QueryContext(ctx, query, args...) })
+	loggedDB
+	tx   *sql.Tx
+	done bool // set by Commit/Rollback; a later Rollback is a silent no-op (no log, nil)
 }
 
 func (t *txLogger) Commit() error {
 	t.done = true
 	t.logFn("COMMIT")
-	return t.Tx.Commit()
+	return t.tx.Commit()
 }
 
 func (t *txLogger) Rollback() error {
@@ -227,7 +230,7 @@ func (t *txLogger) Rollback() error {
 	}
 	t.done = true
 	t.logFn("ROLLBACK")
-	return t.Tx.Rollback()
+	return t.tx.Rollback()
 }
 
 func (h *Handler) beginTx(ctx context.Context) (*txLogger, error) {
@@ -236,7 +239,7 @@ func (h *Handler) beginTx(ctx context.Context) (*txLogger, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &txLogger{Tx: tx, logFn: h.logSQL}, nil
+	return &txLogger{loggedDB: loggedDB{tx, h.logSQL}, tx: tx}, nil
 }
 
 // inTx begins a tx, runs fn, commits on nil and rolls back otherwise. fn builds its services over tx,
@@ -264,17 +267,17 @@ var errTxAbort = errors.New("transaction aborted")
 type handlerDB struct{ h *Handler }
 
 func (d handlerDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	return d.h.execContext(ctx, query, args...)
+	return d.h.logged().ExecContext(ctx, query, args...)
 }
 
 func (d handlerDB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	return d.h.queryContext(ctx, query, args...)
+	return d.h.logged().QueryContext(ctx, query, args...)
 }
 
 func (d handlerDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	return d.h.queryRowContext(ctx, query, args...)
+	return d.h.logged().QueryRowContext(ctx, query, args...)
 }
 
 func (d handlerDB) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
-	return d.h.st().conn.db.PrepareContext(ctx, query)
+	return d.h.logged().PrepareContext(ctx, query)
 }

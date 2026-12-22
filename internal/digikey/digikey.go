@@ -183,6 +183,25 @@ type productResponse struct {
 	} `json:"Product"`
 }
 
+// doJSON sends req and decodes a 200 response into out. The returned response's body is
+// already read and closed; the response is nil when the request itself failed. For any
+// other status out is untouched and err is nil, so the caller maps the status.
+func (c *Client) doJSON(req *http.Request, out any) (*http.Response, error) {
+	resp, err := c.apiHTTP().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return resp, nil
+	}
+	if err != nil {
+		return resp, err
+	}
+	return resp, json.Unmarshal(body, out)
+}
+
 // Product looks up one product by DigiKey part number, authenticating with the shop's
 // client ID/secret, and maps the response onto Arx's sourcing/pricing/attachment fields.
 func (c *Client) Product(ctx context.Context, clientID, clientSecret, productNumber string) (*Result, error) {
@@ -200,12 +219,11 @@ func (c *Client) Product(ctx context.Context, clientID, clientSecret, productNum
 	req.Header.Set("X-DIGIKEY-Client-Id", clientID)
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := c.apiHTTP().Do(req)
-	if err != nil {
+	var parsed productResponse
+	resp, err := c.doJSON(req, &parsed)
+	if resp == nil {
 		return nil, fmt.Errorf("DigiKey lookup failed: %w", err)
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 
 	switch resp.StatusCode {
 	case http.StatusOK:
@@ -221,8 +239,7 @@ func (c *Client) Product(ctx context.Context, clientID, clientSecret, productNum
 		return nil, fmt.Errorf("DigiKey lookup failed (HTTP %d)", resp.StatusCode)
 	}
 
-	var parsed productResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
+	if err != nil {
 		return nil, fmt.Errorf("DigiKey response could not be parsed: %w", err)
 	}
 
@@ -308,21 +325,18 @@ func (c *Client) accessToken(ctx context.Context, clientID, clientSecret string)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	resp, err := c.apiHTTP().Do(req)
-	if err != nil {
-		return "", fmt.Errorf("DigiKey authentication request failed: %w", err)
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("DigiKey authentication failed (HTTP %d)", resp.StatusCode)
-	}
-
 	var tok struct {
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int    `json:"expires_in"`
 	}
-	if err := json.Unmarshal(body, &tok); err != nil {
+	resp, err := c.doJSON(req, &tok)
+	if resp == nil {
+		return "", fmt.Errorf("DigiKey authentication request failed: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("DigiKey authentication failed (HTTP %d)", resp.StatusCode)
+	}
+	if err != nil {
 		return "", fmt.Errorf("DigiKey authentication response could not be parsed: %w", err)
 	}
 	if tok.AccessToken == "" {

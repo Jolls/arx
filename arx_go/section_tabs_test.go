@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
 
 func barsOf(t *testing.T, m map[string]any) []sectionBarView {
 	t.Helper()
@@ -143,6 +148,67 @@ func TestSectionBars_MainTabsKnown(t *testing.T) {
 		}
 		if len(tabs) == 0 {
 			t.Errorf("%s: empty section bar", tab)
+		}
+	}
+}
+
+// Each main tab's pages use that tab's icon in the browser tab, also on its other section tabs;
+// pages outside the main tabs use the app icon.
+func TestRender_FaviconPerTab(t *testing.T) {
+	h := templateHandler(t)
+	const appIcon = `<link rel="icon" type="image/png" href="/static/shared/favicon.png">`
+	svg := func(name string) string {
+		return `<link rel="icon" type="image/svg&#43;xml" href="/static/shared/icons/` + name + `.svg">`
+	}
+	for _, c := range []struct {
+		name string
+		data map[string]any
+		want string
+	}{
+		{"parts", map[string]any{"ActiveTab": "parts"}, svg("parts")},
+		{"suppliers", map[string]any{"ActiveTab": "suppliers"}, svg("vendors")},
+		{"suppliers contacts", map[string]any{"ActiveTab": "suppliers", "SectionTab": "contacts"}, svg("vendors")},
+		{"pos", map[string]any{"ActiveTab": "pos"}, svg("pos")},
+		{"pos rfqs", map[string]any{"ActiveTab": "pos", "SectionTab": "rfqs"}, svg("pos")},
+		{"records", map[string]any{"ActiveTab": "records"}, svg("records")},
+		{"reports", map[string]any{"ActiveTab": "reports"}, svg("reports")},
+		{"settings", map[string]any{"ActiveTab": "settings"}, appIcon},
+		{"empty", map[string]any{"ActiveTab": ""}, appIcon},
+		{"no key", map[string]any{}, appIcon},
+	} {
+		rec := httptest.NewRecorder()
+		h.render(rec, httptest.NewRequest(http.MethodGet, "/x", nil), "shared/not_found.html", c.data)
+		if !strings.Contains(rec.Body.String(), c.want) {
+			t.Errorf("%s: missing %s (status %d)", c.name, c.want, rec.Code)
+		}
+	}
+}
+
+func TestNotFoundAndError_RenderFullPage(t *testing.T) {
+	h := templateHandler(t)
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	notFound, errPage := httptest.NewRecorder(), httptest.NewRecorder()
+	h.NotFound(notFound, req)
+	h.renderError(errPage, req, "something broke")
+	for name, c := range map[string]struct {
+		rec    *httptest.ResponseRecorder
+		status int
+		text   string
+	}{
+		"NotFound":    {notFound, http.StatusNotFound, "Page not found."},
+		"renderError": {errPage, http.StatusOK, "something broke"},
+	} {
+		body := c.rec.Body.String()
+		if c.rec.Code != c.status {
+			t.Errorf("%s: status = %d, want %d", name, c.rec.Code, c.status)
+		}
+		for _, want := range []string{c.text, "</html>", `href="/static/shared/favicon.png"`, `class="tab active"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %q", name, want)
+			}
+		}
+		if strings.Contains(body, "header-settings-link active") {
+			t.Errorf("%s: Settings link is active", name)
 		}
 	}
 }
