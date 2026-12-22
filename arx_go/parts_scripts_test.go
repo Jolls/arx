@@ -115,3 +115,20 @@ process.stdout.write(JSON.stringify(sorted.length));`, &got)
 		t.Errorf("sortTable calls = %d, want 1", got)
 	}
 }
+
+// Remove-line buttons opt in by data-remove-row (#571).
+func TestRemoveRowBinding(t *testing.T) {
+	for _, page := range []string{"part_create_rfqs", "part_bom_edit"} {
+		requireTemplate(t, "templates/parts/"+page+".html", "data-remove-row", `src="/static/parts/remove_row.js?v={{.AppVersion}}"`)
+	}
+	var got int
+	runStaticJS(t, partsJSPrelude, []string{"static/parts/remove_row.js"}, `
+var removed = 0;
+var row = {remove: function () { removed++; }};
+click('[data-remove-row]', {closest: function (s) { return s === 'tr' ? row : null; }});
+click('[data-other]', {});
+process.stdout.write(JSON.stringify(removed));`, &got)
+	if got != 1 {
+		t.Errorf("rows removed = %d, want 1", got)
+	}
+}

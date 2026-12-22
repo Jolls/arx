@@ -104,11 +104,12 @@
         <td><input type="number" step="any" name="new_pl[IDX][PLQty]" class="form-control form-control-sm"
                    style="text-align:right;" placeholder="0"></td>
         <td style="text-align:center;">
-            <button type="button" class="btn btn-sm btn-outline-danger px-1 py-0 lh-1" onclick="this.closest('tr').remove()" title="Remove">&#215;</button>
+            <button type="button" class="btn btn-sm btn-outline-danger px-1 py-0 lh-1" data-remove-row title="Remove">&#215;</button>
         </td>
     </tr>
 </template>
 
+<script src="/static/parts/remove_row.js?v={{.AppVersion}}"></script>
 <script>
 let newRowIdx = {{len .BOMItems}};
 
