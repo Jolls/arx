@@ -45,7 +45,7 @@ local.json resolves relative to Arx.exe's cwd — run from arx_go/. First run: S
 Secrets (`db_password`, `test_db_password`, `session_secret`) do NOT live in `config/local.json` — they're per-user in `%APPDATA%\Arx\local.json` (`~/.config/Arx/local.json` on Linux, via `os.UserConfigDir()`), so a shared/OneDrive exe doesn't leak them across users (#732). `internal/config/secrets.go`: `LoadSecrets`/`SaveSecrets`/`SecretsConfig`. First run after upgrade migrates any secrets out of `config/local.json` into the per-user file and scrubs them from the shared file. DB password never in `.env`; first-run prompt via /settings saves it to the per-user store.
 
 ## Test mode
-`TEST_MODE=true` in .env swaps DB connection via Base's active-profile helpers; table names identical prod/dev, only connection changes.
+`TEST_MODE=true` in .env swaps DB connection via `Config`'s active-profile helpers; table names identical prod/dev, only connection changes.
 Full second connection profile (not just DB-name swap): TestDBServer/TestDBName/TestDBUser/TestDBPassword, each overriding prod counterpart only when non-empty (blank inherits prod) — so same-server name-only swap still works, but can also point at a fully separate server/creds (#672).
 Overrides: env (TEST_DB_SERVER/TEST_DB_NAME[default ArxDev]/TEST_DB_USER) or local.json (test_db_server/test_db_name/test_db_user); test password lives in the per-user secrets store (`%APPDATA%\Arx\local.json`, `test_db_password`), never in `config/local.json` or .env (#732). Editable in Settings UI Test Connection section.
 
@@ -81,7 +81,7 @@ Any ad-hoc script/DSN outside the integration tests should verify it's pointed a
 Reseeding ArxDev is a human action — don't run SQL/seed_test_data.sql against it yourself (a throwaway local container you created is fine). If a test fails on stale seed data (e.g. TestIntegration_UpdatedAtSentinel), tell user to reseed, don't do it yourself. Same for ArxDev's ledger baseline: if `migrate status` reports it isn't baselined ("missing zero version"/not applied), tell the user to backfill it (`SQL/SCHEMA.md#migrations`); don't do it yourself.
 
 ## Database — Postgres
-Driver `github.com/jackc/pgx/v5/stdlib` (`sql.Open("pgx", dsn)`). DSN: `postgres://user:password@host:5432/MyDB?sslmode=require` (built by `Base.BuildDSN`; TLS always required). Placeholders are `$1, $2, ...`; named-query `@name` tokens are rewritten by `arxdb.RewriteNamedParams`.
+Driver `github.com/jackc/pgx/v5/stdlib` (`sql.Open("pgx", dsn)`). DSN: `postgres://user:password@host:5432/MyDB?sslmode=require` (built by `Config.BuildDSN`; TLS always required). Placeholders are `$1, $2, ...`; named-query `@name` tokens are rewritten by `arxdb.RewriteNamedParams`.
 Column-name gotcha: Postgres folds unquoted identifiers to lowercase — scan by position, and match constraint names in errors case-insensitively.
 
 ## Data access (sqlc, #190)
