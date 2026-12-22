@@ -208,7 +208,7 @@ func TestListPagesHaveExportButton(t *testing.T) {
 		"all_builds.html": `>All Lots</a>`,
 	} {
 		out := renderPartsList(t, page, map[string]any{})
-		btn := strings.Index(out, `onclick="exportCSV()"`)
+		btn := strings.Index(out, `data-export-csv`)
 		if btn < 0 || !strings.Contains(out, "Export CSV") {
 			t.Errorf("%s: no Export CSV button", page)
 			continue

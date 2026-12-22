@@ -642,6 +642,11 @@ function loadListRows() {
         });
 }
 
+// Export CSV buttons opt in with data-export-csv.
+document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-export-csv]')) exportCSV();
+});
+
 function exportCSV() {
     const table = document.querySelector('table[data-rows-url]');
     if (!table) return;

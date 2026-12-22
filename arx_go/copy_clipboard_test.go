@@ -64,7 +64,8 @@ func runStaticJS(t *testing.T, prelude string, files []string, body string, out 
 	}
 	js += "(async function () {\n" + body + "\n})().catch(function (e) { console.error(e); process.exit(1); });"
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(node, "-e", js)
+	cmd := exec.Command(node) // over stdin: large scripts exceed the Windows command-line limit
+	cmd.Stdin = strings.NewReader(js)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("node: %v\n%s", err, stderr.String())

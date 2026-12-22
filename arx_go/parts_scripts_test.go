@@ -1,0 +1,56 @@
+package main
+
+import "testing"
+
+// requireTemplate fails for each want missing from the template source at path.
+func requireTemplate(t *testing.T, path string, want ...string) {
+	t.Helper()
+	requireContains(t, path, readTemplate(t, path), want...)
+}
+
+// TestPartsScriptHooks pins the ids, classes and attributes the parts page scripts read (#571).
+func TestPartsScriptHooks(t *testing.T) {
+	for path, want := range map[string][]string{
+		"templates/parts/part_bom_edit.html": {`id="new-row-tpl"`, `id="bom-tbody"`, `id="bom-paste-box"`, `id="bom-paste-textarea"`,
+			`id="bom-paste-preview"`, `id="bom-paste-error"`, `data-plid="{{.ID}}"`, `name="new_pl[IDX][PLItem]"`, `class="new-row"`},
+		"templates/parts/part_bom_paste_preview.html": {`id="bom-paste-preview-tbody"`, `data-status="{{.Status}}"`, `data-part-number=`,
+			`data-description=`, `data-qty=`, `data-pnid=`},
+		"templates/parts/part_attachments.html": {`id="upload_file"`, `id="edit_upload_file"`, `id="FILFileName"`, `id="edit_FILFileName"`,
+			`id="FILPNRev"`, `id="edit_FILPNRev"`, `id="category-row"`, `id="browse-preview"`, `id="edit_browse-preview"`, `id="browse-note"`,
+			`id="browse-clear"`, `id="browse-multi-list"`, `id="paste-clipboard-btn"`, `id="edit_paste-clipboard-btn"`},
+		"templates/parts/part_sourcing.html": {`id="add-supplier-form"`, `id="add_supplier_pn"`, `id="add_supplier_desc"`, `id="add_lead_time"`,
+			`id="add_min_increment"`, `id="edit_supplier_pn"`, `id="digikey-fetch-btn"`, `id="edit-digikey-fetch-btn"`,
+			`id="{{.Prefix}}status-row"`, `id="{{.Prefix}}mfg-choice"`, `id="{{.Prefix}}prices-json"`},
+		"templates/parts/part_pricing.html":      {`id="add-price-form"`, `id="effective_date"`},
+		"templates/parts/part_pricing_form.html": {`id="price-form"`, `id="effective_date"`, `id="price_ea"`, `id="price_pack"`},
+		"templates/parts/part_build.html": {`id="build-qty"`, `id="build-components"`, `data-qty-per="{{.QtyPer}}"`,
+			`data-on-hand="{{.StockOnHand}}"`, `build-required`, `build-onhand`},
+		"templates/parts/part_build_cost.html": {`id="copy-build-cost"`, `id="build-cost-table"`, `data-source="{{.Source}}"`},
+		"templates/parts/part_edit.html":       {`id="next-base-number-hint"`},
+	} {
+		requireTemplate(t, path, want...)
+	}
+}
+
+// partsJSPrelude adds click and submit events to the paste scripts' fake browser.
+const partsJSPrelude = pasteJSPrelude + `
+function ev(target) { return {target: target, defaultPrevented: false, preventDefault: function () { this.defaultPrevented = true; }}; }
+function click(sel, el) { var e = ev({closest: function (s) { return s === sel ? el : null; }}); fire('click', e); return e; }
+`
+
+// Export CSV buttons opt in by data-export-csv, handled in list.js (#571).
+func TestExportCSVBinding(t *testing.T) {
+	for _, page := range []string{"index", "all_lots", "all_units", "all_builds"} {
+		requireTemplate(t, "templates/parts/"+page+".html", "data-export-csv>")
+	}
+	var got int
+	runStaticJS(t, partsJSPrelude, []string{"static/shared/list.js"}, `
+var calls = 0;
+exportCSV = function () { calls++; };
+click('[data-export-csv]', {});
+click('[data-other]', {});
+process.stdout.write(JSON.stringify(calls));`, &got)
+	if got != 1 {
+		t.Errorf("exportCSV calls = %d, want 1", got)
+	}
+}
