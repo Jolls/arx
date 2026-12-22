@@ -279,3 +279,33 @@ func TestAttachmentsPageHooks(t *testing.T) {
 	}
 	requireTemplate(t, "templates/parts/part_attachments.html", `data-att-browse="edit"`, `data-att-clear="edit"`)
 }
+
+// Forms with a required supplier typeahead opt in by data-require-supplier (#571).
+func TestRequireSupplier(t *testing.T) {
+	var got struct {
+		Empty, Filled, Plain, Invalid, Focused bool
+	}
+	runStaticJS(t, partsJSPrelude, []string{"static/parts/require_supplier.js"}, `
+var id = fakeEl('sid'), name = fakeEl(null, {dataset: {typeaheadId: 'sid'}, focused: false, focus: function () { this.focused = true; }});
+function submit(input) {
+  var e = ev({dataset: {}, querySelector: function (s) { return s === '[data-require-supplier]' ? input : null; }});
+  fire('submit', e); return e.defaultPrevented;
+}
+var out = {Empty: submit(name), Invalid: name.classList.contains('is-invalid'), Focused: name.focused};
+id.value = '1001'; out.Filled = submit(name); out.Plain = submit(null);
+process.stdout.write(JSON.stringify(out));`, &got)
+	if !got.Empty || !got.Invalid || !got.Focused || got.Filled || got.Plain {
+		t.Errorf("require supplier: %+v", got)
+	}
+}
+
+// The sourcing page loads its DigiKey script and requires a supplier on both forms (#571).
+func TestSourcingPageHooks(t *testing.T) {
+	src := readTemplate(t, "templates/parts/part_sourcing.html")
+	if n := strings.Count(src, "data-require-supplier"); n != 2 {
+		t.Errorf("data-require-supplier count = %d, want 2", n)
+	}
+	requireContains(t, "part_sourcing.html", src, `src="/static/parts/require_supplier.js?v={{.AppVersion}}"`,
+		`src="/static/parts/sourcing.js?v={{.AppVersion}}"`)
+	requireContains(t, "sourcing.js", readStaticOrEmpty(t, "static/parts/sourcing.js"), "/api/digikey/lookup", "'edit-digikey-'")
+}
