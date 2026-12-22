@@ -127,7 +127,7 @@ func TestCopySites_PagesKeepCallers(t *testing.T) {
 	pages := map[string][]string{
 		"static/parts/build_cost.js":           {`copyTableTSV('build-cost-table', 'copy-build-cost'`},
 		"static/pos/po_detail.js":              {`copyBulkOrderList('po-line-items-table', 'copy-bulk-order-btn'`},
-		"templates/records/test_report.html": {`id="copy-report"`, "window.currentFilteredRows",
+		"static/records/test_report.js": {"window.currentFilteredRows",
 			`['Serial Number', 'Part Number', 'Record Date', 'Result Date', 'Result', 'P/F', 'Comment']`,
 			"[r.sn, r.snPN, r.date, r.resultDate, r.result, r.pf, r.comment]"},
 		"static/pos/po_print.js":          {"Folder path copied", "window.print()"},
@@ -179,7 +179,7 @@ func TestCopyJSLoadedAndUsed(t *testing.T) {
 	}
 	for path, src := range map[string]string{
 		"static/table-sort.js":               readStatic(t, "static/table-sort.js"),
-		"templates/records/test_report.html": readTemplate(t, "templates/records/test_report.html"),
+		"static/records/test_report.js":      readStatic(t, "static/records/test_report.js"),
 		"static/pos/po_print.js":             readStatic(t, "static/pos/po_print.js"),
 	} {
 		if !strings.Contains(src, "Copy.copyText(") {

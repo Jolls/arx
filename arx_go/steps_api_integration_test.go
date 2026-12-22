@@ -55,16 +55,16 @@ func TestIntegration_StepsResolve_EditPageLive(t *testing.T) {
 	// The page's embedded context, exactly as the browser would post it back.
 	edit := recGet(h.EditRecord, "/records/x/edit", r)
 	page := edit.Body.String()
-	start := strings.Index(page, "var STEP_CTX = ")
-	if start < 0 {
-		t.Fatal("edit page has no STEP_CTX")
+	_, raw, found := strings.Cut(page, `<script type="application/json" id="page-data">`)
+	if !found {
+		t.Fatal("edit page has no page-data")
 	}
-	raw := page[start+len("var STEP_CTX = "):]
-	raw = raw[:strings.Index(raw, ";\n")]
-	var body map[string]any
-	if err := json.Unmarshal([]byte(raw), &body); err != nil {
-		t.Fatalf("STEP_CTX isn't JSON: %v: %s", err, raw)
+	raw, _, _ = strings.Cut(raw, "</script>")
+	var data struct{ StepCtx map[string]any }
+	if err := json.Unmarshal([]byte(raw), &data); err != nil || data.StepCtx == nil {
+		t.Fatalf("page-data has no stepCtx: %v: %s", err, raw)
 	}
+	body := data.StepCtx
 	body["run_queries"] = true
 	id := strconv.Itoa
 

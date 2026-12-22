@@ -203,7 +203,7 @@ func TestPageOwnedHooksPresent(t *testing.T) {
 	hooks := map[string][]string{
 		"static/pos/po_edit.js":              {"typeahead:select", "refreshContacts", "/api/supplier-part", "recalcTotal()"},
 		"static/parts/bom_edit.js":           {"typeahead:select", `[name$="[PLQty]"]`},
-		"templates/records/record_new.html":  {"Typeahead.setItems", "typeahead:select"},
+		"static/records/record_new.js":       {"Typeahead.setItems", "typeahead:select"},
 	}
 	for path, wants := range hooks {
 		src := readPageSource(t, path)
