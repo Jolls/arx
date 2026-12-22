@@ -690,3 +690,141 @@ func TestIntegration_SupplierPartCreate_DigiKeyImport(t *testing.T) {
 		}
 	}
 }
+
+// TestIntegration_SourcingRenders pins what the sourcing page shows on each
+// path before its three render builders and the create/update twins merge
+// (#577): GET, edit GET, and the create/update error re-renders.
+func TestIntegration_SourcingRenders(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	const addForm = `id="add-supplier-form"`
+	const addOpen = `<details class="mt-4" open>`
+	const editForm = "Edit Supplier Link"
+
+	setup := func(t *testing.T) (partID, supplierID, spID int) {
+		partID, pc := seedPart(t, h, ctx, "BUY")
+		supplierID, sc := seedSupplier(t, h, ctx)
+		spID, spc := seedSupplierPart(t, h, ctx, partID, supplierID)
+		t.Cleanup(func() { deleteSourcingRows(ctx, h, partID); spc(); sc(); pc() })
+		return partID, supplierID, spID
+	}
+	update := func(partID, spID int, form url.Values) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.SupplierPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, spID), form),
+			"id", strconv.Itoa(partID), "spID", strconv.Itoa(spID)))
+		return rec
+	}
+	has := func(t *testing.T, body string, want ...string) {
+		t.Helper()
+		for _, s := range want {
+			if !strings.Contains(body, s) {
+				t.Errorf("body missing %q", s)
+			}
+		}
+	}
+	hasNot := func(t *testing.T, body string, nope ...string) {
+		t.Helper()
+		for _, s := range nope {
+			if strings.Contains(body, s) {
+				t.Errorf("body unexpectedly contains %q", s)
+			}
+		}
+	}
+	storedPN := func(t *testing.T, spID int) string {
+		var pn string
+		if err := h.queryRowContext(ctx, `SELECT supplier_pn FROM supplier_part WHERE id=$1`, spID).Scan(&pn); err != nil {
+			t.Fatal(err)
+		}
+		return pn
+	}
+
+	t.Run("get_shows_add_form_only", func(t *testing.T) {
+		partID, _, _ := setup(t)
+		rec := httptest.NewRecorder()
+		h.PartSourcing(rec, withID(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/part/%d/suppliers", partID), nil), partID))
+		assertStatus(t, "PartSourcing", rec, http.StatusOK)
+		has(t, rec.Body.String(), addForm)
+		hasNot(t, rec.Body.String(), editForm, addOpen)
+	})
+
+	t.Run("edit_get_shows_edit_form_only", func(t *testing.T) {
+		partID, _, spID := setup(t)
+		rec := httptest.NewRecorder()
+		h.SupplierPartEdit(rec, withPath(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/part/%d/suppliers/%d/edit", partID, spID), nil),
+			"id", strconv.Itoa(partID), "spID", strconv.Itoa(spID)))
+		assertStatus(t, "SupplierPartEdit", rec, http.StatusOK)
+		has(t, rec.Body.String(), editForm, fmt.Sprintf(`action="/part/%d/suppliers/%d"`, partID, spID))
+		hasNot(t, rec.Body.String(), addForm)
+	})
+
+	t.Run("create_missing_supplier_keeps_draft", func(t *testing.T) {
+		partID, _, _ := setup(t)
+		before := countByPart(t, h, ctx, "supplier_part", partID)
+		pn := smokeUniq("DRAFT-PN")
+		rec := createSupplierPart(h, partID, url.Values{"supplier_id": {""}, "supplier_pn": {pn}, "lead_time": {"17"}})
+		assertStatus(t, "create missing supplier", rec, http.StatusOK)
+		has(t, rec.Body.String(), "Supplier is required", pn, addOpen)
+		hasNot(t, rec.Body.String(), editForm)
+		if got := countByPart(t, h, ctx, "supplier_part", partID); got != before {
+			t.Errorf("supplier_part rows = %d, want %d", got, before)
+		}
+	})
+
+	t.Run("create_bad_supplier_id", func(t *testing.T) {
+		partID, _, _ := setup(t)
+		rec := createSupplierPart(h, partID, url.Values{"supplier_id": {"abc"}})
+		assertStatus(t, "create bad supplier id", rec, http.StatusOK)
+		has(t, rec.Body.String(), "Error adding supplier link: strconv.Atoi", addOpen)
+	})
+
+	t.Run("create_tx_failure_keeps_draft", func(t *testing.T) {
+		partID, supplierID, _ := setup(t)
+		before := countByPart(t, h, ctx, "supplier_part", partID)
+		pn := smokeUniq("FAIL-PN")
+		rec := createSupplierPart(h, partID, url.Values{"supplier_id": {strconv.Itoa(supplierID)}, "supplier_pn": {pn}, "unit_id": {"999999999"}})
+		assertStatus(t, "create tx failure", rec, http.StatusOK)
+		has(t, rec.Body.String(), "Error adding supplier link", pn, addOpen)
+		if got := countByPart(t, h, ctx, "supplier_part", partID); got != before {
+			t.Errorf("supplier_part rows = %d, want %d", got, before)
+		}
+	})
+
+	t.Run("create_redirect", func(t *testing.T) {
+		partID, supplierID, _ := setup(t)
+		rec := createSupplierPart(h, partID, url.Values{"supplier_id": {strconv.Itoa(supplierID)}, "supplier_pn": {smokeUniq("OK-PN")}})
+		assert302(t, "create", rec)
+		if loc := rec.Header().Get("Location"); loc != fmt.Sprintf("/part/%d/suppliers", partID) {
+			t.Errorf("Location = %q", loc)
+		}
+	})
+
+	t.Run("update_tx_failure_keeps_editing", func(t *testing.T) {
+		partID, supplierID, spID := setup(t)
+		before := storedPN(t, spID)
+		pn := smokeUniq("EDIT-PN")
+		rec := update(partID, spID, url.Values{"supplier_id": {strconv.Itoa(supplierID)}, "supplier_pn": {pn}, "unit_id": {"999999999"}})
+		assertStatus(t, "update tx failure", rec, http.StatusOK)
+		has(t, rec.Body.String(), "Error updating supplier link", editForm, pn, fmt.Sprintf(`action="/part/%d/suppliers/%d"`, partID, spID))
+		hasNot(t, rec.Body.String(), addForm)
+		if after := storedPN(t, spID); after != before {
+			t.Errorf("supplier_pn changed: %q -> %q", before, after)
+		}
+	})
+
+	t.Run("update_bad_supplier_id", func(t *testing.T) {
+		partID, _, spID := setup(t)
+		rec := update(partID, spID, url.Values{"supplier_id": {"abc"}})
+		assertStatus(t, "update bad supplier id", rec, http.StatusOK)
+		has(t, rec.Body.String(), "Error updating supplier link: strconv.Atoi", editForm)
+	})
+
+	t.Run("update_redirect", func(t *testing.T) {
+		partID, supplierID, spID := setup(t)
+		rec := update(partID, spID, url.Values{"supplier_id": {strconv.Itoa(supplierID)}, "supplier_pn": {smokeUniq("UPD-PN")}})
+		assert302(t, "update", rec)
+		if loc := rec.Header().Get("Location"); loc != fmt.Sprintf("/part/%d/suppliers", partID) {
+			t.Errorf("Location = %q", loc)
+		}
+	})
+}

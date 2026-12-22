@@ -40,7 +40,7 @@ func seedMfgPart(t *testing.T, h *Handler, ctx context.Context, partID, mfgID in
 }
 
 // TestIntegration_PartMfgParts verifies PartMfgParts' active-row filter
-// (fetchMfgParts) and manufacturer-dropdown filter (fetchManufacturers)
+// (fetchMfgParts) and manufacturer-dropdown filter (ListManufacturers)
 // against pinned seed data (#817).
 func TestIntegration_PartMfgParts(t *testing.T) {
 	h := liveHandler(t)
@@ -456,4 +456,96 @@ func TestIntegration_MfgPartDelete(t *testing.T) {
 	if !active2 {
 		t.Errorf("sibling mfg_part %d is_active = false, want true (unaffected by delete)", mid2)
 	}
+}
+
+// TestIntegration_MfgPartsRenders pins the mfg-parts page on each path before
+// its render builders merge (#577).
+func TestIntegration_MfgPartsRenders(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	const editForm = "Edit Manufacturer Part"
+	setup := func(t *testing.T) (partID, mfgID, mid int) {
+		partID, pc := seedPart(t, h, ctx, "BUY")
+		mfgID, mc := seedSupplier(t, h, ctx)
+		mid, mpc := seedMfgPart(t, h, ctx, partID, mfgID)
+		t.Cleanup(func() { deleteMfgParts(ctx, h, partID); mpc(); mc(); pc() })
+		return partID, mfgID, mid
+	}
+	addForm := func(partID int) string { return fmt.Sprintf(`action="/part/%d/mfg-parts"`, partID) }
+	update := func(partID, mid int, form url.Values) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.MfgPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/mfg-parts/%d", partID, mid), form),
+			"id", strconv.Itoa(partID), "mid", strconv.Itoa(mid)))
+		return rec
+	}
+	storedMPN := func(t *testing.T, mid int) string {
+		var s string
+		if err := h.queryRowContext(ctx, `SELECT mfg_part_number FROM mfg_part WHERE id=$1`, mid).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	t.Run("edit_get_shows_edit_form_only", func(t *testing.T) {
+		partID, _, mid := setup(t)
+		rec := httptest.NewRecorder()
+		h.MfgPartEdit(rec, withPath(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/part/%d/mfg-parts/%d/edit", partID, mid), nil),
+			"id", strconv.Itoa(partID), "mid", strconv.Itoa(mid)))
+		assertStatus(t, "MfgPartEdit", rec, http.StatusOK)
+		body := rec.Body.String()
+		if !strings.Contains(body, editForm) || strings.Contains(body, addForm(partID)) {
+			t.Errorf("want edit form only; edit=%v add=%v", strings.Contains(body, editForm), strings.Contains(body, addForm(partID)))
+		}
+	})
+
+	t.Run("create_bad_mfg_id_rerenders", func(t *testing.T) {
+		partID, _, _ := setup(t)
+		rec := createMfgPart(h, partID, url.Values{"mfg_id": {"abc"}, "mfg_part_number": {"X"}})
+		assertStatus(t, "create bad mfg id", rec, http.StatusOK)
+		if body := rec.Body.String(); !strings.Contains(body, "Error adding manufacturer part: strconv.Atoi") || !strings.Contains(body, addForm(partID)) {
+			t.Errorf("want re-render with Atoi error and add form")
+		}
+	})
+
+	t.Run("create_redirect", func(t *testing.T) {
+		partID, mfgID, _ := setup(t)
+		rec := createMfgPart(h, partID, url.Values{"mfg_id": {strconv.Itoa(mfgID)}, "mfg_part_number": {smokeUniq("MPN")}})
+		assert302(t, "create", rec)
+		if loc := rec.Header().Get("Location"); loc != fmt.Sprintf("/part/%d/mfg-parts", partID) {
+			t.Errorf("Location = %q", loc)
+		}
+	})
+
+	t.Run("update_bad_mfg_id_error_page", func(t *testing.T) {
+		partID, _, mid := setup(t)
+		before := storedMPN(t, mid)
+		rec := update(partID, mid, url.Values{"mfg_id": {"abc"}, "mfg_part_number": {"Y"}})
+		body := rec.Body.String()
+		if !strings.Contains(body, "Error updating manufacturer part: strconv.Atoi") || strings.Contains(body, addForm(partID)) {
+			t.Errorf("want plain error page with Atoi error, no add form (status %d)", rec.Code)
+		}
+		if after := storedMPN(t, mid); after != before {
+			t.Errorf("mfg_part_number changed: %q -> %q", before, after)
+		}
+	})
+
+	t.Run("update_missing_required_shows_add_form", func(t *testing.T) {
+		partID, mfgID, mid := setup(t)
+		rec := update(partID, mid, url.Values{"mfg_id": {strconv.Itoa(mfgID)}, "mfg_part_number": {""}})
+		assertStatus(t, "update missing required", rec, http.StatusOK)
+		body := rec.Body.String()
+		if !strings.Contains(body, addForm(partID)) || strings.Contains(body, editForm) {
+			t.Errorf("want add form, no edit form")
+		}
+	})
+
+	t.Run("update_redirect", func(t *testing.T) {
+		partID, mfgID, mid := setup(t)
+		rec := update(partID, mid, url.Values{"mfg_id": {strconv.Itoa(mfgID)}, "mfg_part_number": {smokeUniq("MPN2")}})
+		assert302(t, "update", rec)
+		if loc := rec.Header().Get("Location"); loc != fmt.Sprintf("/part/%d/mfg-parts", partID) {
+			t.Errorf("Location = %q", loc)
+		}
+	})
 }
