@@ -18,9 +18,28 @@ import (
 // new tables) are backward-compatible and must NOT bump this — the old binary ignores them.
 const ExpectedSchemaVersion = "14"
 
-// Config holds all configuration for the merged Arx application.
+// Config holds all configuration for the Arx application.
+//
+// The Test* connection fields form a second connection profile used while test
+// mode is active. Each Test* field overrides its prod counterpart only when
+// non-empty; a blank field inherits the prod value. This lets test mode point
+// at an entirely separate server/credentials while keeping the historical
+// same-server, name-only swap working when only TestDBName is set.
 type Config struct {
-	Base
+	Version             string
+	Port                string
+	DBServer            string
+	DBName              string
+	DBUser              string
+	DBPassword          string // from the per-user secrets store only — never stored in .env
+	TestDBServer        string // test-mode override; inherits DBServer when blank
+	TestDBName          string // database to use in test mode (default "ArxDev")
+	TestDBUser          string // test-mode override; inherits DBUser when blank
+	TestDBPassword      string // from the per-user secrets store only; inherits DBPassword when blank
+	SessionSecret       string
+	DocControlRoot      string
+	TestMode            bool
+	DebugMode           bool
 	POFolderRoot        string
 	SupplierFilesRoot   string
 	ImageRoot           string // used by Test Records; stored/displayed here so settings save round-trips it
@@ -50,19 +69,17 @@ func Load(version string) *Config {
 	}
 
 	cfg := &Config{
-		Base: Base{
-			Version:        version,
-			Port:           GetEnv("PM_PORT", GetEnv("PORT", "4568")),
-			DBServer:       os.Getenv("DB_SERVER"),
-			DBName:         os.Getenv("DB_NAME"),
-			TestDBServer:   os.Getenv("TEST_DB_SERVER"),
-			TestDBName:     GetEnv("TEST_DB_NAME", "ArxDev"),
-			TestDBUser:     os.Getenv("TEST_DB_USER"),
-			DBUser:         os.Getenv("DB_USER"),
-			DocControlRoot: os.Getenv("DOC_CONTROL_ROOT"),
-			TestMode:       os.Getenv("TEST_MODE") == "true",
-			DebugMode:      os.Getenv("DEBUG_MODE") == "true",
-		},
+		Version:           version,
+		Port:              GetEnv("PM_PORT", GetEnv("PORT", "4568")),
+		DBServer:          os.Getenv("DB_SERVER"),
+		DBName:            os.Getenv("DB_NAME"),
+		TestDBServer:      os.Getenv("TEST_DB_SERVER"),
+		TestDBName:        GetEnv("TEST_DB_NAME", "ArxDev"),
+		TestDBUser:        os.Getenv("TEST_DB_USER"),
+		DBUser:            os.Getenv("DB_USER"),
+		DocControlRoot:    os.Getenv("DOC_CONTROL_ROOT"),
+		TestMode:          os.Getenv("TEST_MODE") == "true",
+		DebugMode:         os.Getenv("DEBUG_MODE") == "true",
 		POFolderRoot:      os.Getenv("PO_FOLDER_ROOT"),
 		SupplierFilesRoot: os.Getenv("SUPPLIER_FILES_ROOT"),
 		ImageRoot:         os.Getenv("IMAGE_ROOT"),

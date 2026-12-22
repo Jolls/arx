@@ -6,7 +6,7 @@ import (
 )
 
 func TestActiveDBName(t *testing.T) {
-	b := Base{DBName: "ArxProd", TestDBName: "ArxDev"}
+	b := Config{DBName: "ArxProd", TestDBName: "ArxDev"}
 
 	if got := b.ActiveDBName(); got != "ArxProd" {
 		t.Errorf("TestMode=false: got %q, want ArxProd", got)
@@ -19,7 +19,7 @@ func TestActiveDBName(t *testing.T) {
 }
 
 func TestBuildDSN_DatabaseSwap(t *testing.T) {
-	b := Base{
+	b := Config{
 		DBServer:   "myserver",
 		DBName:     "ArxProd",
 		TestDBName: "ArxDev",
@@ -54,7 +54,7 @@ func TestBuildDSN_DatabaseSwap(t *testing.T) {
 // TestBuildDSN_AlwaysPostgres: with no engine configured the DSN is a
 // postgres:// URL with TLS required — there is no other engine (#29).
 func TestBuildDSN_AlwaysPostgres(t *testing.T) {
-	b := Base{DBServer: "pghost:5432", DBName: "ArxDev", DBUser: "arx"}
+	b := Config{DBServer: "pghost:5432", DBName: "ArxDev", DBUser: "arx"}
 	dsn := b.BuildDSN("pw")
 	if !strings.HasPrefix(dsn, "postgres://") || !strings.Contains(dsn, "sslmode=require") {
 		t.Errorf("BuildDSN = %q, want postgres:// with sslmode=require", dsn)
@@ -62,7 +62,7 @@ func TestBuildDSN_AlwaysPostgres(t *testing.T) {
 }
 
 func TestBuildDSN_Postgres(t *testing.T) {
-	b := Base{
+	b := Config{
 		DBServer:   "pghost:5432",
 		DBName:     "ArxProd",
 		TestDBName: "ArxDev",
@@ -89,7 +89,7 @@ func TestBuildDSN_Postgres(t *testing.T) {
 
 func TestBuildDSN_TestProfileSeparateServer(t *testing.T) {
 	// Test profile on a separate Postgres host with its own creds.
-	b := Base{
+	b := Config{
 		DBServer:       "sqlhost",
 		DBName:         "ArxProd",
 		DBUser:         "sa",
@@ -120,7 +120,7 @@ func TestBuildDSN_TestProfileSeparateServer(t *testing.T) {
 func TestBuildDSN_TestProfileInheritsProd(t *testing.T) {
 	// Only TestDBName set: the historical same-server, name-only swap must still
 	// work — server, user, and password all inherit prod.
-	b := Base{
+	b := Config{
 		DBServer:   "sqlhost",
 		DBName:     "ArxProd",
 		DBUser:     "sa",
@@ -139,7 +139,7 @@ func TestBuildDSN_TestProfileInheritsProd(t *testing.T) {
 }
 
 func TestConnectionSummary(t *testing.T) {
-	b := Base{DBServer: "myserver", DBName: "ArxProd", TestDBName: "ArxDev"}
+	b := Config{DBServer: "myserver", DBName: "ArxProd", TestDBName: "ArxDev"}
 
 	if got := b.ConnectionSummary(); got != "myserver / ArxProd" {
 		t.Errorf("prod summary: got %q", got)

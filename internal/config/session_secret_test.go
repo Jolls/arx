@@ -8,7 +8,7 @@ import (
 
 // isolateStores switches into a fresh temp dir (so config/local.json writes are
 // isolated) and points os.UserConfigDir at a temp location (so the per-user
-// secrets store writes are isolated too, on both Windows and Linux).
+// secrets store writes are isolated too, on every OS).
 func isolateStores(t *testing.T) {
 	t.Helper()
 	orig, err := os.Getwd()
@@ -24,6 +24,7 @@ func isolateStores(t *testing.T) {
 	cfgDir := t.TempDir()
 	t.Setenv("AppData", cfgDir)         // Windows os.UserConfigDir
 	t.Setenv("XDG_CONFIG_HOME", cfgDir) // Linux os.UserConfigDir
+	t.Setenv("HOME", cfgDir)            // macOS os.UserConfigDir
 }
 
 func TestResolveSessionSecret_EnvWins(t *testing.T) {
