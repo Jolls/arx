@@ -306,12 +306,14 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	recID, convErr := strconv.Atoi(fv(r, "return_record"))
+	hasRec := convErr == nil
 	var linkedRecord int
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 
 		// #191: lock the return record before performBuild locks part rows — the same
 		// order SaveResults uses (record, then parts), so the two can't deadlock.
-		if recID, convErr := strconv.Atoi(fv(r, "return_record")); convErr == nil {
+		if hasRec {
 			if err := inventory.New(tx).LockRecord(r.Context(), recID); err != nil {
 				return fmt.Errorf("Error locking test record: %w", err)
 			}
@@ -327,20 +329,18 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 		// the tested unit traces back to what it consumed. A stale/forged/locked
 		// return_record (or one whose part doesn't match) is skipped silently — it must
 		// never block a build.
-		if rr := fv(r, "return_record"); rr != "" {
-			if recID, convErr := strconv.Atoi(rr); convErr == nil {
-				var lotArg *int
-				if outputLotTracked {
-					lotArg = &outputLotID
-				}
-				// #191: one conditional write, so a lock landing mid-build is honored.
-				linked, err := inventory.New(tx).LinkRecordToBuild(r.Context(), recID, partID, lotArg, buildID)
-				if err != nil {
-					return fmt.Errorf("Error linking build to test record: %w", err)
-				}
-				if linked {
-					linkedRecord = recID
-				}
+		if hasRec {
+			var lotArg *int
+			if outputLotTracked {
+				lotArg = &outputLotID
+			}
+			// #191: one conditional write, so a lock landing mid-build is honored.
+			linked, err := inventory.New(tx).LinkRecordToBuild(r.Context(), recID, partID, lotArg, buildID)
+			if err != nil {
+				return fmt.Errorf("Error linking build to test record: %w", err)
+			}
+			if linked {
+				linkedRecord = recID
 			}
 		}
 

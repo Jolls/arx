@@ -15,28 +15,7 @@ import (
 // ── PartMfgParts — GET /part/{id}/mfg-parts ─────────────────────────────────
 
 func (h *Handler) PartMfgParts(w http.ResponseWriter, r *http.Request) {
-	var mfgParts []parts.MfgPart
-	var manufacturers []parts.Manufacturer
-	var attsByLink map[int][]parts.Attachment
-	data, _, ok := h.partTab(w, r, "mfg-parts", func(ctx context.Context, pid int) (err error) {
-		rc := r.WithContext(ctx)
-		if mfgParts, err = h.fetchMfgParts(rc, pid); err != nil {
-			return pageErr("Error retrieving manufacturer parts", err)
-		}
-		if manufacturers, err = h.fetchManufacturers(rc); err != nil {
-			return pageErr("Error retrieving manufacturers", err)
-		}
-		attsByLink = h.fetchAttachmentsByVendor(rc, pid, mfgScopeCol)
-		return nil
-	})
-	if !ok {
-		return
-	}
-
-	data["MfgParts"] = mfgParts
-	data["Manufacturers"] = manufacturers
-	data["AttachmentsByLink"] = attsByLink
-	h.render(w, r, "parts/mfg_parts.html", data)
+	h.renderMfgParts(w, r, mfgPartsOpts{})
 }
 
 // ── MfgPartCreate — POST /part/{id}/mfg-parts ───────────────────────────────
@@ -46,22 +25,17 @@ func (h *Handler) MfgPartCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	mfgID := strings.TrimSpace(r.FormValue("mfg_id"))
-	mpn := strings.TrimSpace(r.FormValue("mfg_part_number"))
-
-	if mfgID == "" || mpn == "" {
-		h.renderMfgPartsWithError(w, r, "Manufacturer and MPN are required")
+	mp, err := mfgPartFromForm(r)
+	if errors.Is(err, errMfgPartRequired) {
+		h.renderMfgParts(w, r, mfgPartsOpts{Err: err.Error()})
 		return
 	}
-
-	mfg, err := strconv.Atoi(mfgID)
 	if err == nil {
-		err = h.parts().CreateMfgPart(r.Context(), parts.MfgPart{
-			PartID: p.ID, MfgID: mfg, MfgPartNumber: mpn, Description: strings.TrimSpace(r.FormValue("description")),
-		})
+		mp.PartID = p.ID
+		err = h.parts().CreateMfgPart(r.Context(), mp)
 	}
 	if err != nil {
-		h.renderMfgPartsWithError(w, r, "Error adding manufacturer part: "+err.Error())
+		h.renderMfgParts(w, r, mfgPartsOpts{Err: "Error adding manufacturer part: " + err.Error()})
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/mfg-parts", p.ID), http.StatusFound)
@@ -70,41 +44,7 @@ func (h *Handler) MfgPartCreate(w http.ResponseWriter, r *http.Request) {
 // ── MfgPartEdit — GET /part/{id}/mfg-parts/{mid}/edit ───────────────────────
 
 func (h *Handler) MfgPartEdit(w http.ResponseWriter, r *http.Request) {
-	data, p, ok := h.partTab(w, r, "mfg-parts", nil)
-	if !ok {
-		return
-	}
-	mfgPartID, ok := h.pathID(w, r, "mid")
-	if !ok {
-		return
-	}
-	mp, err := h.parts().GetMfgPart(r.Context(), mfgPartID, p.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		h.renderError(w, r, "Manufacturer part not found")
-		return
-	}
-	if err != nil {
-		h.renderError(w, r, "Error retrieving manufacturer part: "+err.Error())
-		return
-	}
-
-	mfgParts, err := h.fetchMfgParts(r, p.ID)
-	if err != nil {
-		h.renderError(w, r, "Error retrieving manufacturer parts: "+err.Error())
-		return
-	}
-
-	manufacturers, err := h.fetchManufacturers(r)
-	if err != nil {
-		h.renderError(w, r, "Error retrieving manufacturers: "+err.Error())
-		return
-	}
-
-	data["MfgParts"] = mfgParts
-	data["EditingMfgPart"] = &mp
-	data["Manufacturers"] = manufacturers
-	data["AttachmentsByLink"] = h.fetchAttachmentsByVendor(r, p.ID, mfgScopeCol)
-	h.render(w, r, "parts/mfg_parts.html", data)
+	h.renderMfgParts(w, r, mfgPartsOpts{LoadEditing: true})
 }
 
 // ── MfgPartUpdate — POST /part/{id}/mfg-parts/{mid} ─────────────────────────
@@ -118,20 +58,14 @@ func (h *Handler) MfgPartUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	mfgID := strings.TrimSpace(r.FormValue("mfg_id"))
-	mpn := strings.TrimSpace(r.FormValue("mfg_part_number"))
-
-	if mfgID == "" || mpn == "" {
-		h.renderMfgPartsWithError(w, r, "Manufacturer and MPN are required")
+	mp, err := mfgPartFromForm(r)
+	if errors.Is(err, errMfgPartRequired) {
+		h.renderMfgParts(w, r, mfgPartsOpts{Err: err.Error()})
 		return
 	}
-
-	mfg, err := strconv.Atoi(mfgID)
 	if err == nil {
-		err = h.parts().UpdateMfgPart(r.Context(), parts.MfgPart{
-			ID: mfgPartID, PartID: p.ID, MfgID: mfg, MfgPartNumber: mpn,
-			Description: strings.TrimSpace(r.FormValue("description")),
-		})
+		mp.ID, mp.PartID = mfgPartID, p.ID
+		err = h.parts().UpdateMfgPart(r.Context(), mp)
 	}
 	if err != nil {
 		h.renderError(w, r, "Error updating manufacturer part: "+err.Error())
@@ -165,21 +99,75 @@ func (h *Handler) fetchMfgParts(r *http.Request, partID int) ([]parts.MfgPart, e
 	return h.parts().ListMfgParts(r.Context(), partID)
 }
 
-func (h *Handler) fetchManufacturers(r *http.Request) ([]parts.Manufacturer, error) {
-	return h.parts().ListManufacturers(r.Context())
+// errMfgPartRequired is mfgPartFromForm's error for a missing manufacturer or MPN.
+var errMfgPartRequired = errors.New("Manufacturer and MPN are required")
+
+// mfgPartFromForm reads the manufacturer-part form (trimmed). It returns
+// errMfgPartRequired when the manufacturer or MPN is blank, or the Atoi error
+// for a non-numeric manufacturer id. The caller sets PartID (and ID).
+func mfgPartFromForm(r *http.Request) (parts.MfgPart, error) {
+	mfgID := strings.TrimSpace(r.FormValue("mfg_id"))
+	mpn := strings.TrimSpace(r.FormValue("mfg_part_number"))
+	if mfgID == "" || mpn == "" {
+		return parts.MfgPart{}, errMfgPartRequired
+	}
+	mfg, err := strconv.Atoi(mfgID)
+	if err != nil {
+		return parts.MfgPart{}, err
+	}
+	return parts.MfgPart{MfgID: mfg, MfgPartNumber: mpn, Description: strings.TrimSpace(r.FormValue("description"))}, nil
 }
 
-// renderMfgPartsWithError re-renders the mfg_parts page with an error message.
-func (h *Handler) renderMfgPartsWithError(w http.ResponseWriter, r *http.Request, errMsg string) {
-	data, p, ok := h.partTab(w, r, "mfg-parts", nil)
+// mfgPartsOpts selects what renderMfgParts shows besides the part's list.
+type mfgPartsOpts struct {
+	LoadEditing bool   // GET edit page: load the row named by path value "mid"
+	Err         string // failed create/update: show this message, and ignore list-load errors
+}
+
+// renderMfgParts renders the mfg-parts page: the list, the add form, and the
+// edit form when opts.LoadEditing. After a failed write (opts.Err set) a list
+// that fails to load is shown empty rather than replacing the form.
+func (h *Handler) renderMfgParts(w http.ResponseWriter, r *http.Request, opts mfgPartsOpts) {
+	lenient := opts.Err != ""
+	var mfgParts []parts.MfgPart
+	var manufacturers []parts.Manufacturer
+	var attsByLink map[int][]parts.Attachment
+	data, p, ok := h.partTab(w, r, "mfg-parts", func(ctx context.Context, pid int) (err error) {
+		rc := r.WithContext(ctx)
+		if mfgParts, err = h.fetchMfgParts(rc, pid); err != nil && !lenient {
+			return pageErr("Error retrieving manufacturer parts", err)
+		}
+		if manufacturers, err = h.parts().ListManufacturers(ctx); err != nil && !lenient {
+			return pageErr("Error retrieving manufacturers", err)
+		}
+		attsByLink = h.fetchAttachmentsByVendor(rc, pid, mfgScopeCol)
+		return nil
+	})
 	if !ok {
 		return
 	}
-	mfgParts, _ := h.fetchMfgParts(r, p.ID)
-	manufacturers, _ := h.fetchManufacturers(r)
+	var editing *parts.MfgPart
+	if opts.LoadEditing {
+		mfgPartID, ok := h.pathID(w, r, "mid")
+		if !ok {
+			return
+		}
+		mp, err := h.parts().GetMfgPart(r.Context(), mfgPartID, p.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			h.renderError(w, r, "Manufacturer part not found")
+			return
+		}
+		if err != nil {
+			h.renderError(w, r, "Error retrieving manufacturer part: "+err.Error())
+			return
+		}
+		editing = &mp
+	}
+
 	data["MfgParts"] = mfgParts
+	data["EditingMfgPart"] = editing
 	data["Manufacturers"] = manufacturers
-	data["AttachmentsByLink"] = h.fetchAttachmentsByVendor(r, p.ID, mfgScopeCol)
-	data["Error"] = errMsg
+	data["AttachmentsByLink"] = attsByLink
+	data["Error"] = opts.Err
 	h.render(w, r, "parts/mfg_parts.html", data)
 }

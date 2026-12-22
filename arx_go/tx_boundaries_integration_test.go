@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"arx/internal/purchasing"
 )
 
 // Tests for #191: each business operation writes inside one transaction, and its
@@ -431,7 +433,7 @@ func TestIntegration_RFQConvert_StatusRaceRejected(t *testing.T) {
 	ctx := context.Background()
 	quoteID, quoteNumber := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.50)
 	defer cleanupPO(ctx, h, quoteID)
-	base := rfqBaseNumber(quoteNumber)
+	base := purchasing.RFQBaseNumber(quoteNumber)
 	defer func() {
 		if id := poIDByNumber(t, h, ctx, base); id != 0 {
 			cleanupPO(ctx, h, id)
@@ -463,7 +465,7 @@ func TestIntegration_RFQConvert_SiblingChangedConcurrentlyNotCancelled(t *testin
 	defer cleanupPO(ctx, h, acmeID)
 	pmcID, pmcNumber := seedRFQQuote(t, h, ctx, 1002, acmeID, 10, 2.25)
 	defer cleanupPO(ctx, h, pmcID)
-	base := rfqBaseNumber(pmcNumber)
+	base := purchasing.RFQBaseNumber(pmcNumber)
 	defer func() {
 		if id := poIDByNumber(t, h, ctx, base); id != 0 {
 			cleanupPO(ctx, h, id)

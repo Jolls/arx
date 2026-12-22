@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"time"
 
@@ -107,27 +108,17 @@ func (h *Handler) siblingContacts(ctx context.Context, supplierID, excludeContac
 }
 
 func (h *Handler) ContactsNew(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "contacts/contact_edit.html", map[string]any{
-		"Contact": contacts.Contact{}, "IsNew": true,
-		"ActiveTab": "suppliers", "SectionTab": "contacts",
-	})
+	h.renderContactEdit(w, r, contacts.Contact{}, true, "", nil)
 }
 
 func (h *Handler) ContactsCreate(w http.ResponseWriter, r *http.Request) {
-	name := fv(r, "CNName")
-	if name == "" {
-		h.render(w, r, "contacts/contact_edit.html", map[string]any{
-			"Contact": contactFromForm(r), "IsNew": true,
-			"Error": "Contact name is required", "ActiveTab": "suppliers", "SectionTab": "contacts",
-		})
+	if err := validateContact(r); err != nil {
+		h.renderContactEdit(w, r, contactFromForm(r), true, err.Error(), nil)
 		return
 	}
 	newID, err := h.contacts().Create(r.Context(), contactInput(r))
 	if err != nil {
-		h.render(w, r, "contacts/contact_edit.html", map[string]any{
-			"Contact": contactFromForm(r), "IsNew": true,
-			"Error": "Error creating contact: " + err.Error(), "ActiveTab": "suppliers", "SectionTab": "contacts",
-		})
+		h.renderContactEdit(w, r, contactFromForm(r), true, "Error creating contact: "+err.Error(), nil)
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/contact/%d", newID), http.StatusFound)
@@ -145,11 +136,7 @@ func (h *Handler) ContactEdit(w http.ResponseWriter, r *http.Request) {
 	h.setNavContext(w, r, fmt.Sprintf("/contact/%d", c.ID), c.DisplayName)
 	sess := h.session(r)
 	backURL, backLabel := navBack(sess)
-	h.render(w, r, "contacts/contact_edit.html", map[string]any{
-		"Contact": c, "IsNew": false,
-		"ActiveTab":  "suppliers", "SectionTab": "contacts",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-	})
+	h.renderContactEdit(w, r, c, false, "", map[string]any{"NavBackURL": backURL, "NavBackLabel": backLabel})
 }
 
 func (h *Handler) ContactUpdate(w http.ResponseWriter, r *http.Request) {
@@ -157,22 +144,43 @@ func (h *Handler) ContactUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	name := fv(r, "CNName")
-	if name == "" {
-		h.render(w, r, "contacts/contact_edit.html", map[string]any{
-			"Contact": contactFromForm(r), "IsNew": false,
-			"Error": "Contact name is required", "ActiveTab": "suppliers", "SectionTab": "contacts",
-		})
+	// fail re-renders the form with what the user typed, still posting to this contact.
+	fail := func(msg string) {
+		c := contactFromForm(r)
+		c.ID = id
+		h.renderContactEdit(w, r, c, false, msg, nil)
+	}
+	if err := validateContact(r); err != nil {
+		fail(err.Error())
 		return
 	}
 	if err := h.contacts().Update(r.Context(), id, contactInput(r)); err != nil {
-		h.render(w, r, "contacts/contact_edit.html", map[string]any{
-			"Contact": contactFromForm(r), "IsNew": false,
-			"Error": "Error saving contact: " + err.Error(), "ActiveTab": "suppliers", "SectionTab": "contacts",
-		})
+		fail("Error saving contact: " + err.Error())
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/contact/%d", id), http.StatusFound)
+}
+
+// renderContactEdit renders contact_edit.html for c; msg, when set, is the
+// error shown above the form, and extra adds page-specific keys.
+func (h *Handler) renderContactEdit(w http.ResponseWriter, r *http.Request, c contacts.Contact, isNew bool, msg string, extra map[string]any) {
+	data := map[string]any{
+		"Contact": c, "IsNew": isNew,
+		"ActiveTab": "suppliers", "SectionTab": "contacts",
+	}
+	if msg != "" {
+		data["Error"] = msg
+	}
+	maps.Copy(data, extra)
+	h.render(w, r, "contacts/contact_edit.html", data)
+}
+
+// validateContact checks the contact form: a name is required.
+func validateContact(r *http.Request) error {
+	if fv(r, "CNName") == "" {
+		return errors.New("Contact name is required")
+	}
+	return nil
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -50,7 +51,8 @@ func TestSaveAttachResultFile_WritesIntoSanitizedFolder(t *testing.T) {
 		t.Run(pn, func(t *testing.T) {
 			root := t.TempDir()
 			h := attachHandler(root, "")
-			name, status, msg := h.saveAttachResultFile(pn, "S1", 7, 9, ".png", []byte("x"), "image")
+			name, err := h.saveAttachResultFile(pn, "S1", 7, 9, ".png", []byte("x"), "image")
+			status, msg := attachErrParts(err)
 			if status != 0 || msg != "" {
 				t.Fatalf("status=%d msg=%q, want 0/\"\"", status, msg)
 			}
@@ -81,7 +83,8 @@ func TestSaveAttachResultFile_RejectsEscapingPartNumber(t *testing.T) {
 				t.Fatal(err)
 			}
 			h := attachHandler(root, "")
-			_, status, msg := h.saveAttachResultFile(pn, "S1", 7, 9, ".png", []byte("x"), "image")
+			_, err := h.saveAttachResultFile(pn, "S1", 7, 9, ".png", []byte("x"), "image")
+			status, msg := attachErrParts(err)
 			if status != http.StatusBadRequest || msg != "Part number can't be used as an image folder name" {
 				t.Errorf("status=%d msg=%q, want 400 + folder-name error", status, msg)
 			}
@@ -94,7 +97,8 @@ func TestSaveAttachResultFile_RejectsEscapingPartNumber(t *testing.T) {
 // An unreachable IMAGE_ROOT is reported as an IO error, not a bad part number (#554).
 func TestSaveAttachResultFile_UnreachableRoot(t *testing.T) {
 	h := attachHandler(filepath.Join(t.TempDir(), "missing"), "")
-	_, status, msg := h.saveAttachResultFile("..", "S1", 7, 9, ".png", []byte("x"), "image")
+	_, err := h.saveAttachResultFile("..", "S1", 7, 9, ".png", []byte("x"), "image")
+	status, msg := attachErrParts(err)
 	if status != http.StatusInternalServerError || !strings.HasPrefix(msg, "Error opening image folder: ") {
 		t.Errorf("status=%d msg=%q, want 500 + opening-folder error", status, msg)
 	}
@@ -107,7 +111,8 @@ func TestSaveAttachResultFile_RejectsSymlinkedFolder(t *testing.T) {
 		t.Skipf("symlink unavailable: %v", err)
 	}
 	h := attachHandler(root, "")
-	_, status, _ := h.saveAttachResultFile("PN", "S1", 7, 9, ".png", []byte("x"), "image")
+	_, err := h.saveAttachResultFile("PN", "S1", 7, 9, ".png", []byte("x"), "image")
+	status, _ := attachErrParts(err)
 	if status != http.StatusBadRequest {
 		t.Errorf("status=%d, want 400", status)
 	}
@@ -157,4 +162,17 @@ func TestResolveAttachmentFileInput_LinkExisting_SymlinkEscape(t *testing.T) {
 	if got.FileName != "" || got.ErrMsg != linkMissingMsg {
 		t.Errorf("got FileName=%q ErrMsg=%q, want \"\"/%q", got.FileName, got.ErrMsg, linkMissingMsg)
 	}
+}
+
+// attachErrParts splits saveAttachResultFile's error into the status and
+// message its JSON response uses (0 and "" for nil).
+func attachErrParts(err error) (int, string) {
+	if err == nil {
+		return 0, ""
+	}
+	e, ok := errors.AsType[*httpErr](err)
+	if !ok {
+		return -1, err.Error()
+	}
+	return e.status, e.msg
 }

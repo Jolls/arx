@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -80,7 +79,7 @@ func TestIntegration_SlimQueries_ResolvePolRev(t *testing.T) {
 	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
-	stmts := captureSQL(t, h, func() { h.resolvePolRev(getReq("/po/x"), h.parts(), "", strconv.Itoa(f.P1)) })
+	stmts := captureSQL(t, h, func() { h.resolvePolRev(getReq("/po/x"), h.parts(), "", &f.P1) })
 	if len(stmts) != 1 {
 		t.Fatalf("resolvePolRev ran %d statements, want 1", len(stmts))
 	}

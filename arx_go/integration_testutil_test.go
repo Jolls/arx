@@ -205,6 +205,44 @@ func postMultipart(t *testing.T, target string, vals url.Values, fileField, file
 	return req
 }
 
+// multipartFile is one file part for postMultipartFiles.
+type multipartFile struct {
+	field, name string
+	body        []byte
+}
+
+// postMultipartFiles is postMultipart with any number of file parts (#578).
+func postMultipartFiles(t *testing.T, target string, vals url.Values, files []multipartFile) *http.Request {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, vs := range vals {
+		for _, v := range vs {
+			if err := mw.WriteField(k, v); err != nil {
+				t.Fatalf("WriteField(%q): %v", k, err)
+			}
+		}
+	}
+	for _, f := range files {
+		fw, err := mw.CreateFormFile(f.field, f.name)
+		if err != nil {
+			t.Fatalf("CreateFormFile: %v", err)
+		}
+		if _, err := fw.Write(f.body); err != nil {
+			t.Fatalf("write file body: %v", err)
+		}
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatalf("close multipart writer: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, target, &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if err := req.ParseMultipartForm(32 << 20); err != nil {
+		t.Fatalf("ParseMultipartForm: %v", err)
+	}
+	return req
+}
+
 // withUser returns req with u on the context, the same shape RequireAuth would
 // inject after resolving the session.
 func withUser(req *http.Request, u User) *http.Request {

@@ -23,17 +23,34 @@ import (
 // ── PartSourcing — GET /part/{id}/suppliers ──────────────────────────────────
 
 func (h *Handler) PartSourcing(w http.ResponseWriter, r *http.Request) {
+	h.renderSourcing(w, r, sourcingOpts{})
+}
+
+// sourcingOpts selects what renderSourcing shows besides the part's links.
+type sourcingOpts struct {
+	LoadEditing bool                // GET edit page: load the link named by path value "spID"
+	Editing     *parts.SupplierPart // failed update: the user's edited values
+	Draft       *parts.SupplierPart // failed create: the user's entered values
+	Err         string              // failed create/update: show this message, and ignore a links-load error
+}
+
+// renderSourcing renders the sourcing page: the links, the Add Supplier form
+// (opened and refilled from opts.Draft), and the Edit Supplier Link form when
+// a link is being edited. After a failed write (opts.Err set) links that fail
+// to load are shown empty rather than replacing the form.
+func (h *Handler) renderSourcing(w http.ResponseWriter, r *http.Request, opts sourcingOpts) {
+	lenient := opts.Err != ""
 	digiKeyEnabled := h.cfg().DigiKeyEnabled()
 	var links []parts.SupplierPart
 	var units []parts.UOM
 	var manufacturers []parts.Manufacturer
 	var pricesBySupplier map[int][]parts.Price
 	var attsByLink map[int][]parts.Attachment
-	data, _, ok := h.partTab(w, r, "suppliers", func(ctx context.Context, pid int) (err error) {
+	data, p, ok := h.partTab(w, r, "suppliers", func(ctx context.Context, pid int) (err error) {
 		return parallel(ctx,
 			func(ctx context.Context) error {
 				var err error
-				if links, err = h.fetchSupplierLinks(r.WithContext(ctx), pid); err != nil {
+				if links, err = h.fetchSupplierLinks(r.WithContext(ctx), pid); err != nil && !lenient {
 					return pageErr("Error retrieving supplier links", err)
 				}
 				return nil
@@ -46,7 +63,7 @@ func (h *Handler) PartSourcing(w http.ResponseWriter, r *http.Request) {
 				if digiKeyEnabled {
 					// Only fetched for the DigiKey manufacturer picker — skip the query
 					// entirely on every other Sourcing tab render.
-					manufacturers, _ = h.fetchManufacturers(r.WithContext(ctx))
+					manufacturers, _ = h.parts().ListManufacturers(ctx)
 				}
 				return nil
 			},
@@ -63,13 +80,32 @@ func (h *Handler) PartSourcing(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if opts.LoadEditing {
+		spID, ok := h.pathID(w, r, "spID")
+		if !ok {
+			return
+		}
+		sp, err := h.parts().GetSupplierPart(r.Context(), spID, p.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			h.renderError(w, r, "Supplier link not found")
+			return
+		}
+		if err != nil {
+			h.renderError(w, r, "Error retrieving supplier link: "+err.Error())
+			return
+		}
+		opts.Editing = &sp
+	}
 	maps.Copy(data, map[string]any{
 		"Links":             links,
+		"EditingLink":       opts.Editing,
+		"AddDraft":          opts.Draft,
 		"PricesBySupplier":  pricesBySupplier,
 		"AttachmentsByLink": attsByLink,
 		"Units":             units,
 		"Manufacturers":     manufacturers,
 		"DigiKeyEnabled":    digiKeyEnabled,
+		"Error":             opts.Err,
 	})
 	h.render(w, r, "parts/part_sourcing.html", data)
 }
@@ -86,14 +122,30 @@ func (h *Handler) SupplierPartCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	h.saveSupplierPart(w, r, p, "adding",
+		func(ctx context.Context, svc *parts.Service, sp *parts.SupplierPart) error {
+			sp.PartID = p.ID
+			return svc.CreateSupplierPart(ctx, *sp)
+		},
+		func(msg string) {
+			h.renderSourcing(w, r, sourcingOpts{Draft: supplierPartFromForm(r), Err: msg})
+		})
+}
+
+// saveSupplierPart is the shared body of SupplierPartCreate and
+// SupplierPartUpdate. write stores the link inside the transaction; fail
+// re-renders the page with a message. action ("adding"/"updating") names the
+// write in error messages.
+func (h *Handler) saveSupplierPart(w http.ResponseWriter, r *http.Request, p parts.Part, action string,
+	write func(ctx context.Context, svc *parts.Service, sp *parts.SupplierPart) error, fail func(msg string)) {
 	supplierIDStr := strings.TrimSpace(r.FormValue("supplier_id"))
 	if supplierIDStr == "" {
-		h.renderSourcingWithError(w, r, "Supplier is required", nil, supplierPartFromForm(r))
+		fail("Supplier is required")
 		return
 	}
 	supplierID, err := strconv.Atoi(supplierIDStr)
 	if err != nil {
-		h.renderSourcingWithError(w, r, "Error adding supplier link: "+err.Error(), nil, supplierPartFromForm(r))
+		fail("Error " + action + " supplier link: " + err.Error())
 		return
 	}
 
@@ -103,25 +155,23 @@ func (h *Handler) SupplierPartCreate(w http.ResponseWriter, r *http.Request) {
 	// no reason — the file writes aren't part of the SQL transaction anyway.
 	preparedFiles, importedPart, err := h.prepareDigiKeyFiles(r.Context(), r, p.ID)
 	if err != nil {
-		h.renderSourcingWithError(w, r, err.Error(), nil, supplierPartFromForm(r))
+		fail(err.Error())
 		return
 	}
 
-	// The error renders after inTx has rolled back (#432): renderSourcingWithError reads through the pool.
+	// The error renders after inTx has rolled back (#432): fail reads through the pool.
 	var pricesInserted bool
 	var photoForThumbnail []byte
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
-		sp := supplierPartFromForm(r)
-		sp.PartID = p.ID
-		if err := parts.New(tx).CreateSupplierPart(r.Context(), *sp); err != nil {
-			return fmt.Errorf("Error adding supplier link: %w", err)
+		if err := write(r.Context(), parts.New(tx), supplierPartFromForm(r)); err != nil {
+			return fmt.Errorf("Error %s supplier link: %w", action, err)
 		}
 
 		var err error
 		pricesInserted, photoForThumbnail, err = h.applyDigiKeyImportExtras(r, tx, p.ID, supplierID, preparedFiles)
 		return err
 	}); err != nil {
-		h.renderSourcingWithError(w, r, err.Error(), nil, supplierPartFromForm(r))
+		fail(err.Error())
 		return
 	}
 	// Matches the trigger PriceCreate/PriceEdit use: fire only when a price
@@ -309,45 +359,7 @@ func (h *Handler) applyDigiKeyImportExtras(r *http.Request, tx *txLogger, partID
 // ── SupplierPartEdit — GET /part/{id}/suppliers/{spID}/edit ──────────────────
 
 func (h *Handler) SupplierPartEdit(w http.ResponseWriter, r *http.Request) {
-	data, p, ok := h.partTab(w, r, "suppliers", nil)
-	if !ok {
-		return
-	}
-	spID, ok := h.pathID(w, r, "spID")
-	if !ok {
-		return
-	}
-	sp, err := h.parts().GetSupplierPart(r.Context(), spID, p.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		h.renderError(w, r, "Supplier link not found")
-		return
-	}
-	if err != nil {
-		h.renderError(w, r, "Error retrieving supplier link: "+err.Error())
-		return
-	}
-
-	links, err := h.fetchSupplierLinks(r, p.ID)
-	if err != nil {
-		h.renderError(w, r, "Error retrieving supplier links: "+err.Error())
-		return
-	}
-	units, _ := h.parts().ListUOMs(r.Context())
-	digiKeyEnabled := h.cfg().DigiKeyEnabled()
-	var manufacturers []parts.Manufacturer
-	if digiKeyEnabled {
-		manufacturers, _ = h.fetchManufacturers(r)
-	}
-	maps.Copy(data, map[string]any{
-		"Links":             links,
-		"EditingLink":       &sp,
-		"PricesBySupplier":  h.fetchActivePricesBySupplier(r, p.ID),
-		"AttachmentsByLink": h.fetchAttachmentsByVendor(r, p.ID, supplierScopeCol),
-		"Units":             units,
-		"Manufacturers":     manufacturers,
-		"DigiKeyEnabled":    digiKeyEnabled,
-	})
-	h.render(w, r, "parts/part_sourcing.html", data)
+	h.renderSourcing(w, r, sourcingOpts{LoadEditing: true})
 }
 
 // ── SupplierPartUpdate — POST /part/{id}/suppliers/{spID} ────────────────────
@@ -361,54 +373,16 @@ func (h *Handler) SupplierPartUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// fail renders the sourcing page with msg; a tx error renders after inTx has rolled back (#432).
-	fail := func(msg string) {
-		draft := supplierPartFromForm(r)
-		draft.ID = spID
-		h.renderSourcingWithError(w, r, msg, draft, nil)
-	}
-	supplierIDStr := strings.TrimSpace(r.FormValue("supplier_id"))
-	if supplierIDStr == "" {
-		fail("Supplier is required")
-		return
-	}
-	supplierID, err := strconv.Atoi(supplierIDStr)
-	if err != nil {
-		fail("Error updating supplier link: " + err.Error())
-		return
-	}
-	// Mirrors SupplierPartCreate: downloaded and written to DOC_CONTROL_ROOT
-	// before the transaction opens (#62), since the fetch isn't part of the
-	// SQL transaction anyway.
-	preparedFiles, importedPart, err := h.prepareDigiKeyFiles(r.Context(), r, p.ID)
-	if err != nil {
-		fail(err.Error())
-		return
-	}
-
-	var pricesInserted bool
-	var photoForThumbnail []byte
-	if err := h.inTx(r.Context(), func(tx *txLogger) error {
-		sp := supplierPartFromForm(r)
-		sp.ID, sp.PartID = spID, p.ID
-		if err := parts.New(tx).UpdateSupplierPart(r.Context(), *sp); err != nil {
-			return fmt.Errorf("Error updating supplier link: %w", err)
-		}
-
-		var err error
-		pricesInserted, photoForThumbnail, err = h.applyDigiKeyImportExtras(r, tx, p.ID, supplierID, preparedFiles)
-		return err
-	}); err != nil {
-		fail(err.Error())
-		return
-	}
-	if pricesInserted {
-		h.ensureDefaultSupplier(r.Context(), p.ID, supplierID)
-	}
-	if photoForThumbnail != nil {
-		h.generateThumbnailFromPhoto(r.Context(), p.ID, *importedPart, photoForThumbnail)
-	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%d/suppliers", p.ID), http.StatusFound)
+	h.saveSupplierPart(w, r, p, "updating",
+		func(ctx context.Context, svc *parts.Service, sp *parts.SupplierPart) error {
+			sp.ID, sp.PartID = spID, p.ID
+			return svc.UpdateSupplierPart(ctx, *sp)
+		},
+		func(msg string) {
+			draft := supplierPartFromForm(r)
+			draft.ID = spID
+			h.renderSourcing(w, r, sourcingOpts{Editing: draft, Err: msg})
+		})
 }
 
 // ── SupplierPartDelete — POST /part/{id}/suppliers/{spID}/delete ─────────────
@@ -440,36 +414,6 @@ func (h *Handler) fetchSupplierLinks(r *http.Request, partID int) ([]parts.Suppl
 func (h *Handler) fetchActivePricesBySupplier(r *http.Request, partID int) map[int][]parts.Price {
 	out, _ := h.parts().ActivePricesBySupplier(r.Context(), partID)
 	return out
-}
-
-// renderSourcingWithError re-renders the sourcing page in place after a failed
-// create/update, so the user's input isn't lost. editing repopulates the Edit
-// Supplier form (an in-progress edit of an existing link); draft repopulates
-// the Add Supplier form. At most one of the two is non-nil.
-func (h *Handler) renderSourcingWithError(w http.ResponseWriter, r *http.Request, errMsg string, editing, draft *parts.SupplierPart) {
-	data, p, ok := h.partTab(w, r, "suppliers", nil)
-	if !ok {
-		return
-	}
-	links, _ := h.fetchSupplierLinks(r, p.ID)
-	units, _ := h.parts().ListUOMs(r.Context())
-	digiKeyEnabled := h.cfg().DigiKeyEnabled()
-	var manufacturers []parts.Manufacturer
-	if digiKeyEnabled {
-		manufacturers, _ = h.fetchManufacturers(r)
-	}
-	maps.Copy(data, map[string]any{
-		"Links":             links,
-		"EditingLink":       editing,
-		"AddDraft":          draft,
-		"PricesBySupplier":  h.fetchActivePricesBySupplier(r, p.ID),
-		"AttachmentsByLink": h.fetchAttachmentsByVendor(r, p.ID, supplierScopeCol),
-		"Units":             units,
-		"Manufacturers":     manufacturers,
-		"DigiKeyEnabled":    digiKeyEnabled,
-		"Error":             errMsg,
-	})
-	h.render(w, r, "parts/part_sourcing.html", data)
 }
 
 // nullableDecimal returns nil for empty/unparseable strings, otherwise the decimal value.

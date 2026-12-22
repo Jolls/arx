@@ -178,6 +178,56 @@ func TestIntegration_APIPartPasteAttachment(t *testing.T) {
 			t.Errorf("sort_order = %+v, want NULL", sortOrder)
 		}
 	})
+
+	t.Run("bad_json_body", func(t *testing.T) {
+		docRoot := tempDocControlRoot(t, h)
+		partID, _, cleanupPart := seedPart(t)
+		defer cleanupPart()
+		rec := postPaste(partID, `{`)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("status = %d, want 400. body: %s", rec.Code, rec.Body.String())
+		}
+		if entries, _ := os.ReadDir(docRoot); len(entries) != 0 {
+			t.Errorf("doc root has %d entries, want none", len(entries))
+		}
+	})
+
+	t.Run("decode_before_part_lookup", func(t *testing.T) {
+		tempDocControlRoot(t, h)
+		rec := postPaste(999999999, `{"image_data":"not-a-data-url"}`)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("status = %d, want 400 (image decode precedes part load). body: %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("response_and_hash", func(t *testing.T) {
+		tempDocControlRoot(t, h)
+		partID, partNumber, cleanupPart := seedPart(t)
+		defer cleanupPart()
+		rec := postPaste(partID, fmt.Sprintf(`{"image_data":%q,"rev":"B"}`, tinyPNG))
+		if got := strings.TrimSpace(rec.Body.String()); got != `{"ok":true}` {
+			t.Fatalf("body = %q, want {\"ok\":true}", got)
+		}
+		_, data, err := decodePastedImage(tinyPNG)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fileName, hash, rev sql.NullString
+		if err := h.queryRowContext(ctx,
+			`SELECT file_name, hash, part_revision FROM part_attachment WHERE part_id=$1`, partID,
+		).Scan(&fileName, &hash, &rev); err != nil {
+			t.Fatalf("select attachment row: %v", err)
+		}
+		if want := "LOCAL:" + docfiles.BuildAttachmentFileName(partNumber, "B", "Integration Test Part", "Photo", ".png"); fileName.String != want {
+			t.Errorf("file_name = %q, want %q", fileName.String, want)
+		}
+		if hash.String != docfiles.HashBytes(data) {
+			t.Errorf("hash = %q, want %q", hash.String, docfiles.HashBytes(data))
+		}
+		if rev.String != "B" {
+			t.Errorf("part_revision = %q, want B", rev.String)
+		}
+	})
 }
 
 // TestIntegration_APIPartPasteAttachmentReplace exercises the clipboard-paste-
@@ -325,6 +375,58 @@ func TestIntegration_APIPartPasteAttachmentReplace(t *testing.T) {
 		rec := postReplace(partID, attID, `{"image_data":"not-a-data-url"}`)
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("status = %d, want 400. body: %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	// The attachment load runs before the body decode, and the root check
+	// before both; the shared paste helper must keep that order.
+	t.Run("error_order", func(t *testing.T) {
+		partID, cleanupPart := seedPart(t)
+		defer cleanupPart()
+
+		orig := h.cfg().DocControlRoot
+		h.cfg().DocControlRoot = ""
+		rec := postReplace(partID, 999999999, `{`)
+		h.cfg().DocControlRoot = orig
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("no root + missing attachment: status = %d, want 400. body: %s", rec.Code, rec.Body.String())
+		}
+
+		docRoot := tempDocControlRoot(t, h)
+		rec = postReplace(partID, 999999999, `{`)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("missing attachment + bad JSON: status = %d, want 404. body: %s", rec.Code, rec.Body.String())
+		}
+
+		attID := seedAttachment(t, partID, "LOCAL:some-file.png")
+		rec = postReplace(partID, attID, `{`)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("bad JSON: status = %d, want 400. body: %s", rec.Code, rec.Body.String())
+		}
+		if entries, _ := os.ReadDir(docRoot); len(entries) != 0 {
+			t.Errorf("doc root has %d entries, want none", len(entries))
+		}
+	})
+
+	t.Run("response_and_hash", func(t *testing.T) {
+		tempDocControlRoot(t, h)
+		partID, cleanupPart := seedPart(t)
+		defer cleanupPart()
+		attID := seedAttachment(t, partID, "LOCAL:missing-old.png")
+		rec := postReplace(partID, attID, fmt.Sprintf(`{"image_data":%q,"rev":"D"}`, tinyPNG))
+		if got := strings.TrimSpace(rec.Body.String()); got != `{"ok":true}` {
+			t.Fatalf("body = %q, want {\"ok\":true}", got)
+		}
+		_, data, err := decodePastedImage(tinyPNG)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hash sql.NullString
+		if err := h.queryRowContext(ctx, `SELECT hash FROM part_attachment WHERE id=$1`, attID).Scan(&hash); err != nil {
+			t.Fatalf("select attachment row: %v", err)
+		}
+		if hash.String != docfiles.HashBytes(data) {
+			t.Errorf("hash = %q, want %q", hash.String, docfiles.HashBytes(data))
 		}
 	})
 }

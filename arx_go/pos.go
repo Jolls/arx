@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/csv"
@@ -8,12 +9,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -95,86 +97,91 @@ func (h *Handler) fetchSuggestPrices(r *http.Request, poNum string) []SuggestPri
 	return out
 }
 
-// ── polRow is a parsed line-item from the edit form ──────────────────────────
+// ── polFormLine is a parsed line-item from the edit form ─────────────────────
 
-type polRow struct {
-	Item       string
-	PartNumber string
-	Rev        string
-	Desc       string
-	VendorPN   string
-	Qty        string
-	Cost       string
-	PNID       string
+// polFormLine is one line of the PO edit form. Key is the text between the
+// first brackets: the po_line id for "pol", a client-chosen index for
+// "new_pol". Blank is true when all eight fields were empty after trimming.
+// POLine.RevisionSnapshot holds the form's rev, unresolved.
+type polFormLine struct {
+	Key   string
+	Blank bool
+	purchasing.POLine
 }
 
-func (row polRow) isBlank() bool {
-	return row.Item == "" && row.PartNumber == "" && row.Rev == "" && row.Desc == "" &&
-		row.VendorPN == "" && row.Qty == "" && row.Cost == "" && row.PNID == ""
-}
-
-func extractPolRows(form url.Values, prefix string) map[string]polRow {
-	rows := map[string]polRow{}
+// poLinesFromForm parses the prefix[<key>][<field>] line fields of the PO
+// edit form, one entry per key, sorted by key (shorter first, then lexically,
+// so numeric keys come out in numeric order). Any key of that shape makes an
+// entry, even for an unknown field; only the first value of each field counts.
+// Unparseable numbers read as zero, and a part id that isn't a positive
+// integer as nil.
+func poLinesFromForm(form url.Values, prefix string) []polFormLine {
+	byKey := map[string]*polFormLine{}
 	for key, vals := range form {
 		if !strings.HasPrefix(key, prefix+"[") {
 			continue
 		}
-		rest := key[len(prefix)+1:]
-		before, after, ok := strings.Cut(rest, "][")
+		id, after, ok := strings.Cut(key[len(prefix)+1:], "][")
 		if !ok {
 			continue
 		}
-		id := before
 		field := strings.TrimSuffix(after, "]")
 		val := ""
 		if len(vals) > 0 {
 			val = strings.TrimSpace(vals[0])
 		}
-		row := rows[id]
+		l := byKey[id]
+		if l == nil {
+			l = &polFormLine{Key: id, Blank: true}
+			l.Qty, l.UnitCost = decimal.Zero, decimal.Zero
+			byKey[id] = l
+		}
+		known := true
 		switch field {
 		case "POLItem":
-			row.Item = val
+			l.LineNumber, _ = strconv.Atoi(val)
 		case "POLPNPartNumber":
-			row.PartNumber = val
+			l.PartNumberSnapshot = val
 		case "POLRev":
-			row.Rev = val
+			l.RevisionSnapshot = val
 		case "POLDesc":
-			row.Desc = val
+			l.Description = val
 		case "VendorPN":
-			row.VendorPN = val
+			l.VendorPartNumber = val
 		case "POLQty":
-			row.Qty = val
+			l.Qty, _ = parseDecimal(val)
 		case "POLCost":
-			row.Cost = val
+			l.UnitCost, _ = parseDecimal(val)
 		case "POLPNID":
-			row.PNID = val
+			l.PartID = nil
+			if n, err := strconv.Atoi(val); err == nil && n > 0 {
+				l.PartID = &n
+			}
+		default:
+			known = false
 		}
-		rows[id] = row
-	}
-	return rows
-}
-
-func polRowToArgs(row polRow) (item int, qty, cost decimal.Decimal, pnid any) {
-	item, _ = strconv.Atoi(row.Item)
-	qty, _ = parseDecimal(row.Qty)
-	cost, _ = parseDecimal(row.Cost)
-	if row.PNID != "" {
-		if v, err := strconv.Atoi(row.PNID); err == nil && v > 0 {
-			pnid = v
+		if known && val != "" {
+			l.Blank = false
 		}
 	}
-	return
+	out := make([]polFormLine, 0, len(byKey))
+	for _, l := range byKey {
+		out = append(out, *l)
+	}
+	slices.SortFunc(out, func(a, b polFormLine) int {
+		return cmp.Or(cmp.Compare(len(a.Key), len(b.Key)), strings.Compare(a.Key, b.Key))
+	})
+	return out
 }
 
-// polLine converts a form row to the po_line fields POCreate/POUpdate write, with rev as the revision snapshot.
-func polLine(row polRow, rev string) purchasing.POLine {
-	item, qty, cost, pnid := polRowToArgs(row)
-	l := purchasing.POLine{LineNumber: item, PartNumberSnapshot: row.PartNumber, RevisionSnapshot: rev,
-		Description: row.Desc, Qty: qty, UnitCost: cost, VendorPartNumber: row.VendorPN}
-	if id, ok := pnid.(int); ok {
-		l.PartID = &id
+// poTotal is the PO total: the line sum plus tax, shipping and misc (nil reads as 0).
+func poTotal(lineSum decimal.Decimal, po purchasing.PO) decimal.Decimal {
+	for _, d := range []*decimal.Decimal{po.Tax1, po.ShippingCost, po.MiscCost} {
+		if d != nil {
+			lineSum = lineSum.Add(*d)
+		}
 	}
-	return l
+	return lineSum
 }
 
 // poFromForm reads the PO edit form's header fields; empty or invalid ids,
@@ -326,7 +333,7 @@ func groupRFQQuotes(rows []purchasing.RFQQuoteRow) []rfqGroupJSON {
 	var out []rfqGroupJSON
 	for _, q := range rows {
 		if len(out) == 0 || out[len(out)-1].Group != q.RfqGroupID {
-			out = append(out, rfqGroupJSON{Group: q.RfqGroupID, Num: rfqBaseNumber(q.Number)})
+			out = append(out, rfqGroupJSON{Group: q.RfqGroupID, Num: purchasing.RFQBaseNumber(q.Number)})
 		}
 		g := &out[len(out)-1]
 		g.Quotes = append(g.Quotes, rfqQuoteJSON{Num: q.Number, Status: q.Status, SID: q.SupplierID, Supplier: q.SupplierName, Cost: q.Total})
@@ -502,12 +509,45 @@ func (h *Handler) PONew(w http.ResponseWriter, r *http.Request) {
 		po.Orderer = u.DisplayName
 	}
 	receiverContacts, noDefaultReceiver := h.applyPODefaults(r, &po)
-	h.render(w, r, "pos/po_edit.html", map[string]any{
-		"PO": po, "POItems": nil, "IsNew": true,
-		"ReceiverContacts": receiverContacts,
-		"NoDefaultReceiver": noDefaultReceiver,
-		"ActiveTab": "pos", "SectionTab": "pos",
+	h.renderPOForm(w, r, po, map[string]any{
+		"IsNew": true, "ReceiverContacts": receiverContacts, "NoDefaultReceiver": noDefaultReceiver,
+		"SectionTab": "pos",
 	})
+}
+
+// renderPOForm renders po_edit.html. po supplies SupplierContacts (by
+// po.SupplierID) and, unless extra has a "ReceiverContacts" key,
+// ReceiverContacts (by po.ReceiverID). extra holds what differs per page and
+// wins over the defaults. ActiveTab is always "pos".
+func (h *Handler) renderPOForm(w http.ResponseWriter, r *http.Request, po purchasing.PO, extra map[string]any) {
+	data := map[string]any{
+		"PO": po, "ActiveTab": "pos",
+		"SupplierContacts": h.contactsForSupplier(r, po.SupplierID),
+	}
+	if _, ok := extra["ReceiverContacts"]; !ok {
+		data["ReceiverContacts"] = h.contactsForSupplier(r, derefOr0(po.ReceiverID))
+	}
+	maps.Copy(data, extra)
+	h.render(w, r, "pos/po_edit.html", data)
+}
+
+// blankForClone returns po with its number, dates and total cleared and the
+// given status, active: the start of a duplicate or a new RFQ.
+func blankForClone(po purchasing.PO, status string) purchasing.PO {
+	po.Number = ""
+	po.DateOrdered, po.DateRequested, po.DateClosed = nil, nil, nil
+	po.TotalCost = nil
+	po.Status = status
+	po.IsActive = true
+	return po
+}
+
+// derefOr0 returns *p, or 0 for nil.
+func derefOr0(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
 }
 
 // ── POCreate — POST /pos ─────────────────────────────────────────────────────
@@ -531,21 +571,13 @@ func (h *Handler) POCreate(w http.ResponseWriter, r *http.Request) {
 	if isRFQ && rfqGroup != "" {
 		// Additional supplier quote: reuse the group's base number, next R suffix.
 		groupID, err := strconv.Atoi(rfqGroup)
+		if err == nil {
+			newNumber, err = h.purchasing().NextQuoteNumber(r.Context(), groupID)
+		}
 		if err != nil {
 			h.renderError(w, r, "Error loading RFQ group: "+err.Error())
 			return
 		}
-		anchorNum, err := h.purchasing().GetPONumber(r.Context(), groupID)
-		if err != nil {
-			h.renderError(w, r, "Error loading RFQ group: "+err.Error())
-			return
-		}
-		count, err := h.purchasing().CountRFQQuotes(r.Context(), groupID)
-		if err != nil {
-			h.renderError(w, r, "Error counting RFQ quotes: "+err.Error())
-			return
-		}
-		newNumber = fmt.Sprintf("%sR%d", rfqBaseNumber(anchorNum), count+1)
 	} else {
 		// New PO or first RFQ quote: take one sequence number. The sequence is
 		// outside the transaction — sequences never roll back in Postgres, which
@@ -599,24 +631,20 @@ func (h *Handler) POCreate(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		newRows := extractPolRows(r.Form, "new_pol")
 		var lineTotal decimal.Decimal
-		for _, row := range newRows {
-			if row.isBlank() {
+		for _, l := range poLinesFromForm(r.Form, "new_pol") {
+			if l.Blank {
 				continue
 			}
-			l := polLine(row, h.resolvePolRev(r, partsSvc, row.Rev, row.PNID))
-			if err := pur.CreatePOLine(r.Context(), newID, l); err != nil {
+			l.RevisionSnapshot = h.resolvePolRev(r, partsSvc, l.RevisionSnapshot, l.PartID)
+			if err := pur.CreatePOLine(r.Context(), newID, l.POLine); err != nil {
 				abort = func() { h.renderError(w, r, "Error adding PO line: "+err.Error()) }
 				return errTxAbort
 			}
 			lineTotal = lineTotal.Add(l.Qty.Mul(l.UnitCost))
 		}
 
-		tax, _ := parseDecimal(fv(r, "tax1"))
-		ship, _ := parseDecimal(fv(r, "shipping_cost"))
-		misc, _ := parseDecimal(fv(r, "misc_cost"))
-		totalCost := lineTotal.Add(tax).Add(ship).Add(misc)
+		totalCost := poTotal(lineTotal, po)
 		if err := pur.SetPOTotal(r.Context(), newID, totalCost); err != nil {
 			abort = func() { h.renderError(w, r, "Error updating PO total: "+err.Error()) }
 			return errTxAbort
@@ -654,18 +682,12 @@ func (h *Handler) POEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error loading PO items: "+err.Error())
 		return
 	}
-	recID := 0
-	if po.ReceiverID != nil {
-		recID = *po.ReceiverID
-	}
 	h.setNavContext(w, r, fmt.Sprintf("/po/%s", po.Number), "PO #"+po.Number)
 	sess := h.session(r)
 	backURL, backLabel := navBack(sess)
-	h.render(w, r, "pos/po_edit.html", map[string]any{
-		"PO": po, "POItems": items, "IsNew": false,
-		"SupplierContacts": h.contactsForSupplier(r, po.SupplierID),
-		"ReceiverContacts": h.contactsForSupplier(r, recID),
-		"ActiveTab":        "pos", "SectionTab": poSectionTab(po), "ActiveDetailTab": "edit",
+	h.renderPOForm(w, r, po, map[string]any{
+		"POItems": items, "IsNew": false,
+		"SectionTab": poSectionTab(po), "ActiveDetailTab": "edit",
 		"NavBackURL": backURL, "NavBackLabel": backLabel,
 	})
 }
@@ -692,8 +714,11 @@ func (h *Handler) POUpdate(w http.ResponseWriter, r *http.Request) {
 			return errTxAbort
 		}
 		poID, priorApproval := state.ID, state.ApprovalStatus
+		po := poFromForm(r)
 
-		// Delete flagged line items
+		// Delete flagged line items. deleteSet holds the raw form values, so an
+		// existing row is skipped below only when its key is spelled the same.
+		deleteSet := map[string]bool{}
 		for _, idStr := range r.Form["delete_pol[]"] {
 			id, err := strconv.Atoi(idStr)
 			if err == nil {
@@ -703,23 +728,19 @@ func (h *Handler) POUpdate(w http.ResponseWriter, r *http.Request) {
 				abort = func() { h.renderError(w, r, "Error deleting PO line: "+err.Error()) }
 				return errTxAbort
 			}
+			deleteSet[idStr] = true
 		}
 
 		// Update existing line items
-		existRows := extractPolRows(r.Form, "pol")
-		deleteSet := map[string]bool{}
-		for _, idStr := range r.Form["delete_pol[]"] {
-			deleteSet[idStr] = true
-		}
-		for polID, row := range existRows {
-			if deleteSet[polID] {
+		for _, l := range poLinesFromForm(r.Form, "pol") {
+			if deleteSet[l.Key] {
 				continue
 			}
-			l := polLine(row, h.resolvePolRev(r, partsSvc, row.Rev, row.PNID))
-			id, err := strconv.Atoi(polID)
+			id, err := strconv.Atoi(l.Key)
 			if err == nil {
 				l.ID = id
-				err = pur.UpdatePOLine(r.Context(), poID, l)
+				l.RevisionSnapshot = h.resolvePolRev(r, partsSvc, l.RevisionSnapshot, l.PartID)
+				err = pur.UpdatePOLine(r.Context(), poID, l.POLine)
 			}
 			if err != nil {
 				abort = func() { h.renderError(w, r, "Error updating PO line: "+err.Error()) }
@@ -728,16 +749,14 @@ func (h *Handler) POUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Insert new line items (poID resolved above)
-		newRows := extractPolRows(r.Form, "new_pol")
-		if len(newRows) > 0 {
-			for _, row := range newRows {
-				if row.isBlank() {
-					continue
-				}
-				if err := pur.CreatePOLine(r.Context(), poID, polLine(row, h.resolvePolRev(r, partsSvc, row.Rev, row.PNID))); err != nil {
-					abort = func() { h.renderError(w, r, "Error adding PO line: "+err.Error()) }
-					return errTxAbort
-				}
+		for _, l := range poLinesFromForm(r.Form, "new_pol") {
+			if l.Blank {
+				continue
+			}
+			l.RevisionSnapshot = h.resolvePolRev(r, partsSvc, l.RevisionSnapshot, l.PartID)
+			if err := pur.CreatePOLine(r.Context(), poID, l.POLine); err != nil {
+				abort = func() { h.renderError(w, r, "Error adding PO line: "+err.Error()) }
+				return errTxAbort
 			}
 		}
 
@@ -749,14 +768,9 @@ func (h *Handler) POUpdate(w http.ResponseWriter, r *http.Request) {
 			return errTxAbort
 		}
 
-		tax, _ := parseDecimal(fv(r, "tax1"))
-		ship, _ := parseDecimal(fv(r, "shipping_cost"))
-		misc, _ := parseDecimal(fv(r, "misc_cost"))
-		totalCost := lineSum.Add(tax).Add(ship).Add(misc)
-
 		// status and is_active are intentionally NOT updated here — they change only
 		// via POStatusTransition (POST /po/{id}/status), which records the transition.
-		if err := pur.UpdatePOHeader(r.Context(), num, totalCost, poFromForm(r)); err != nil {
+		if err := pur.UpdatePOHeader(r.Context(), num, poTotal(lineSum, po), po); err != nil {
 			abort = func() { h.renderError(w, r, "Error saving PO: "+err.Error()) }
 			return errTxAbort
 		}
@@ -865,25 +879,10 @@ func (h *Handler) PODuplicate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Clear fields that shouldn't carry over
-	source.Number = ""
-	source.DateOrdered = nil
-	source.DateRequested = nil
-	source.DateClosed = nil
-	source.TotalCost = nil
-	source.Status = "draft"
-	source.IsActive = true
-
-	recID := 0
-	if source.ReceiverID != nil {
-		recID = *source.ReceiverID
-	}
-	h.render(w, r, "pos/po_edit.html", map[string]any{
-		"PO": source, "POItems": nil, "DuplicateItems": sourceItems,
-		"IsNew": true, "IsDuplicate": true, "DuplicateFrom": num,
-		"SupplierContacts": h.contactsForSupplier(r, source.SupplierID),
-		"ReceiverContacts": h.contactsForSupplier(r, recID),
-		"ActiveTab":        "pos", "SectionTab": "pos",
+	h.renderPOForm(w, r, blankForClone(source, "draft"), map[string]any{
+		"DuplicateItems": sourceItems,
+		"IsNew":          true, "IsDuplicate": true, "DuplicateFrom": num,
+		"SectionTab": "pos",
 	})
 }
 
@@ -908,24 +907,10 @@ func (h *Handler) POStartRFQ(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	source.Number = ""
-	source.DateOrdered = nil
-	source.DateRequested = nil
-	source.DateClosed = nil
-	source.TotalCost = nil
-	source.Status = "rfq"
-	source.IsActive = true
-
-	recID := 0
-	if source.ReceiverID != nil {
-		recID = *source.ReceiverID
-	}
-	h.render(w, r, "pos/po_edit.html", map[string]any{
-		"PO": source, "POItems": nil, "DuplicateItems": sourceItems,
-		"IsNew": true, "IsRFQ": true, "StartRFQFrom": num,
-		"SupplierContacts": h.contactsForSupplier(r, source.SupplierID),
-		"ReceiverContacts": h.contactsForSupplier(r, recID),
-		"ActiveTab":        "pos", "SectionTab": "rfqs",
+	h.renderPOForm(w, r, blankForClone(source, "rfq"), map[string]any{
+		"DuplicateItems": sourceItems,
+		"IsNew":          true, "IsRFQ": true, "StartRFQFrom": num,
+		"SectionTab": "rfqs",
 	})
 }
 
@@ -1656,22 +1641,18 @@ func (h *Handler) fetchPOReceipts(r *http.Request, poID int) []POReceiptView {
 }
 
 // resolvePolRev returns the revision to store on a POL row. It prefers the
-// value submitted from the form; if blank and a PNID is known, it looks up
-// PN.revision as a fallback so server-side saves always capture the snapshot.
+// value submitted from the form; if blank and the part is known, it looks up
+// the part's revision as a fallback so server-side saves always capture the snapshot.
 // svc is caller-supplied (#432) so a caller already holding a transaction can
 // pass a tx-backed service instead of reading through the pool mid-transaction.
-func (h *Handler) resolvePolRev(r *http.Request, svc *parts.Service, formRev, pnidStr string) string {
+func (h *Handler) resolvePolRev(r *http.Request, svc *parts.Service, formRev string, partID *int) string {
 	if formRev != "" {
 		return formRev
 	}
-	if pnidStr == "" {
+	if partID == nil {
 		return ""
 	}
-	id, err := strconv.Atoi(pnidStr)
-	if err != nil {
-		return ""
-	}
-	rev, _ := svc.GetPartRevision(r.Context(), id) // unknown part → ""
+	rev, _ := svc.GetPartRevision(r.Context(), *partID) // unknown part → ""
 	return rev
 }
 
@@ -1702,13 +1683,6 @@ func (h *Handler) createPOFolder(r *http.Request, poNumber, supplierIDStr string
 // "<base>R<n>" (e.g. 1050R1, 1050R2); the winning quote is renamed to bare "<base>"
 // on convert, so only one PO number is used per RFQ regardless of supplier count.
 
-var rfqSuffixRE = regexp.MustCompile(`R\d+$`)
-
-// rfqBaseNumber strips a trailing RFQ quote suffix: "1050R2" -> "1050".
-func rfqBaseNumber(number string) string {
-	return rfqSuffixRE.ReplaceAllString(number, "")
-}
-
 // RFQNew — GET /rfqs/new
 func (h *Handler) RFQNew(w http.ResponseWriter, r *http.Request) {
 	now := h.userNow(r)
@@ -1717,11 +1691,10 @@ func (h *Handler) RFQNew(w http.ResponseWriter, r *http.Request) {
 		po.Orderer = u.DisplayName
 	}
 	receiverContacts, noDefaultReceiver := h.applyPODefaults(r, &po)
-	h.render(w, r, "pos/po_edit.html", map[string]any{
-		"PO": po, "POItems": nil, "IsNew": true, "IsRFQ": true,
-		"ReceiverContacts": receiverContacts,
-		"NoDefaultReceiver": noDefaultReceiver,
-		"ActiveTab": "pos", "SectionTab": "rfqs",
+	h.renderPOForm(w, r, po, map[string]any{
+		"IsNew": true, "IsRFQ": true,
+		"ReceiverContacts": receiverContacts, "NoDefaultReceiver": noDefaultReceiver,
+		"SectionTab": "rfqs",
 	})
 }
 
@@ -1752,10 +1725,6 @@ func (h *Handler) RFQAddSupplier(w http.ResponseWriter, r *http.Request) {
 		items[i].VendorPartNumber = ""
 		items[i].LeadTimeDays = nil
 	}
-	recID := 0
-	if source.ReceiverID != nil {
-		recID = *source.ReceiverID
-	}
 	// Blank supplier-specific fields; keep ship-to, notes and quantities.
 	source.Number = ""
 	source.SupplierID = 0
@@ -1766,11 +1735,10 @@ func (h *Handler) RFQAddSupplier(w http.ResponseWriter, r *http.Request) {
 	source.SupplierPhoneNumber, source.SupplierFaxNumber = "", ""
 	source.TotalCost = nil
 
-	h.render(w, r, "pos/po_edit.html", map[string]any{
-		"PO": source, "POItems": nil, "DuplicateItems": items,
-		"IsNew": true, "IsRFQ": true, "RFQGroupID": group, "RFQAddFrom": num,
-		"ReceiverContacts": h.contactsForSupplier(r, recID),
-		"ActiveTab":        "pos", "SectionTab": "rfqs",
+	h.renderPOForm(w, r, source, map[string]any{
+		"DuplicateItems": items,
+		"IsNew":          true, "IsRFQ": true, "RFQGroupID": group, "RFQAddFrom": num,
+		"SectionTab": "rfqs",
 	})
 }
 
@@ -1802,30 +1770,11 @@ type rfqSupplier struct {
 	Best         bool // lowest non-zero total in the group
 }
 
-// rfqScanLine is one (quote, line) row from the comparison query, decoded out of
-// the SQL nullable types so the grid algorithm can be built and tested without a DB.
-// HasLine is false when the LEFT JOIN produced no po_line (a quote with no lines).
-type rfqScanLine struct {
-	Number       string
-	SupplierName string
-	SupplierID   *int
-	Status       string
-	Total        decimal.Decimal
-	HasLine      bool
-	POLID        int
-	PartNumber   string
-	Rev          string
-	Description  string
-	Qty          decimal.Decimal
-	Cost         decimal.Decimal
-	LeadDays     *int
-}
-
 // buildRFQGrid turns the flat (quote, line) rows into the comparison grid: one
 // column per quote (first-seen order), one row per part, cells aligned to columns
 // and padded to a rectangle. It marks the cheapest quoted cell in each row and the
 // quote with the lowest non-zero total. Pure — no DB, no request.
-func buildRFQGrid(lines []rfqScanLine) (suppliers []rfqSupplier, rows []*rfqRow) {
+func buildRFQGrid(lines []purchasing.RFQGroupLine) (suppliers []rfqSupplier, rows []*rfqRow) {
 	supIdx := map[string]int{}     // PO number -> column index
 	rowIdx := map[string]*rfqRow{} // part key -> row
 
@@ -1836,10 +1785,10 @@ func buildRFQGrid(lines []rfqScanLine) (suppliers []rfqSupplier, rows []*rfqRow)
 			supIdx[ln.Number] = col
 			suppliers = append(suppliers, rfqSupplier{
 				Number: ln.Number, SupplierName: ln.SupplierName,
-				SupplierID: ln.SupplierID, Status: ln.Status, TotalCost: ln.Total,
+				SupplierID: &ln.SupplierID, Status: ln.Status, TotalCost: ln.TotalCost,
 			})
 		}
-		if !ln.HasLine {
+		if ln.PolID == nil {
 			continue // quote with no lines yet
 		}
 		key := ln.PartNumber
@@ -1848,7 +1797,7 @@ func buildRFQGrid(lines []rfqScanLine) (suppliers []rfqSupplier, rows []*rfqRow)
 		}
 		row, ok := rowIdx[key]
 		if !ok {
-			row = &rfqRow{PartNumber: ln.PartNumber, Rev: ln.Rev,
+			row = &rfqRow{PartNumber: ln.PartNumber, Rev: ln.Revision,
 				Description: ln.Description, Qty: ln.Qty, Cells: make([]rfqCell, 0)}
 			rowIdx[key] = row
 			rows = append(rows, row)
@@ -1857,7 +1806,7 @@ func buildRFQGrid(lines []rfqScanLine) (suppliers []rfqSupplier, rows []*rfqRow)
 		for len(row.Cells) <= col {
 			row.Cells = append(row.Cells, rfqCell{})
 		}
-		row.Cells[col] = rfqCell{POLID: ln.POLID, Cost: ln.Cost, Quoted: ln.Cost.IsPositive(), LeadDays: ln.LeadDays}
+		row.Cells[col] = rfqCell{POLID: *ln.PolID, Cost: ln.UnitCost, Quoted: ln.UnitCost.IsPositive(), LeadDays: ln.LeadTimeDays}
 	}
 
 	// Pad every row to the full column count so the grid is rectangular, and mark
@@ -1894,23 +1843,12 @@ func buildRFQGrid(lines []rfqScanLine) (suppliers []rfqSupplier, rows []*rfqRow)
 // RFQCompare — GET /rfq/{group}/compare
 func (h *Handler) RFQCompare(w http.ResponseWriter, r *http.Request) {
 	group := r.PathValue("group")
-	var lines []rfqScanLine
+	var lines []purchasing.RFQGroupLine
 	if groupID, err := strconv.Atoi(group); err == nil { // non-numeric → no quotes → not found
-		rows, err := h.purchasing().ListRFQGroupLines(r.Context(), groupID)
+		lines, err = h.purchasing().ListRFQGroupLines(r.Context(), groupID)
 		if err != nil {
 			h.renderError(w, r, "Error loading RFQ group: "+err.Error())
 			return
-		}
-		lines = make([]rfqScanLine, len(rows))
-		for i, l := range rows {
-			lines[i] = rfqScanLine{
-				Number: l.Number, SupplierName: l.SupplierName, SupplierID: &l.SupplierID, Status: l.Status,
-				Total: l.TotalCost, HasLine: l.PolID != nil, PartNumber: l.PartNumber, Rev: l.Revision,
-				Description: l.Description, Qty: l.Qty, Cost: l.UnitCost, LeadDays: l.LeadTimeDays,
-			}
-			if l.PolID != nil {
-				lines[i].POLID = *l.PolID
-			}
 		}
 	}
 
@@ -2025,7 +1963,7 @@ func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The new PO takes the bare base number (1050R2 -> 1050).
-	base := rfqBaseNumber(num)
+	base := purchasing.RFQBaseNumber(num)
 
 	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
