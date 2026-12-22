@@ -249,6 +249,7 @@ document.querySelectorAll = function (s) {
   return s.indexOf('form-control:not') > 0 ? [result, comment] : s.indexOf('name^=') > 0 ? [result, comment] : [];
 };
 document.createElement = function () { return {remove: function () { removed++; }}; };
+document.dispatchEvent = function (e) { fire(e.type, e); };
 var toggle = liveEl('build-panel-toggle'), pick = {disabled: true};
 var panel = fakeEl('build-panel', {style: {display: 'none'}, querySelectorAll: function () { return [pick]; }});
 var flag = fakeEl('build-panel-flag', {disabled: true});
@@ -376,6 +377,202 @@ var out = ['', 'a.png', 'a.pdf', ''].map(function (f) {
 process.stdout.write(JSON.stringify(out));`, &got)
 	if strings.Join(got, "|") != "|image|pdf|" {
 		t.Errorf("links: %q", got)
+	}
+}
+
+// recordPageDOM adds step rows, a small DOM with bubbling events, timers and the two APIs app.js calls, on top
+// of recordEditDOM (#611).
+const recordPageDOM = `
+function hasAttrs(el, sel) { // the last compound of each selector: tag and [attr], [attr="v"], [attr^="v"]
+  return sel.split(',').some(function (s) {
+    var m = /^([a-z]*)((?:\[[^\]]+\])*)$/.exec(s.trim().split(' ').pop());
+    return m && (m[1] || m[2]) && (!m[1] || m[1] === el.tag) && (m[2].match(/[^\[\]]+/g) || []).every(function (a) {
+      var p = /^([\w-]+)(?:(\^?)="(.*)")?$/.exec(a);
+      var v = p[1].indexOf('data-') === 0 ? el.dataset[p[1].slice(5).replace(/-(\w)/g, function (_, c) { return c.toUpperCase(); })] : el[p[1]];
+      return v !== undefined && (p[3] === undefined || (p[2] ? v.indexOf(p[3]) === 0 : v === p[3]));
+    });
+  });
+}
+function node(tag, props, kids) {
+  var on = {}, el = fakeEl(null, {tag: tag, kids: [], addEventListener: function (t, f) { (on[t] = on[t] || []).push(f); },
+    dispatchEvent: function (e) { (on[e.type] || []).forEach(function (f) { f.call(el, e); }); if (e.bubbles) fire(e.type, {type: e.type, target: el}); },
+    appendChild: function (k) { k.parentElement = el; el.kids.push(k); }, removeAttribute: function () {}, remove: function () {}, focus: function () {},
+    querySelectorAll: function (s) { return el.kids.reduce(function (a, k) { return a.concat(hasAttrs(k, s) ? [k] : [], k.querySelectorAll ? k.querySelectorAll(s) : []); }, []); },
+    querySelector: function (s) { return el.querySelectorAll(s)[0] || null; }});
+  Object.defineProperty(el, 'innerHTML', {set: function () { el.kids = []; }});
+  if (tag === 'select') {
+    Object.defineProperty(el, 'value', {get: function () { var o = el.kids.filter(function (k) { return k.selected; }).pop(); return o ? o.value : ''; },
+      set: function (v) { el.kids.forEach(function (k) { k.selected = k.value === v; }); }});
+  }
+  (kids || []).forEach(el.appendChild);
+  return Object.assign(el, props || {});
+}
+var root = node('form'), timers = [], held = null, queries = {}, resolved = {}, baseSel = document.querySelector;
+globalThis.setTimeout = function (f) { timers.push(f); return f; };
+globalThis.clearTimeout = function (f) { timers = timers.filter(function (t) { return t !== f; }); };
+async function settle() { for (var i = 0; i < 5; i++) { await flush(); timers.splice(0).forEach(function (f) { f(); }); } await flush(); }
+globalThis.fetch = function (url) {
+  var spec = /named-query\?spec=(.*)/.exec(url);
+  var res = {ok: !spec || !!queries[decodeURIComponent(spec[1])], text: function () { return Promise.resolve('query failed'); }, json: function () { return Promise.resolve(spec ? queries[decodeURIComponent(spec[1])] : {steps: resolved}); }};
+  return spec && held ? new Promise(function (r) { held.push(function () { r(res); }); }) : Promise.resolve(res);
+};
+document.createElement = function (t) { return node(t); };
+document.createTextNode = function (t) { return node('#text', {textContent: t}); };
+document.querySelector = function (s) { return s === '[data-record-edit]' ? baseSel(s) : root.querySelector(s); };
+document.querySelectorAll = function (s) { return root.querySelectorAll(s); };
+function step(id, el) { fakeEl('pf-' + id); root.appendChild(node('tr', {dataset: {stepId: id}}, [el])); return el; }
+function badge(id) { return (/>(\w+)</.exec(els['pf-' + id].innerHTML) || [])[1] || ''; }
+function plain(id, value, data) {
+  return step(id, node('input', {name: 'result_' + id, value: value, dataset: Object.assign({pfTarget: 'pf-' + id, specMin: '1', specMax: '10'}, data)}));
+}
+function picker(id, value, type) {
+  queries['query:' + id] = {result_type: type, rows: [{value: 'a'}, {value: 'b'}, {value: 'c'}]};
+  return step(id, node('div', {dataset: {querySpec: 'query:' + id, inputName: 'result_' + id, currentVal: value, pfType: 'filled', pfTarget: 'pf-' + id}},
+    [node('input', {type: 'text', name: 'result_' + id, value: value, dataset: {}})]));
+}
+function shown(wrap) { // hidden value : visible choice : custom text
+  var sel = wrap.querySelector('select');
+  return [wrap.querySelector('input[type="hidden"]').value, sel ? sel.value : wrap.querySelectorAll('input[type="checkbox"]')
+    .filter(function (c) { return c.checked; }).map(function (c) { return c.value; }).join('+'), wrap.querySelector('input[type="text"]').value].join(':');
+}
+function draft(values) { store['arx-record-draft-7001'] = JSON.stringify(Object.assign({_saved: '2026-01-02T03:04:05Z'}, values)); }
+`
+
+// runRecordPage runs body on the edit page: setup adds the steps and the draft, then the page's scripts load.
+func runRecordPage(t *testing.T, setup, body string, out any) {
+	t.Helper()
+	files := append(append([]string{}, recordEditFiles...), "static/records/app.js")
+	runStaticJS(t, recordsJSPrelude+`globalThis.location = {search: ''};`+recordEditDOM+recordPageDOM+setup, nil,
+		loadInOrder(t, files...)+"fire('DOMContentLoaded');\n"+body, out)
+}
+
+// Query pickers open on the saved value; one that isn't in the list goes to Other.
+func TestQueryPickerLoad(t *testing.T) {
+	var got []string
+	runRecordPage(t, `
+var pickers = [picker('6101', 'b', 'list'), picker('6102', 'x', 'list'), picker('6103', 'a,c', 'multi'), picker('6104', 'a,x', 'multi')];
+`, `
+await settle();
+process.stdout.write(JSON.stringify(pickers.map(shown)));`, &got)
+	if strings.Join(got, "|") != "b:b:|x:__other__:x|a,c:a+c:|a,x:a+__other__:x" {
+		t.Errorf("pickers: %q", got)
+	}
+}
+
+// Restore refreshes the P/F badges of inputs and selects (#611).
+func TestRestoreDraftRefreshesBadges(t *testing.T) {
+	var got struct{ Before, After []string }
+	runRecordPage(t, `
+plain('6101', '');
+step('6102', node('select', {name: 'result_6102', dataset: {pfTarget: 'pf-6102', pfType: 'filled'}}, [node('option', {value: ''}), node('option', {value: 'OK'})]));
+draft({result_6101: '9', result_6102: 'OK'});
+`, `
+function badges() { return ['6101', '6102'].map(badge); }
+await settle();
+var out = {Before: badges()};
+restore.emit('click', {}); await settle();
+out.After = badges();
+process.stdout.write(JSON.stringify(out));`, &got)
+	if strings.Join(got.Before, "|") != "MISSING|MISSING" || strings.Join(got.After, "|") != "PASS|PASS" {
+		t.Errorf("badges: %+v", got)
+	}
+}
+
+// Restore shows the restored value in query pickers, also when they were still loading (#611).
+func TestRestoreDraftRebuildsPickers(t *testing.T) {
+	const setup = `
+var pickers = [picker('6101', '', 'list'), picker('6102', 'a', 'list'), picker('6103', 'a', 'multi')];
+draft({result_6101: 'b', result_6102: 'x', result_6103: 'b,c'});
+`
+	for name, body := range map[string]string{
+		"loaded": `await settle(); restore.emit('click', {}); await settle();`,
+		// The page's own loads answer last, after the ones the restore started.
+		"loading": `restore.emit('click', {}); await settle(); held.reverse().forEach(function (f) { f(); }); await settle();`,
+	} {
+		var got []string
+		hold := ""
+		if name == "loading" {
+			hold = "held = [];"
+		}
+		runRecordPage(t, setup+hold, body+`
+process.stdout.write(JSON.stringify(pickers.map(shown)));`, &got)
+		if strings.Join(got, "|") != "b:b:|x:__other__:x|b,c:b+c:" {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// A picker whose query fails keeps its value in the form, and an older response doesn't replace a newer one (#611).
+func TestQueryPickerReload(t *testing.T) {
+	const setup = `
+var pick = picker('6101', 'a', 'list');
+draft({result_6101: 'b'});
+`
+	var failed []string
+	runRecordPage(t, setup, `
+function posted() { var el = pick.querySelector('[name="result_6101"]'); return (el ? el.value : 'none') + ':' + pick.kids[pick.kids.length - 1].textContent; }
+await settle();
+var rows = queries['query:6101'];
+delete queries['query:6101'];
+restore.emit('click', {}); await settle();
+var out = [posted()];
+queries['query:6101'] = rows;
+restore.emit('click', {}); await settle();
+out.push(shown(pick));
+process.stdout.write(JSON.stringify(out));`, &failed)
+	if strings.Join(failed, "|") != "b:query failed|b:b:" {
+		t.Errorf("failed reload: %q", failed)
+	}
+
+	var stale string
+	runRecordPage(t, setup, `
+await settle();
+queries['query:new'] = {result_type: 'list', rows: [{value: 'n'}]};
+resolved['6101'] = {spec_nom: 'query:new', spec_min: '', spec_max: '', default_result: ''};
+held = [];
+restore.emit('click', {}); await settle();
+held.reverse().forEach(function (f) { f(); }); await settle();
+process.stdout.write(JSON.stringify(shown(pick)));`, &stale)
+	if stale != "b:__other__:b" {
+		t.Errorf("stale response: %q", stale)
+	}
+}
+
+// A restored manual override isn't replaced by the step's computed default (#611).
+func TestRestoreDraftKeepsOverride(t *testing.T) {
+	var got struct {
+		Before, After, Computed string
+		ReadOnly                bool
+	}
+	runRecordPage(t, `
+var over = plain('6101', '5', {formula: ''}), same = plain('6102', '5', {formula: ''});
+['6101', '6102'].forEach(function (id) { resolved[id] = {spec_nom: '', spec_min: '1', spec_max: '10', default_result: '5'}; });
+draft({result_6101: '7', result_6102: '5'});
+`, `
+await settle();
+var out = {Before: over.value};
+restore.emit('click', {}); await settle();
+fire('input', {target: same}); await settle(); // a later edit resolves again
+out.After = over.value; out.Computed = same.value; out.ReadOnly = same.readOnly && !over.readOnly;
+process.stdout.write(JSON.stringify(out));`, &got)
+	if got.Before != "5" || got.After != "7" || got.Computed != "5" || !got.ReadOnly {
+		t.Errorf("override: %+v", got)
+	}
+}
+
+// A pasted or uploaded result file updates the attach step's badge (#611).
+func TestAttachResultUpdatesBadge(t *testing.T) {
+	var got []string
+	runRecordPage(t, `
+step('6101', node('input', {type: 'hidden', name: 'result_6101', dataset: {pfTarget: 'pf-6101', pfType: 'attach'}}));
+`, `
+await settle();
+var out = [badge('6101')];
+applyPastedResultImage(node('div', {dataset: {resultInput: 'result_6101', partNumber: 'PN'}}), 'a.png');
+out.push(badge('6101'));
+process.stdout.write(JSON.stringify(out));`, &got)
+	if strings.Join(got, "|") != "MISSING|PASS" {
+		t.Errorf("badge: %q", got)
 	}
 }
 
