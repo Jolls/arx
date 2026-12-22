@@ -125,7 +125,7 @@ process.stdout.write(JSON.stringify({Written: written, Feedback: feedback, Delay
 // The pages wire their copy buttons by these ids/calls; pin them so the extraction can't drop one.
 func TestCopySites_PagesKeepCallers(t *testing.T) {
 	pages := map[string][]string{
-		"templates/parts/part_build_cost.html": {`copyTableTSV('build-cost-table', 'copy-build-cost'`},
+		"static/parts/build_cost.js":           {`copyTableTSV('build-cost-table', 'copy-build-cost'`},
 		"templates/pos/po_detail.html":         {`id="copy-bulk-order-btn"`, `copyBulkOrderList('po-line-items-table', 'copy-bulk-order-btn'`},
 		"templates/records/test_report.html": {`id="copy-report"`, "window.currentFilteredRows",
 			`['Serial Number', 'Part Number', 'Record Date', 'Result Date', 'Result', 'P/F', 'Comment']`,
@@ -134,7 +134,7 @@ func TestCopySites_PagesKeepCallers(t *testing.T) {
 		"templates/shared/local_dir.html": {`id="dir-path"`, "Copy Path"},
 	}
 	for path, wants := range pages {
-		src := readTemplate(t, path)
+		src := readPageSource(t, path)
 		for _, w := range wants {
 			if !strings.Contains(src, w) {
 				t.Errorf("%s: missing %s", path, w)

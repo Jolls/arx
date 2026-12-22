@@ -333,3 +333,49 @@ process.stdout.write(JSON.stringify({Empty: empty.value, Kept: kept.value, Pack:
 		t.Errorf("price form: %+v", got)
 	}
 }
+
+// The build page script marks short components from the build quantity (#571).
+func TestBuildScript(t *testing.T) {
+	requireTemplate(t, "templates/parts/part_build.html", "data-build-form", `src="/static/parts/build.js?v={{.AppVersion}}"`)
+	var got struct {
+		Required, Cleared string
+		Short, After      bool
+	}
+	runStaticJS(t, partsJSPrelude+`
+var req = {textContent: ''}, onHand = fakeEl(null), input;
+var tr = {getAttribute: function (a) { return a === 'data-qty-per' ? '2' : '5'; },
+  querySelector: function (s) { return s === '.build-required' ? req : onHand; }};
+var qty = fakeEl('build-qty', {value: '3', addEventListener: function (type, fn) { input = fn; }});
+document.querySelectorAll = function (s) { return s === '#build-components tbody tr' ? [tr] : []; };
+`, []string{"static/parts/build.js"}, `
+fire('DOMContentLoaded');
+if (input) input();
+var out = {Required: req.textContent, Short: onHand.classList.contains('text-danger')};
+qty.value = ''; if (input) input();
+out.Cleared = req.textContent; out.After = onHand.classList.contains('text-danger');
+process.stdout.write(JSON.stringify(out));`, &got)
+	if got.Required != "6.00" || !got.Short || got.Cleared != "—" || got.After {
+		t.Errorf("build: %+v", got)
+	}
+}
+
+// Build Cost copy and the New Part number hint load from static files (#571).
+func TestBuildCostAndNextNumberScripts(t *testing.T) {
+	requireTemplate(t, "templates/parts/part_build_cost.html", "data-build-cost-copy", `src="/static/parts/build_cost.js?v={{.AppVersion}}"`)
+	requireTemplate(t, "templates/parts/part_edit.html", "data-next-number", `src="/static/parts/next_number.js?v={{.AppVersion}}"`)
+	var got struct {
+		Args, Hint, URL string
+	}
+	runStaticJS(t, partsJSPrelude+`
+var args = '', url = '', hint = {textContent: ''};
+globalThis.copyTableTSV = function (table, btn, header) { args = table + '|' + btn + '|' + header.length; };
+document.querySelector = function (s) { return s === '[data-build-cost-copy]' ? {id: 'copy-build-cost'} : s === '[data-next-number]' ? hint : null; };
+globalThis.fetch = function (u) { url = u; return Promise.resolve({json: function () { return Promise.resolve({suggestion: '1234'}); }}); };
+`, []string{"static/parts/build_cost.js", "static/parts/next_number.js"}, `
+fire('DOMContentLoaded');
+await flush();
+process.stdout.write(JSON.stringify({Args: args, Hint: hint.textContent, URL: url}));`, &got)
+	if got.Args != "build-cost-table|copy-build-cost|7" || got.URL != "/api/parts/next-number" || got.Hint != "Next available base number: 1234" {
+		t.Errorf("got %+v", got)
+	}
+}
