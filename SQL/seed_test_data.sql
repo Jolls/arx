@@ -58,9 +58,10 @@ END $$;
     -- ============================================================
     -- 1. DELETE existing rows, children-first (schema/constraints/triggers stay).
     -- ============================================================
-    -- company rows must go before both contact (FK_company_default_contact) and
-    -- company_attachment (FK_company_primary_attachment) — company points AT both,
-    -- so deleting either first fails on a re-run once those columns are set.
+    -- company rows must go before contact (FK_company_default_contact): company points AT it,
+    -- so deleting contact first fails on a re-run once that column is set. company and
+    -- company_attachment reference each other, so company.primary_attachment_id is nulled
+    -- and the attachments go first (FK_company_attachment_company, #583).
     -- contact.company_id -> company.id (FK_contact_company, #735) makes company <-> contact
     -- a circular reference (company.default_contact -> contact.id already existed the other
     -- way) — null out contact.company_id first to break the cycle before either table's
@@ -91,8 +92,9 @@ END $$;
     DELETE FROM po_line;
     DELETE FROM purchase_order_history;
     DELETE FROM purchase_order;
-    DELETE FROM company;
+    UPDATE company SET primary_attachment_id = NULL;
     DELETE FROM company_attachment;
+    DELETE FROM company;
     DELETE FROM contact;
     DELETE FROM form_events;
     DELETE FROM form_row_history;

@@ -2,7 +2,7 @@
 # Prints the full Postgres schema + test seed + migration-ledger baseline as one SQL script, for a fresh database:
 #   bash SQL/build_schema.sh | psql "$DSN" -q -v ON_ERROR_STOP=1
 # Used by SQL/compose_init.sh (local container and the postgres-integration CI job, #19). FKs form cycles (company <-> contact,
-# part <-> part_attachment), so no per-file order works: tables load first with their
+# company <-> company_attachment, part <-> part_attachment), so no per-file order works: tables load first with their
 # single-line `ALTER TABLE ... FOREIGN KEY` statements held back, then all FKs, then
 # triggers and seed data. Inline REFERENCES only point at tables earlier in this list.
 set -euo pipefail

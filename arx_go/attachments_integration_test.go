@@ -1179,7 +1179,7 @@ func TestIntegration_SetPrimaryAttachment(t *testing.T) {
 		}
 		var attID int
 		defer func() {
-			_, _ = h.execContext(ctx, `DELETE FROM company_attachment WHERE supplier_attachment_id=$1`, attID)
+			deleteCompanyAttachmentRow(ctx, h, attID)
 			_, _ = h.execContext(ctx, `DELETE FROM company WHERE id=$1`, supplierID)
 		}()
 		if err := h.queryRowContext(ctx,
@@ -1604,4 +1604,54 @@ func TestIntegration_AttachmentBatchImport(t *testing.T) {
 			t.Errorf("want expired-batch error, got status %d", rec.Code)
 		}
 	})
+}
+
+// TestIntegration_CompanyAttachmentSupplierFK pins company_attachment.supplier_id as an
+// enforced foreign key (#583): no attachment for a missing company, and no deleting a
+// company out from under its attachments.
+func TestIntegration_CompanyAttachmentSupplierFK(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	link := "LOCAL:" + smokeUniq("itest-583-orphan")
+	defer smokeExec(ctx, h, `DELETE FROM company_attachment WHERE file_path=$1`, link)
+	_, err := h.execContext(ctx, `INSERT INTO company_attachment (supplier_id, file_path) VALUES ($1,$2)`, 999999999, link)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "fk_company_attachment_company") {
+		t.Errorf("insert for a missing company: err = %v, want fk_company_attachment_company violation", err)
+	}
+
+	supplierID, cleanupSupplier := seedSupplier(t, h, ctx)
+	defer cleanupSupplier()
+	defer smokeExec(ctx, h, `DELETE FROM company_attachment WHERE supplier_id=$1`, supplierID)
+	if _, err := h.execContext(ctx, `INSERT INTO company_attachment (supplier_id, file_path) VALUES ($1,$2)`, supplierID, link); err != nil {
+		t.Fatalf("seed company_attachment: %v", err)
+	}
+	_, err = h.execContext(ctx, `DELETE FROM company WHERE id=$1`, supplierID)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "fk_company_attachment_company") {
+		t.Errorf("delete of a company with an attachment: err = %v, want fk_company_attachment_company violation", err)
+	}
+}
+
+// A link posted to a supplier that does not exist is refused, not stored as an orphan (#583).
+func TestIntegration_SupplierAttachmentCreate_UnknownSupplier(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	const unknown = 999999999
+
+	link := "http://example.test/583-" + smokeUniq("x")
+	defer smokeExec(ctx, h, `DELETE FROM company_attachment WHERE file_path=$1`, link)
+
+	rec := httptest.NewRecorder()
+	h.SupplierAttachmentCreate(rec, withID(postForm(fmt.Sprintf("/supplier/%d/attachments", unknown),
+		url.Values{"file_path": {link}}), unknown))
+	if !strings.Contains(rec.Body.String(), "Error adding attachment") {
+		t.Errorf("status %d, body missing %q", rec.Code, "Error adding attachment")
+	}
+	var n int
+	if err := h.queryRowContext(ctx, `SELECT COUNT(*) FROM company_attachment WHERE file_path=$1`, link).Scan(&n); err != nil {
+		t.Fatalf("count rows: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("stored %d rows for a missing supplier, want 0", n)
+	}
 }
