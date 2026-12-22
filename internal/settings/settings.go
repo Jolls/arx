@@ -210,6 +210,10 @@ func (s *Service) writeTableCSV(ctx context.Context, zw *zip.Writer, table strin
 		}
 	}
 
+	// Flush before checking rows.Err, so the entry keeps the rows read before a broken read.
 	cw.Flush()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	return cw.Error()
 }
