@@ -46,9 +46,9 @@
         <i class="bi bi-exclamation-triangle-fill me-1"></i>Schema mismatch: {{.SchemaMismatch}} — DB may need migration.
     </div>
     {{end}}
-    <div id="whats-new-banner" class="alert alert-info rounded-0 mb-0 py-2 px-4 d-flex justify-content-between align-items-center" style="display:none !important;" role="alert">
+    <div id="whats-new-banner" class="alert alert-info rounded-0 mb-0 py-2 px-4 d-flex justify-content-between align-items-center" style="display:none !important;" role="alert" data-whats-new="{{.AppVersion}}">
         <span><i class="bi bi-stars me-1"></i>What&#39;s new in Arx &mdash; <a href="/whats-new" class="alert-link">See release notes</a></span>
-        <button type="button" class="btn-close btn-sm" onclick="dismissWhatsNew('{{.AppVersion}}')" aria-label="Dismiss"></button>
+        <button type="button" class="btn-close btn-sm" data-whats-new-dismiss aria-label="Dismiss"></button>
     </div>
     <main class="container-fluid px-2 px-sm-4">
         {{template "content" .}}
@@ -73,28 +73,8 @@
     <script src="/static/shared/typeahead.js?v={{.AppVersion}}"></script>
     <script src="/static/shared/confirm.js?v={{.AppVersion}}"></script>
     {{if .ExtraScript}}<script src="{{.ExtraScript}}?v={{.AppVersion}}"></script>{{end}}
-    <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function(el) {
-            new bootstrap.Tooltip(el);
-        });
-        document.querySelectorAll('[data-bs-toggle="popover"]').forEach(function(el) {
-            new bootstrap.Popover(el);
-        });
-    });
-    (function() {
-        var v = "{{.AppVersion}}";
-        if (v && localStorage.getItem("whats_new_seen") !== v) {
-            var el = document.getElementById("whats-new-banner");
-            if (el) el.style.setProperty("display", "flex", "important");
-        }
-    })();
-    function dismissWhatsNew(v) {
-        localStorage.setItem("whats_new_seen", v);
-        var el = document.getElementById("whats-new-banner");
-        if (el) el.style.setProperty("display", "none", "important");
-    }
-    </script>
+    <script src="/static/shared/popovers.js?v={{.AppVersion}}"></script>
+    <script src="/static/shared/whats-new.js?v={{.AppVersion}}"></script>
 </body>
 </html>
 {{end}}
@@ -103,7 +83,7 @@
 
 {{define "search_help_content"}}<ul class='mb-0 ps-3'><li>Always a substring match</li><li><code>*</code> any run of characters, e.g. <code>motor*12</code></li><li><code>?</code>, <code>%</code> and <code>_</code> match themselves (literal)</li></ul>{{end}}
 
-{{define "filter_help_btn"}}<button type="button" onclick="event.stopPropagation()" class="btn btn-link p-0 text-reset flex-shrink-0" data-bs-toggle="popover" data-bs-html="true" data-bs-trigger="focus" data-bs-container="body" data-bs-placement="bottom" data-bs-title="Filter help" data-bs-content="{{template "filter_help_content"}}" aria-label="Filter help"><i class="bi bi-info-circle"></i></button>{{end}}
+{{define "filter_help_btn"}}<button type="button" data-help-btn class="btn btn-link p-0 text-reset flex-shrink-0" data-bs-toggle="popover" data-bs-html="true" data-bs-trigger="focus" data-bs-container="body" data-bs-placement="bottom" data-bs-title="Filter help" data-bs-content="{{template "filter_help_content"}}" aria-label="Filter help"><i class="bi bi-info-circle"></i></button>{{end}}
 
 {{/* filter_row — the <tr class="filter-row"> of a list table. Argument: (filterRow "name" [dyn]); columns are defined in filter_cols.go. */}}
 {{define "filter_row"}}<tr class="filter-row">
@@ -116,4 +96,4 @@
 {{- end}}</th>
 {{- end}}</tr>{{end}}
 
-{{define "search_help_btn"}}<button type="button" onclick="event.stopPropagation()" class="btn btn-link p-0 text-reset flex-shrink-0" data-bs-toggle="popover" data-bs-html="true" data-bs-trigger="focus" data-bs-container="body" data-bs-placement="bottom" data-bs-title="Search help" data-bs-content="{{template "search_help_content"}}" aria-label="Search help"><i class="bi bi-info-circle"></i></button>{{end}}
+{{define "search_help_btn"}}<button type="button" data-help-btn class="btn btn-link p-0 text-reset flex-shrink-0" data-bs-toggle="popover" data-bs-html="true" data-bs-trigger="focus" data-bs-container="body" data-bs-placement="bottom" data-bs-title="Search help" data-bs-content="{{template "search_help_content"}}" aria-label="Search help"><i class="bi bi-info-circle"></i></button>{{end}}
