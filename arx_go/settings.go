@@ -5,8 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
-	"encoding/csv"
-	"fmt"
 	"io"
 	"log"
 	"maps"
@@ -859,25 +857,10 @@ func (h *Handler) SettingsBackup(w http.ResponseWriter, r *http.Request) {
 	zw := zip.NewWriter(w)
 	defer zw.Close()
 
-	for _, tbl := range settings.BackupTables {
-		if err := h.writeTableCSV(r, zw, tbl, nil); err != nil {
-			log.Printf("backup: error exporting %s: %v", tbl, err)
-		}
-	}
-	if err := h.writeTableCSV(r, zw, settings.BackupUsers, nil, "password_hash"); err != nil {
-		log.Printf("backup: error exporting %s: %v", settings.BackupUsers, err)
-	}
-	// app_config is key/value, so its credential rows can't be dropped by column
-	// exclusion the way users.password_hash is — they need a row filter (#104).
-	if err := h.writeTableCSV(r, zw, settings.BackupAppConfig, skipAppConfigSecret); err != nil {
-		log.Printf("backup: error exporting %s: %v", settings.BackupAppConfig, err)
+	if err := settings.New(handlerDB{h}).WriteBackup(r.Context(), zw); err != nil {
+		log.Printf("backup: %v", err)
 	}
 }
-
-// appConfigSecretPrefix marks an app_config key as a shop-wide credential. Any key
-// starting with it is excluded from the backup (#119); name new credential keys
-// with it.
-const appConfigSecretPrefix = "secret_"
 
 // app_config keys written by the handlers in this file. digikeyClientSecretKey,
 // partNumberingKey and numberingDocKey are declared next to the code that owns them.
@@ -889,114 +872,7 @@ const (
 // digikeyClientSecretKey is the app_config key the DigiKey OAuth client secret is
 // stored under. Note this is the storage key, not the form field of the same name
 // in SettingsDigiKeySave.
-const digikeyClientSecretKey = appConfigSecretPrefix + "digikey_client"
-
-// rowFilter reports whether a row should be omitted from the export. It receives
-// the row's columns keyed by lowercased column name.
-type rowFilter func(row map[string]string) bool
-
-// skipAppConfigSecret drops app_config's credential rows from the backup, the same
-// way writeTableCSV's excludeCols drops users.password_hash: a backup is a copy of
-// shop data, not a credential store, and these values are re-enterable in Settings
-// (#104). Named rather than inline so the exclusion is testable without a live DB.
-//
-// Matches by appConfigSecretPrefix, so a new shop-wide credential is excluded just
-// by being named with it — no edit here needed (#119).
-func skipAppConfigSecret(row map[string]string) bool {
-	return strings.HasPrefix(strings.ToLower(row["setting_key"]), appConfigSecretPrefix)
-}
-
-// cellText renders a scanned column value for rowFilter matching. []byte is
-// handled explicitly: a driver that returns a varchar as bytes would otherwise
-// render via %v as "[100 105 ...]", skipAppConfigSecret would fail to match, and
-// the backup would silently carry the credential it is meant to drop (#104).
-func cellText(v any) string {
-	if b, ok := v.([]byte); ok {
-		return string(b)
-	}
-	return fmt.Sprintf("%v", v)
-}
-
-func (h *Handler) writeTableCSV(r *http.Request, zw *zip.Writer, table string, skipRow rowFilter, excludeCols ...string) error {
-	rows, err := settings.New(handlerDB{h}).QueryTable(r.Context(), table)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	cols, err := rows.Columns()
-	if err != nil {
-		return err
-	}
-
-	// Match exclusions case-insensitively: Postgres folds unquoted mixed-case
-	// columns to lowercase, so rows.Columns() casing can differ from the exclude
-	// keys (e.g. password_hash) by engine. Normalizing both keeps the exclusion
-	// robust regardless of which engine's casing convention is in play.
-	excluded := make(map[string]bool, len(excludeCols))
-	for _, c := range excludeCols {
-		excluded[strings.ToLower(c)] = true
-	}
-
-	// Build index map of columns to include.
-	include := make([]int, 0, len(cols))
-	filteredCols := make([]string, 0, len(cols))
-	for i, c := range cols {
-		if !excluded[strings.ToLower(c)] {
-			include = append(include, i)
-			filteredCols = append(filteredCols, c)
-		}
-	}
-
-	fw, err := zw.Create(table + ".csv")
-	if err != nil {
-		return err
-	}
-
-	cw := csv.NewWriter(fw)
-	if err := cw.Write(filteredCols); err != nil {
-		return err
-	}
-
-	vals := make([]any, len(cols))
-	ptrs := make([]any, len(cols))
-	for i := range vals {
-		ptrs[i] = &vals[i]
-	}
-
-	for rows.Next() {
-		if err := rows.Scan(ptrs...); err != nil {
-			return err
-		}
-		// Only pay for the keyed copy when a filter actually wants it — the
-		// other tables in the backup pass nil.
-		if skipRow != nil {
-			keyed := make(map[string]string, len(cols))
-			for i, c := range cols {
-				if vals[i] != nil {
-					keyed[strings.ToLower(c)] = cellText(vals[i])
-				}
-			}
-			if skipRow(keyed) {
-				continue
-			}
-		}
-		row := make([]string, len(include))
-		for j, i := range include {
-			if vals[i] == nil {
-				row[j] = ""
-			} else {
-				row[j] = cellText(vals[i])
-			}
-		}
-		if err := cw.Write(row); err != nil {
-			return err
-		}
-	}
-
-	cw.Flush()
-	return cw.Error()
-}
+const digikeyClientSecretKey = settings.SecretKeyPrefix + "digikey_client"
 
 // APIBrowseFolder opens a native Windows folder-picker dialog and returns
 // the selected path as JSON. Used by the Settings page browse buttons.

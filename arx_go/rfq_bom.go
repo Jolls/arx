@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"fmt"
 	"net/http"
 	"slices"
@@ -20,15 +19,16 @@ import (
 
 // rfqPart is the per-part data the RFQ planner needs.
 type rfqPart struct {
-	ID          int
-	PartNumber  string
-	Description string
-	Revision    string
-	Category    string
-	Stock       decimal.Decimal
-	ReorderMin  *decimal.Decimal
-	SupplierID  sql.NullInt64
-	HasBOM      bool
+	ID           int
+	PartNumber   string
+	Description  string
+	Revision     string
+	Category     string
+	Stock        decimal.Decimal
+	ReorderMin   *decimal.Decimal
+	SupplierID   *int
+	SupplierName string
+	HasBOM       bool
 }
 
 type bomEdge struct {
@@ -55,12 +55,9 @@ type rfqPlan struct {
 	Unsupplied []rfqLine // need purchasing but have no default supplier
 }
 
-// planRFQLines flattens the BOM below root for n assemblies. Needs are summed
-// across every path before netting, so a part used in several places is netted
-// against stock once; non-purchased sub-assemblies are netted before exploding.
-// Parts are visited parents-first (reverse DFS post-order) so each part's total
-// need is final before it's netted. A BOM cycle is an error.
-func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, byID map[int]rfqPart, purchased func(category string) bool) ([]rfqLine, error) {
+// bomPostOrder returns the parts reachable from root, each after all of its
+// components (DFS post-order). A BOM cycle is an error.
+func bomPostOrder(root int, edges map[int][]bomEdge, byID map[int]rfqPart) ([]int, error) {
 	const (
 		visiting = 1
 		done     = 2
@@ -89,6 +86,19 @@ func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, byID map
 		return nil
 	}
 	if err := visit(root); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+// planRFQLines flattens the BOM below root for n assemblies. Needs are summed
+// across every path before netting, so a part used in several places is netted
+// against stock once; non-purchased sub-assemblies are netted before exploding.
+// Parts are visited parents-first (reverse DFS post-order) so each part's total
+// need is final before it's netted. A BOM cycle is an error.
+func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, byID map[int]rfqPart, purchased func(category string) bool) ([]rfqLine, error) {
+	order, err := bomPostOrder(root, edges, byID)
+	if err != nil {
 		return nil, err
 	}
 
@@ -132,34 +142,24 @@ func (h *Handler) isPurchasedCategory(code string) bool {
 }
 
 // loadRFQGraph loads the BOM edges below root and the part data of every
-// component. Purchased parts are leaves: their own BOMs are never loaded.
+// component. Purchased parts are leaves: their own BOMs are never followed.
 func (h *Handler) loadRFQGraph(ctx context.Context, root int) (map[int][]bomEdge, map[int]rfqPart, error) {
-	edges := map[int][]bomEdge{}
+	comps, err := h.parts().ListBOMGraph(ctx, root)
+	if err != nil {
+		return nil, nil, err
+	}
 	byID := map[int]rfqPart{}
-	queue := []int{root}
-	loaded := map[int]bool{root: true}
-	svc := h.parts()
-	for len(queue) > 0 {
-		id := queue[0]
-		queue = queue[1:]
-		comps, err := svc.ListBOMComponents(ctx, id)
-		if err != nil {
-			return nil, nil, err
+	for _, c := range comps {
+		byID[c.ID] = rfqPart{ID: c.ID, PartNumber: c.PartNumber, Description: c.Description, Revision: c.Revision,
+			Category: c.Category, Stock: c.Stock, ReorderMin: c.ReorderMin, SupplierID: c.SupplierID,
+			SupplierName: c.SupplierName, HasBOM: c.HasBOM}
+	}
+	edges := map[int][]bomEdge{}
+	for _, c := range comps {
+		if c.ParentID != root && h.isPurchasedCategory(byID[c.ParentID].Category) {
+			continue
 		}
-		for _, c := range comps {
-			p := rfqPart{ID: c.ID, PartNumber: c.PartNumber, Description: c.Description, Revision: c.Revision,
-				Category: c.Category, Stock: c.Stock, HasBOM: c.HasBOM}
-			p.ReorderMin = c.ReorderMin
-			if c.SupplierID != nil {
-				p.SupplierID = sql.NullInt64{Int64: int64(*c.SupplierID), Valid: true}
-			}
-			byID[p.ID] = p
-			edges[id] = append(edges[id], bomEdge{child: p.ID, qty: c.Qty})
-			if p.HasBOM && !h.isPurchasedCategory(p.Category) && !loaded[p.ID] {
-				loaded[p.ID] = true
-				queue = append(queue, p.ID)
-			}
-		}
+		edges[c.ParentID] = append(edges[c.ParentID], bomEdge{child: c.ID, qty: c.Qty})
 	}
 	return edges, byID, nil
 }
@@ -178,18 +178,15 @@ func (h *Handler) buildRFQPlan(ctx context.Context, root int, n decimal.Decimal)
 	var plan rfqPlan
 	bySupplier := map[int]*rfqSupplierGroup{}
 	for _, l := range lines {
-		if !l.Part.SupplierID.Valid {
+		if l.Part.SupplierID == nil {
 			plan.Unsupplied = append(plan.Unsupplied, l)
 			continue
 		}
-		sid := int(l.Part.SupplierID.Int64)
+		sid := *l.Part.SupplierID
 		g := bySupplier[sid]
 		if g == nil {
-			g = &rfqSupplierGroup{SupplierID: sid}
+			g = &rfqSupplierGroup{SupplierID: sid, SupplierName: l.Part.SupplierName}
 			bySupplier[sid] = g
-			if name, err := h.purchasing().GetSupplierName(ctx, sid); err == nil {
-				g.SupplierName = name
-			}
 		}
 		g.Lines = append(g.Lines, l)
 	}

@@ -957,65 +957,6 @@ func (q *Queries) ListActivePrices(ctx context.Context, partID int) ([]ListActiv
 	return items, nil
 }
 
-const listBOMComponents = `-- name: ListBOMComponents :many
-SELECT pn.id, pl.qty, pn.part_number, pn.description,
-       pn.revision, COALESCE(pn.category, '') AS category,
-       pn.stock_on_hand, pn.reorder_min, pn.default_supplier_id,
-       EXISTS(SELECT 1 FROM bom c WHERE c.parent_part_id = pn.id) AS has_bom
-FROM bom pl
-JOIN part pn ON pl.component_part_id = pn.id
-WHERE pl.parent_part_id = $1
-`
-
-type ListBOMComponentsRow struct {
-	ID                int
-	Qty               decimal.Decimal
-	PartNumber        string
-	Description       string
-	Revision          string
-	Category          string
-	StockOnHand       decimal.Decimal
-	ReorderMin        *decimal.Decimal
-	DefaultSupplierID *int
-	HasBom            bool
-}
-
-// ListBOMComponents is one BOM level below a parent: each component's part data and whether it
-// has its own BOM (the RFQ planner, #99).
-func (q *Queries) ListBOMComponents(ctx context.Context, parentPartID int) ([]ListBOMComponentsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listBOMComponents, parentPartID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListBOMComponentsRow
-	for rows.Next() {
-		var i ListBOMComponentsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Qty,
-			&i.PartNumber,
-			&i.Description,
-			&i.Revision,
-			&i.Category,
-			&i.StockOnHand,
-			&i.ReorderMin,
-			&i.DefaultSupplierID,
-			&i.HasBom,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listBOMEdges = `-- name: ListBOMEdges :many
 SELECT pl.id, pl.line_number, pl.qty, pl.component_part_id,
        pn.part_number, pn.description
@@ -1052,6 +993,78 @@ func (q *Queries) ListBOMEdges(ctx context.Context, parentPartID int) ([]ListBOM
 			&i.ComponentPartID,
 			&i.PartNumber,
 			&i.Description,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBOMGraph = `-- name: ListBOMGraph :many
+WITH RECURSIVE tree(part_id) AS (
+    SELECT $1::int
+    UNION
+    SELECT b.component_part_id FROM bom b JOIN tree t ON b.parent_part_id = t.part_id
+)
+SELECT pl.parent_part_id, pn.id, pl.qty, pn.part_number, pn.description,
+       pn.revision, COALESCE(pn.category, '') AS category,
+       pn.stock_on_hand, pn.reorder_min, pn.default_supplier_id,
+       COALESCE(dc.name, '') AS default_supplier_name,
+       EXISTS(SELECT 1 FROM bom c WHERE c.parent_part_id = pn.id) AS has_bom
+FROM bom pl
+JOIN part pn ON pl.component_part_id = pn.id
+LEFT JOIN company dc ON dc.id = pn.default_supplier_id
+WHERE pl.parent_part_id IN (SELECT part_id FROM tree)
+ORDER BY pl.parent_part_id, pl.line_number, pl.id
+`
+
+type ListBOMGraphRow struct {
+	ParentPartID        int
+	ID                  int
+	Qty                 decimal.Decimal
+	PartNumber          string
+	Description         string
+	Revision            string
+	Category            string
+	StockOnHand         decimal.Decimal
+	ReorderMin          *decimal.Decimal
+	DefaultSupplierID   *int
+	DefaultSupplierName string
+	HasBom              bool
+}
+
+// ListBOMGraph is every BOM line reachable from root_id, with each component's part data, whether
+// it has its own BOM and its default supplier's name (the RFQ planner, #99). UNION expands each
+// part once, so a cyclic BOM terminates; the planner reports the cycle.
+func (q *Queries) ListBOMGraph(ctx context.Context, rootID int) ([]ListBOMGraphRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBOMGraph, rootID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBOMGraphRow
+	for rows.Next() {
+		var i ListBOMGraphRow
+		if err := rows.Scan(
+			&i.ParentPartID,
+			&i.ID,
+			&i.Qty,
+			&i.PartNumber,
+			&i.Description,
+			&i.Revision,
+			&i.Category,
+			&i.StockOnHand,
+			&i.ReorderMin,
+			&i.DefaultSupplierID,
+			&i.DefaultSupplierName,
+			&i.HasBom,
 		); err != nil {
 			return nil, err
 		}

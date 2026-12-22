@@ -130,7 +130,7 @@ func routeBudgets(h *Handler) []routeBudget {
 		row("part BOM edit", "/part/{id}/bom/edit", h.PartBOMEdit, "/part/3005/bom/edit", "ASM-1001", 3),
 		row("part BOM CSV", "/part/{id}/bom/export.csv", h.BOMExportCSV, "/part/3005/bom/export.csv", "BUY-1001", 2),
 		row("create RFQs, form", "/part/{id}/create-rfqs", h.PartCreateRFQs, "/part/3005/create-rfqs", "ASM-1001", 1),
-		row("create RFQs, with plan", "/part/{id}/create-rfqs", h.PartCreateRFQs, "/part/3005/create-rfqs?n=10", "ASM-1001", 5),
+		row("create RFQs, with plan", "/part/{id}/create-rfqs", h.PartCreateRFQs, "/part/3005/create-rfqs?n=10", "ASM-1001", 2),
 		row("attachment where-used", "/attachments/where-used", h.AttachmentWhereUsed, "/attachments/where-used?file=https%3A%2F%2Fexample.com%2Fdatasheets%2Fm3x8-shcs.pdf", "m3x8-shcs.pdf", 1),
 		row("attachment name", "/api/part/{id}/attachment-name", h.APIPartAttachmentName, "/api/part/3005/attachment-name?rev=A&category=Datasheet&ext=pdf", "ASM-1001", 1),
 		row("part records rows", "/api/part/{id}/records/rows", h.PartRecordsRows, "/api/part/3004/records/rows", "7001", 1),

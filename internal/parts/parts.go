@@ -84,6 +84,7 @@ type PartPrice struct {
 
 // BOMComponent is one bom line below a parent, with the component's part data.
 type BOMComponent struct {
+	ParentID    int
 	ID          int
 	Qty         decimal.Decimal
 	PartNumber  string
@@ -93,7 +94,9 @@ type BOMComponent struct {
 	Stock       decimal.Decimal
 	ReorderMin  *decimal.Decimal
 	SupplierID  *int
-	HasBOM      bool
+	// SupplierName is the default supplier's name, "" without one.
+	SupplierName string
+	HasBOM       bool
 }
 
 // ListedPart is one part row of the /parts grid and CSV export; NULL text
@@ -496,17 +499,18 @@ func (s *Service) ImportMfgPart(ctx context.Context, partID, mfgID int, mfgPartN
 	return s.q.ImportMfgPart(ctx, dbq.ImportMfgPartParams{PartID: partID, MfgID: mfgID, MfgPartNumber: mfgPartNumber})
 }
 
-// ListBOMComponents returns the components one BOM level below parentID.
-func (s *Service) ListBOMComponents(ctx context.Context, parentID int) ([]BOMComponent, error) {
-	rows, err := s.q.ListBOMComponents(ctx, parentID)
+// ListBOMGraph returns every BOM line reachable from rootID, each parent's lines in line order.
+func (s *Service) ListBOMGraph(ctx context.Context, rootID int) ([]BOMComponent, error) {
+	rows, err := s.q.ListBOMGraph(ctx, rootID)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]BOMComponent, len(rows))
 	for i, r := range rows {
-		out[i] = BOMComponent{ID: r.ID, Qty: r.Qty, PartNumber: r.PartNumber, Description: r.Description,
-			Revision: r.Revision, Category: r.Category, Stock: r.StockOnHand, ReorderMin: r.ReorderMin,
-			SupplierID: r.DefaultSupplierID, HasBOM: r.HasBom}
+		out[i] = BOMComponent{ParentID: r.ParentPartID, ID: r.ID, Qty: r.Qty, PartNumber: r.PartNumber,
+			Description: r.Description, Revision: r.Revision, Category: r.Category, Stock: r.StockOnHand,
+			ReorderMin: r.ReorderMin, SupplierID: r.DefaultSupplierID, SupplierName: r.DefaultSupplierName,
+			HasBOM: r.HasBom}
 	}
 	return out, nil
 }

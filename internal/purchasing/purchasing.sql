@@ -26,9 +26,6 @@ WHERE su.id = $1;
 -- name: GetSupplierCode :one
 SELECT COALESCE(supplier_code, '') AS supplier_code FROM company WHERE id = $1;
 
--- name: GetSupplierName :one
-SELECT name FROM company WHERE id = $1;
-
 -- name: GetSupplierContactDefault :one
 -- The supplier's name and default contact id, without GetSupplier's contact join.
 SELECT name, default_contact FROM company WHERE id = $1;
