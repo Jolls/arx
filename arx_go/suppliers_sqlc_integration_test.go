@@ -366,7 +366,7 @@ func TestIntegration_SupplierSQLC_POBulkOrderOptions(t *testing.T) {
 	h.PODetail(rec, withPath(httptest.NewRequest(http.MethodGet, "/po/"+f.PO["d1"], nil), "id", f.PO["d1"]))
 	assertStatus(t, "PODetail", rec, http.StatusOK)
 	body := rec.Body.String()
-	for _, want := range []string{`'copy-bulk-order-btn', 'tab')`, `data-bulk-pn="VPN-Q"`} {
+	for _, want := range []string{`data-bulk-order-delimiter="tab"`, `data-bulk-pn="VPN-Q"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("PODetail missing %q", want)
 		}
@@ -377,7 +377,7 @@ func TestIntegration_SupplierSQLC_POBulkOrderOptions(t *testing.T) {
 	rec = httptest.NewRecorder()
 	h.PODetail(rec, withPath(httptest.NewRequest(http.MethodGet, "/po/"+number, nil), "id", number))
 	assertStatus(t, "PODetail 1001", rec, http.StatusOK)
-	if !strings.Contains(rec.Body.String(), `'copy-bulk-order-btn', 'comma')`) {
+	if !strings.Contains(rec.Body.String(), `data-bulk-order-delimiter="comma"`) {
 		t.Errorf("PODetail for 1001: default comma delimiter missing")
 	}
 }
