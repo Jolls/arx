@@ -98,3 +98,20 @@ process.stdout.write(JSON.stringify({Asked: asked, Refused: refused, Accepted: a
 		t.Errorf("confirm on submit: %+v", got)
 	}
 }
+
+// Server-rendered tables opt in to column sort with data-table-sort (#571).
+func TestTableSortBinding(t *testing.T) {
+	for _, page := range []string{"part_bom", "part_lots"} {
+		requireTemplate(t, "templates/parts/"+page+".html", `data-table-sort`, `<th`)
+	}
+	var got int
+	runStaticJS(t, partsJSPrelude, []string{"static/table-sort.js"}, `
+var sorted = [];
+sortTable = function (th) { sorted.push(th); };
+click('table[data-table-sort] th.sortable', {});
+click('th.sortable', {});
+process.stdout.write(JSON.stringify(sorted.length));`, &got)
+	if got != 1 {
+		t.Errorf("sortTable calls = %d, want 1", got)
+	}
+}

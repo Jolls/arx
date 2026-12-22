@@ -1,5 +1,9 @@
 // Shared client-side column sort for server-rendered tables.
-// Headers wire up via onclick="sortTable(this)" (PM and TR templates).
+// A table opts in with data-table-sort; its th.sortable headers then sort on click.
+document.addEventListener('click', function(e) {
+    var th = e.target.closest('table[data-table-sort] th.sortable');
+    if (th) sortTable(th);
+});
 function sortTable(th) {
     var sortedTable = th.closest('table');
     if (sortedTable.dataset.tree && window.Tree) Tree.collapseAll(sortedTable);
