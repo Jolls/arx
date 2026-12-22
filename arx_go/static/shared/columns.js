@@ -134,7 +134,7 @@ function initColumnOrder() {
     colWidthsBar.addEventListener('click', () => resetColWidths());
     // Join the page's existing button row (right side of the toolbar above the table);
     // pages without one get the button on its own right-aligned line.
-    const wrapper = table.closest('.table-wrapper, .table-responsive-sm') || table;
+    const wrapper = table.closest('.table-responsive, .table-responsive-sm') || table;
     const toolbar = wrapper.previousElementSibling;
     if (toolbar && toolbar.matches('.justify-content-between') && toolbar.children.length > 1) {
         let group = toolbar.lastElementChild;
@@ -298,11 +298,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function applyState() {
       table.querySelectorAll('[data-col]').forEach(function (el) {
-        el.classList.remove('col-hidden')
+        el.classList.remove('d-none')
       })
       hidden.forEach(function (key) {
         table.querySelectorAll('[data-col="' + key + '"]').forEach(function (el) {
-          el.classList.add('col-hidden')
+          el.classList.add('d-none')
         })
       })
       container.querySelectorAll('input[data-toggle-col]').forEach(function (cb) {

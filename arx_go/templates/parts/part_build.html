@@ -40,7 +40,7 @@
                 {{if .Components}}
                 <div style="flex-basis:100%; width:100%;" class="mt-2">
                     <label class="form-label mb-1" style="font-size:0.8em;">Components consumed</label>
-                    <div class="table-wrapper">
+                    <div class="table-responsive">
                         <table class="table table-bordered table-sm mb-0" id="build-components" data-build-form>
                             <thead class="table-light">
                                 <tr>
@@ -108,7 +108,7 @@
 
     {{/* ── Build history ─────────────────────────────────────── */}}
     {{if .Builds}}
-    <div class="table-wrapper">
+    <div class="table-responsive">
         <table class="table table-bordered table-hover table-sm">
             <thead class="table-dark">
                 <tr>

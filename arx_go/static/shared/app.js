@@ -19,7 +19,7 @@ function fetchJSON(url) {
 }
 
 // Dropdown menus (e.g. row-action kebabs) default to Popper's 'absolute'
-// strategy, which is clipped by any scrollable ancestor — .table-wrapper's
+// strategy, which is clipped by any scrollable ancestor — .table-responsive's
 // overflow-x:auto clips rows near the bottom of a table. 'fixed' strategy
 // positions relative to the viewport instead, escaping that clipping.
 function useFixedDropdownStrategy(root = document) {
@@ -30,3 +30,8 @@ function useFixedDropdownStrategy(root = document) {
     });
 }
 document.addEventListener('DOMContentLoaded', () => useFixedDropdownStrategy());
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => new bootstrap.Tooltip(el));
+    document.querySelectorAll('[data-bs-toggle="popover"]').forEach(el => new bootstrap.Popover(el));
+});

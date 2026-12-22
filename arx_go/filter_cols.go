@@ -18,7 +18,7 @@ type FilterOption struct {
 type FilterCol struct {
 	Key     string
 	Kind    string
-	Aria    string // set: the Bootstrap form-control variant with this aria-label
+	Aria    string // aria-label
 	ID      string // select id
 	ListID  string // datalist id
 	Options []FilterOption
@@ -31,12 +31,12 @@ type FilterRow struct {
 	Dyn  any
 }
 
-func ftext(key string) FilterCol     { return FilterCol{Key: key, Kind: "text"} }
-func fbs(key, aria string) FilterCol { return FilterCol{Key: key, Kind: "text", Aria: aria} }
-func fdate(key string) FilterCol     { return FilterCol{Key: key, Kind: "date"} }
-func fnone(key string) FilterCol     { return FilterCol{Key: key, Kind: "none"} }
-func fselect(key string, opts ...FilterOption) FilterCol {
-	return FilterCol{Key: key, Kind: "select", Options: opts}
+// ftext is a text filter and fselect a select; name completes the aria-label ("Filter <name>").
+func ftext(key, name string) FilterCol { return FilterCol{Key: key, Kind: "text", Aria: "Filter " + name} }
+func fdate(key string) FilterCol       { return FilterCol{Key: key, Kind: "date"} }
+func fnone(key string) FilterCol       { return FilterCol{Key: key, Kind: "none"} }
+func fselect(key, name string, opts ...FilterOption) FilterCol {
+	return FilterCol{Key: key, Kind: "select", Aria: "Filter " + name, Options: opts}
 }
 
 func fopts(pairs ...string) []FilterOption {
@@ -53,56 +53,54 @@ var poStatusOptions = fopts("draft", "Draft", "open", "Open", "sent", "Sent", "p
 
 // recordStatusSelect is the WIP/Complete/Approved status filter shared by the records tables.
 func recordStatusSelect(key string) FilterCol {
-	c := fselect(key, fopts("", "All", "wip", "WIP", "complete", "Complete", "approved", "Approved")...)
-	c.Aria = "Status filter"
-	return c
+	return fselect(key, "status", fopts("", "All", "wip", "WIP", "complete", "Complete", "approved", "Approved")...)
 }
 
 func recordTypeFilter(key, listID string) FilterCol {
-	return FilterCol{Key: key, Kind: "datalist", ListID: listID, Aria: "Type filter"}
+	return FilterCol{Key: key, Kind: "datalist", ListID: listID, Aria: "Filter type"}
 }
 
 // scopedRecordCols is the column set of the part/lot/unit-scoped records tables.
 func scopedRecordCols(typeListID string) []FilterCol {
 	return []FilterCol{
-		fbs("col-sn", "Filter serial number"), fbs("col-pn", "Filter part number"), fbs("col-desc", "Filter description"),
+		ftext("col-sn", "serial number"), ftext("col-pn", "part number"), ftext("col-desc", "description"),
 		fdate("col-date"), recordTypeFilter("col-type", typeListID), recordStatusSelect("col-status"),
-		fnone("col-form-rev"), fbs("col-form", "Filter form"),
+		fnone("col-form-rev"), ftext("col-form", "form"),
 	}
 }
 
 var filterRows = map[string][]FilterCol{
-	"suppliers": {ftext("col-name"), ftext("col-status"), ftext("col-country"), ftext("col-links"), ftext("col-pos"), ftext("col-contact"), ftext("col-stub")},
-	"contacts": {ftext("col-supplier"), ftext("col-name"), ftext("col-email"), ftext("col-country"), ftext("col-state"), ftext("col-city"),
-		ftext("col-phone"), ftext("col-web"), fdate("col-modified"), ftext("col-notes"), ftext("col-active")},
-	"parts": {ftext("col-pn"), ftext("col-rev"), ftext("col-title"), ftext("col-detail"), ftext("col-reqby"), fdate("col-date"),
-		{Key: "col-cat", Kind: "dynselect"}, fdate("col-modified"), ftext("col-attach"), ftext("col-polines")},
-	"pos": {ftext("col-num"),
-		fselect("col-status", append(fopts("", "All"), poStatusOptions...)...),
-		ftext("col-vendor"), fdate("col-ordered"), fdate("col-closed"), ftext("col-orderer"), ftext("col-cost")},
-	"rfqs": {ftext("col-num"), fselect("col-status", fopts("", "All", "open", "Open", "awarded", "Awarded", "declined", "Declined")...),
-		ftext("col-quotes"), ftext("col-vendors"), fdate("col-requested"), ftext("col-cost")},
-	"forms": {ftext("col-pn"), ftext("col-desc"), ftext("col-rev"), ftext("col-status")},
-	"test_report": {fbs("col-sn", "Filter serial number"), fbs("col-pn", "Filter part number"), fdate("col-record-date"), fdate("col-result-date"),
-		fbs("col-result", "Filter result"), fbs("col-pf", "Filter pass/fail"), fbs("col-comment", "Filter comment")},
-	"records_index": {fnone("col-select"), fbs("col-sn", "Filter serial number"), fbs("col-pn", "Filter part number"),
-		fbs("col-desc", "Filter description"), fdate("col-date"), recordTypeFilter("col-type", "type-options"),
-		{Key: "col-status", Kind: "select", ID: "status-filter", Aria: "Status filter",
+	"suppliers": {ftext("col-name", "vendor name"), ftext("col-status", "status"), ftext("col-country", "country"), ftext("col-links", "linked parts"), ftext("col-pos", "POs"), ftext("col-contact", "default contact"), ftext("col-stub", "folder stub")},
+	"contacts": {ftext("col-supplier", "associated supplier"), ftext("col-name", "name"), ftext("col-email", "email"), ftext("col-country", "country"), ftext("col-state", "state"), ftext("col-city", "city"),
+		ftext("col-phone", "phone"), ftext("col-web", "web"), fdate("col-modified"), ftext("col-notes", "notes"), ftext("col-active", "active")},
+	"parts": {ftext("col-pn", "part number"), ftext("col-rev", "rev"), ftext("col-title", "description"), ftext("col-detail", "detail"), ftext("col-reqby", "originator"), fdate("col-date"),
+		{Key: "col-cat", Kind: "dynselect", Aria: "Filter type"}, fdate("col-modified"), ftext("col-attach", "attachments"), ftext("col-polines", "PO lines")},
+	"pos": {ftext("col-num", "PO number"),
+		fselect("col-status", "status", append(fopts("", "All"), poStatusOptions...)...),
+		ftext("col-vendor", "vendor"), fdate("col-ordered"), fdate("col-closed"), ftext("col-orderer", "orderer"), ftext("col-cost", "total cost")},
+	"rfqs": {ftext("col-num", "RFQ number"), fselect("col-status", "status", fopts("", "All", "open", "Open", "awarded", "Awarded", "declined", "Declined")...),
+		ftext("col-quotes", "quotes"), ftext("col-vendors", "vendors"), fdate("col-requested"), ftext("col-cost", "quoted cost")},
+	"forms": {ftext("col-pn", "part number"), ftext("col-desc", "description"), ftext("col-rev", "rev"), ftext("col-status", "status")},
+	"test_report": {ftext("col-sn", "serial number"), ftext("col-pn", "part number"), fdate("col-record-date"), fdate("col-result-date"),
+		ftext("col-result", "result"), ftext("col-pf", "pass/fail"), ftext("col-comment", "comment")},
+	"records_index": {fnone("col-select"), ftext("col-sn", "serial number"), ftext("col-pn", "part number"),
+		ftext("col-desc", "description"), fdate("col-date"), recordTypeFilter("col-type", "type-options"),
+		{Key: "col-status", Kind: "select", ID: "status-filter", Aria: "Filter status",
 			Options: []FilterOption{{Value: "wip", Label: "WIP", Selected: true}, {Value: "complete", Label: "Complete"},
 				{Value: "approved", Label: "Approved"}, {Value: "", Label: "All"}}},
 		fnone("col-form-rev")},
 	"part_records":    scopedRecordCols("type-options"),
-	"supplier_parts_ordered": {ftext("col-po"), ftext("col-line"), ftext("col-pn"), ftext("col-vpn"), ftext("col-desc"),
-		ftext("col-qty"), ftext("col-cost"), fdate("col-ordered"), fdate("col-closed"),
-		fselect("col-status", append(fopts("", "All", "rfq", "RFQ"), poStatusOptions...)...)},
+	"supplier_parts_ordered": {ftext("col-po", "PO number"), ftext("col-line", "line number"), ftext("col-pn", "internal part number"), ftext("col-vpn", "vendor part number"), ftext("col-desc", "description"),
+		ftext("col-qty", "quantity"), ftext("col-cost", "unit cost"), fdate("col-ordered"), fdate("col-closed"),
+		fselect("col-status", "status", append(fopts("", "All", "rfq", "RFQ"), poStatusOptions...)...)},
 	"part_lot_trace":  scopedRecordCols("lot-type-options"),
 	"part_unit_trace": scopedRecordCols("unit-type-options"),
-	"lots": {ftext("col-lot"), ftext("col-vendorlot"), ftext("col-lotdesc"), ftext("col-pn"), ftext("col-partdesc"), ftext("col-notes"),
+	"lots": {ftext("col-lot", "lot number"), ftext("col-vendorlot", "vendor lot"), ftext("col-lotdesc", "lot description"), ftext("col-pn", "part number"), ftext("col-partdesc", "part description"), ftext("col-notes", "notes"),
 		// "active*" is a whole-field glob: a plain "active" substring would also match "inactive".
-		fdate("col-created"), fselect("col-status", fopts("", "All", "active*", "Active", "inactive", "Inactive")...)},
-	"units": {ftext("col-sn"), ftext("col-pn"), ftext("col-partdesc"), ftext("col-lot"), fdate("col-created"),
-		fselect("col-status", fopts("", "All", "active", "Active", "scrapped", "Scrapped")...)},
-	"builds": {ftext("col-build"), ftext("col-pn"), ftext("col-partdesc"), ftext("col-qty"), fdate("col-date"), ftext("col-lot"), ftext("col-note")},
+		fdate("col-created"), fselect("col-status", "status", fopts("", "All", "active*", "Active", "inactive", "Inactive")...)},
+	"units": {ftext("col-sn", "serial number"), ftext("col-pn", "part number"), ftext("col-partdesc", "description"), ftext("col-lot", "lot"), fdate("col-created"),
+		fselect("col-status", "status", fopts("", "All", "active", "Active", "scrapped", "Scrapped")...)},
+	"builds": {ftext("col-build", "build"), ftext("col-pn", "part number"), ftext("col-partdesc", "description"), ftext("col-qty", "quantity"), fdate("col-date"), ftext("col-lot", "output lot"), ftext("col-note", "note")},
 }
 
 // filterRow returns the filter_row argument for a named table. dyn is the optional

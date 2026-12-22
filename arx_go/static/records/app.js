@@ -22,10 +22,10 @@ document.addEventListener('DOMContentLoaded', function () {
       var level = parseInt(row.dataset.level || '0', 10)
       if (level > 0) {
         while (active.length && level <= active[active.length - 1]) active.pop()
-        row.classList.toggle('row-collapsed', active.length > 0)
+        row.classList.toggle('d-none', active.length > 0)
         if (row.classList.contains('row-collapsed-self')) active.push(level)
       } else {
-        row.classList.toggle('row-collapsed', active.length > 0)
+        row.classList.toggle('d-none', active.length > 0)
       }
     })
   }
@@ -251,7 +251,7 @@ document.addEventListener('change', function (e) { updatePF(e.target) })
 
           var otherText = document.createElement('input')
           otherText.type = 'text'
-          otherText.className = 'form-control form-control-sm font-mono mt-1'
+          otherText.className = 'form-control form-control-sm font-monospace mt-1'
           otherText.placeholder = 'Custom values, comma-separated…'
           otherText.value = otherVals.join(', ')
 
@@ -349,7 +349,7 @@ document.addEventListener('change', function (e) { updatePF(e.target) })
 
         var textInput = document.createElement('input')
         textInput.type = 'text'
-        textInput.className = 'form-control form-control-sm font-mono mt-1'
+        textInput.className = 'form-control form-control-sm font-monospace mt-1'
         textInput.placeholder = 'Enter custom value…'
         textInput.value = (!inList && currentVal) ? currentVal : ''
         textInput.style.display = (!inList && currentVal) ? '' : 'none'
@@ -698,7 +698,7 @@ document.addEventListener('DOMContentLoaded', function () {
     th.textContent = label
     tr.appendChild(th)
     var td = tr.insertCell()
-    td.className = cls || 'font-mono'
+    td.className = cls || 'font-monospace'
     td.textContent = value
   }
 

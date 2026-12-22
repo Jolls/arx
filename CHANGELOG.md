@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.174] - 2026-12-21
+### Changed
+- Bootstrap's `font-monospace`, `table-responsive` and `d-none` replace the app's own copies of those classes, and every list filter box has the same look and a screen-reader label ([#582](https://github.com/Jolls/arx/issues/582))
+- The sign-out button, "What's new" banner and tooltip setup no longer use inline styles or scripts in the page layout ([#582](https://github.com/Jolls/arx/issues/582))
+
+### Fixed
+- Opening the release notes page dismisses the "What's new" banner ([#582](https://github.com/Jolls/arx/issues/582))
+
 ## [0.8.173] - 2026-12-21
 ### Changed
 - The parts pages' scripts and inline event handlers moved out of the templates into static files, with a lint test that keeps `templates/parts` free of them; delete confirmations use a shared `data-confirm` ([#571](https://github.com/Jolls/arx/issues/571))

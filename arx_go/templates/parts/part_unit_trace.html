@@ -35,7 +35,7 @@
     {{/* ── Ancestry (consumed into this unit) ─────────────────── */}}
     <h6>Source lots &amp; units <span class="text-muted small fw-normal">(components consumed into this unit, traced back to raw vendor lots)</span></h6>
     {{if .Ancestors}}
-    <div class="table-wrapper mb-4">
+    <div class="table-responsive mb-4">
         <table class="table table-bordered table-sm">
             <thead class="table-light">
                 <tr>
@@ -72,7 +72,7 @@
     {{/* ── Descendants (this unit consumed into) ──────────────── */}}
     <h6>Downstream lots &amp; units <span class="text-muted small fw-normal">(assemblies this unit was consumed into)</span></h6>
     {{if .Descendants}}
-    <div class="table-wrapper">
+    <div class="table-responsive">
         <table class="table table-bordered table-sm">
             <thead class="table-light">
                 <tr>
@@ -107,7 +107,7 @@
 
     {{/* ── Test records ────────────────────────────────────────── */}}
     <h6 class="mt-4">Test records</h6>
-    <div class="table-wrapper">
+    <div class="table-responsive">
         <table class="table table-bordered table-hover table-sm" id="unit-records-table" data-rows-url="/api/part/{{.Part.ID}}/units/{{.Unit.ID}}/records/rows">
             <thead>
                 <tr class="table-dark">

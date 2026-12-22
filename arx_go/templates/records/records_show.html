@@ -23,7 +23,7 @@
   <div>
     <h4>
       {{if .Record.PartID}}<a href="/part/{{.Record.PartID}}">{{.Record.SubjectPartNumber}}</a>{{else}}{{.Record.SubjectPartNumber}}{{end}}
-      &mdash; SN: {{if and .Record.UnitID .Record.PartID}}<a href="/part/{{.Record.PartID}}/units/{{.Record.UnitID}}" class="font-mono">{{.Record.SerialNumber}}</a>{{else}}<span class="font-mono">{{.Record.SerialNumber}}</span>{{end}}
+      &mdash; SN: {{if and .Record.UnitID .Record.PartID}}<a href="/part/{{.Record.PartID}}/units/{{.Record.UnitID}}" class="font-monospace">{{.Record.SerialNumber}}</a>{{else}}<span class="font-monospace">{{.Record.SerialNumber}}</span>{{end}}
       {{if .Record.IsApproved}}<span class="badge bg-success ms-2"><i class="bi bi-patch-check-fill"></i> Approved</span>
       {{else if .Record.IsLocked}}<span class="badge bg-secondary ms-2"><i class="bi bi-check2-circle"></i> Complete</span>
       {{else}}<span class="badge bg-info text-dark ms-2">WIP</span>{{end}}
@@ -212,7 +212,7 @@
         {{end}}
       </td>
       <td data-col="col-spec">{{.EffectiveSpec}}</td>
-      <td data-col="col-result" class="text-center font-mono">
+      <td data-col="col-result" class="text-center font-monospace">
         {{if isAttachRow .}}
           {{if isPDF $val}}
           {{$fileURL := imageURL $.Form.PartNumber $val}}
@@ -225,7 +225,7 @@
             <a href="{{$imgURL}}" target="_blank">
               <i class="bi bi-image"></i> View
             </a>
-            <span class="img-hover-preview"><img alt="preview"></span>
+            <span class="img-hover-preview hover-preview-box"><img alt="preview"></span>
           </span>
           {{end}}
         {{else if isLocalFile $val}}

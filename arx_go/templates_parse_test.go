@@ -731,11 +731,11 @@ func TestRecordPagesRender(t *testing.T) {
 			"Events":       []records.RecordEvent{{ID: 1, EventType: "completed", Username: "u1", EventDate: &day}},
 			"Snapshots": map[int][]records.SnapshotDiffRow{1: {{RecordResultSnapshot: records.RecordResultSnapshot{
 				Parameter: "Output Voltage", Result: "5", PassFail: &pass}, Status: "changed"}}}},
-			[]string{`<a href="/part/3005">ASM-1001</a>`, `<a href="/part/3005/units/8501" class="font-mono">SN-42</a>`,
+			[]string{`<a href="/part/3005">ASM-1001</a>`, `<a href="/part/3005/units/8501" class="font-monospace">SN-42</a>`,
 				`<td>Skyrunner Standard Drone</td>`, `SN: SN-42 &mdash; ASM-1001`, `<td>cmt-11</td>`, `Heading A`, `<td>PASS</td>`}},
 		{"layout:records/record_edit.html", map[string]any{"Form": form, "Record": rec, "Rows": rows, "StepCtx": stepPageCtx{}},
 			[]string{`<a href="/part/3005">ASM-1001</a>`,
-				`<a href="/part/3005/units/8501" target="_blank" class="font-mono">SN-42</a>`, `<option value="ModelA"`, `Output Voltage`}},
+				`<a href="/part/3005/units/8501" target="_blank" class="font-monospace">SN-42</a>`, `<option value="ModelA"`, `Output Voltage`}},
 		{"layout:records/record_new.html", map[string]any{"Form": form,
 			"BOMParts": []records.BOMPart{{ID: 3005, PartNumber: "ASM-1001", Description: "Skyrunner"}},
 			"NextSN":   "100", "Today": "2026-05-25T09:00"},

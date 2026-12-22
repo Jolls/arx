@@ -3,11 +3,13 @@ package main
 import (
 	"io/fs"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"arx/internal/inventory"
+	"arx/internal/parts"
 
 	"github.com/shopspring/decimal"
 )
@@ -119,5 +121,26 @@ func TestBuildListRows(t *testing.T) {
 	}
 	if got[1].OutLotID != 0 || got[1].Date != "2026-05-26" {
 		t.Errorf("row 1: got %+v", got[1])
+	}
+}
+
+// Every filter control has the Bootstrap look and a real label (#582).
+func TestFilterRow_ControlsStyledAndLabelled(t *testing.T) {
+	m, err := parseTemplates(templatesFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	control := regexp.MustCompile(`<(input|select)[^>]*>`)
+	labelled := regexp.MustCompile(`class="form-(control form-control|select form-select)-sm".* aria-label="Filter [^"]+"`)
+	for name := range filterRows {
+		row, err := filterRow(name, []parts.Category{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tag := range control.FindAllString(renderToString(t, m["layout:parts/index.html"], "filter_row", row), -1) {
+			if !labelled.MatchString(tag) {
+				t.Errorf("%s: %s", name, tag)
+			}
+		}
 	}
 }
