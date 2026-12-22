@@ -30,16 +30,6 @@ func (h *Handler) renderPopout(w http.ResponseWriter, name string, data any) {
 	}
 }
 
-// pmTabFavicons maps each nav tab to its favicon, reusing the same icon
-// shown in the nav bar so the browser tab matches the active section.
-var pmTabFavicons = map[string]string{
-	"parts":     "/static/shared/icons/parts.svg",
-	"suppliers": "/static/shared/icons/vendors.svg",
-	"pos":       "/static/shared/icons/pos.svg",
-	"records":   "/static/shared/icons/records.svg",
-	"reports":   "/static/shared/icons/reports.svg",
-}
-
 // render executes "layout" from the pre-parsed layout + partials + page template.
 func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, data map[string]any) {
 	s := h.st()
@@ -56,15 +46,9 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, da
 	data["Favicon"] = "/static/shared/favicon.png"
 	data["FaviconType"] = "image/png"
 	applySectionBar(data)
-	if tab, _ := data["ActiveTab"].(string); tab != "" {
-		if icon, ok := pmTabFavicons[tab]; ok {
-			data["Favicon"] = icon
-			data["FaviconType"] = "image/svg+xml"
-		}
-		if tab == "records" {
-			data["Title"] = "Arx: Test Records"
-			data["ExtraScript"] = "/static/records/app.js"
-		}
+	if data["ActiveTab"] == "records" {
+		data["Title"] = "Arx: Test Records"
+		data["ExtraScript"] = "/static/records/app.js"
 	}
 	tmpl := h.tmpl(w, "layout:"+page)
 	if tmpl == nil {
@@ -78,9 +62,7 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, da
 func (h *Handler) NotFound(w http.ResponseWriter, r *http.Request) {
 	h.csrfToken(w, r) // saves a new session's token while headers can still be set
 	w.WriteHeader(http.StatusNotFound)
-	h.render(w, r, "shared/not_found.html", map[string]any{
-		"ActiveTab": "",
-	})
+	h.render(w, r, "shared/not_found.html", map[string]any{})
 }
 
 // sameOriginRefererPath returns the path+query of the request's Referer if it

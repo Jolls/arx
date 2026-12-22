@@ -61,7 +61,8 @@ type sectionBarView struct {
 // applySectionBar adds MainTabs and SectionBars to the render data. SectionBars has one
 // bar per section, in main-tab order; the bar for the page's own main tab is
 // Current and highlights its active section tab, the others are popdowns. In its own
-// section the main tab shows the selected section tab's name and icon.
+// section the main tab shows the selected section tab's name and icon. On a main tab's
+// pages it also sets Favicon to that main tab's own icon.
 func applySectionBar(m map[string]any) {
 	tab, _ := m["ActiveTab"].(string)
 	active, _ := m["SectionTab"].(string)
@@ -97,6 +98,10 @@ func applySectionBar(m map[string]any) {
 			v.Label, v.Icon = label, icon
 		}
 		views[i] = v
+		if mt.Key == tab {
+			m["Favicon"] = "/static/shared/icons/" + mt.Icon + ".svg"
+			m["FaviconType"] = "image/svg+xml"
+		}
 	}
 	m["MainTabs"] = views
 }
