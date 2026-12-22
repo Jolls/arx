@@ -4,10 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.8.178] - 2026-12-22
+## [0.8.179] - 2026-12-22
 ### Changed
 - Bootstrap's `font-monospace`, `table-responsive` and `d-none` replace the app's own copies of those classes, and every list filter has the same look and a screen-reader label ([#582](https://github.com/Jolls/arx/issues/582))
 - The sign-out button, user link and "What's new" banner use Bootstrap classes instead of inline styles ([#582](https://github.com/Jolls/arx/issues/582))
+
+## [0.8.178] - 2026-12-22
+### Fixed
+- The records list's "select all" box selects every filtered record instead of sorting the table ([#603](https://github.com/Jolls/arx/issues/603))
+- Returning to a test record from "Build this unit" restores the whole draft when the form has attach or query steps, and no longer deletes it ([#604](https://github.com/Jolls/arx/issues/604))
+- Autosave on the record edit page waits for Restore or Discard instead of overwriting the offered draft ([#605](https://github.com/Jolls/arx/issues/605))
+- Restoring a draft no longer shows a "View" link on attach steps with no file ([#606](https://github.com/Jolls/arx/issues/606))
 
 ## [0.8.177] - 2026-12-21
 ### Changed
