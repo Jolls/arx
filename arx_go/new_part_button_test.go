@@ -9,10 +9,10 @@ import (
 	"arx/internal/parts"
 )
 
-// newPartModalMarks are the quick-add modal's inputs, buttons and script (#503).
+// newPartModalMarks are the quick-add modal's inputs, button and script tag (#503, #571).
 var newPartModalMarks = []string{
-	`id="newPartNumber"`, `id="newPartDescription"`, `onclick="continueNewPart()"`,
-	`function openNewPartModal()`, `function continueNewPart()`,
+	`id="newPartNumber"`, `id="newPartDescription"`, `data-new-part-continue>`,
+	`<script src="/static/parts/new_part.js?v=`,
 }
 
 func newPartTemplate(t *testing.T, key string) *template.Template {
@@ -58,7 +58,7 @@ func TestNewPartForm_NoNewPartButton(t *testing.T) {
 	if !strings.Contains(out, "Create Part") {
 		t.Fatal("New Part form did not render")
 	}
-	for _, unwanted := range []string{"openNewPartModal", "newPartModal", "Back to Parts List"} {
+	for _, unwanted := range []string{"data-new-part", "new_part.js", "newPartModal", "Back to Parts List"} {
 		if strings.Contains(out, unwanted) {
 			t.Errorf("New Part form should not contain %s", unwanted)
 		}
@@ -75,7 +75,7 @@ func TestPartDetailTabs_NewPartButton(t *testing.T) {
 		data["ActiveDetailTab"] = "summary"
 		out := renderToString(t, tm, "part_detail_tabs", data)
 		link := strings.Index(out, back)
-		button := strings.Index(out, `onclick="openNewPartModal()"`)
+		button := strings.Index(out, `data-new-part>`)
 		tabs := strings.Index(out, `class="detail-tabs"`)
 		if link < 0 || button < link || tabs < button {
 			t.Errorf("%s: want back link, then New Part, then tabs; got %d, %d, %d", back, link, button, tabs)

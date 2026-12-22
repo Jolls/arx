@@ -64,18 +64,34 @@ process.stdout.write(JSON.stringify(calls));`, &got)
 	}
 }
 
-// The parts list New Part button opts in by data-new-part (#571).
+// New Part buttons opt in by data-new-part; the modal's script lives in new_part.js (#571).
 func TestNewPartBinding(t *testing.T) {
-	requireTemplate(t, "templates/parts/index.html", "data-new-part>", `src="/static/parts/new_part.js?v={{.AppVersion}}"`)
-	var got int
+	requireTemplate(t, "templates/parts/index.html", "data-new-part>", `{{template "new_part_modal" .}}`)
+	requireTemplate(t, "templates/shared/partials.html", `src="/static/parts/new_part.js?v={{.AppVersion}}"`)
+	var got struct {
+		Cleared, Full, Empty string
+		Shown                int
+	}
 	runStaticJS(t, partsJSPrelude, []string{"static/parts/new_part.js"}, `
-var calls = 0;
-globalThis.openNewPartModal = function () { calls++; };
+var shown = 0;
+globalThis.bootstrap = {Modal: {getOrCreateInstance: function () { return {show: function () { shown++; }}; }}};
+globalThis.window = {location: {href: ''}};
+var pn = fakeEl('newPartNumber', {value: 'old'}), desc = fakeEl('newPartDescription', {value: 'old'});
+fakeEl('newPartModal');
 click('[data-new-part]', {});
 click('[data-other]', {});
-process.stdout.write(JSON.stringify(calls));`, &got)
-	if got != 1 {
-		t.Errorf("openNewPartModal calls = %d, want 1", got)
+var cleared = pn.value + '|' + desc.value;
+pn.value = ' A&1 '; desc.value = ' x y#? ';
+click('[data-new-part-continue]', {});
+var full = window.location.href;
+pn.value = '  '; desc.value = '';
+click('[data-new-part-continue]', {});
+process.stdout.write(JSON.stringify({Cleared: cleared, Shown: shown, Full: full, Empty: window.location.href}));`, &got)
+	if got.Shown != 1 || got.Cleared != "|" {
+		t.Errorf("open: %+v", got)
+	}
+	if got.Full != "/parts/new?part_number=A%261&description=x%20y%23%3F" || got.Empty != "/parts/new" {
+		t.Errorf("continue: %+v", got)
 	}
 }
 

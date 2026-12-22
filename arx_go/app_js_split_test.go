@@ -176,7 +176,7 @@ func TestAppJSSplit_DashboardLoaderOnlyOnDashboardPage(t *testing.T) {
 // TestAppJSSplit_LayoutScriptOrder pins the shared script order; list.js must precede columns.js
 // because its DOMContentLoaded listener sets colTable before the column-visibility one reads it.
 func TestAppJSSplit_LayoutScriptOrder(t *testing.T) {
-	want := []string{"app", "list", "columns", "popout", "section-tabs", "scroll-regions", "detail-tabs", "img-hover", "tree", "typeahead", "confirm"}
+	want := []string{"app", "list", "columns", "popout", "section-tabs", "scroll-regions", "detail-tabs", "img-hover", "tree", "typeahead", "confirm", "popovers", "whats-new"}
 	var got []string
 	for _, p := range layoutSharedScripts(t) {
 		got = append(got, strings.TrimSuffix(strings.TrimPrefix(p, "static/shared/"), ".js"))

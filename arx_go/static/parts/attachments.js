@@ -1,5 +1,5 @@
-// Add/Edit Attachment forms (part_attachments.html). notesSelChange and generateThumbnail are
-// called by handlers in shared/partials.html, so they stay global.
+// Add/Edit Attachment forms (part_attachments.html), including the category_select and
+// attachment_kebab partials' data-notes-sel and data-generate-thumbnail hooks.
 // Live preview of the imported filename. Fetched from the server so it always
 // matches buildAttachmentFileName in arx_go/attachments.go exactly (#558).
 var attRoot = document.querySelector('[data-part-attachments]');
@@ -159,10 +159,14 @@ document.addEventListener('DOMContentLoaded', function() {
 document.addEventListener('change', function (e) {
     var input = e.target.closest('[data-att-browse]');
     if (input) { updateBrowsePreview(input.dataset.attBrowse); }
+    var sel = e.target.closest('[data-notes-sel]');
+    if (sel) { notesSelChange(sel, sel.dataset.notesSel); }
 });
 document.addEventListener('click', function (e) {
     var link = e.target.closest('[data-att-clear]');
     if (link) { clearBrowse(e, link.dataset.attClear); }
+    var thumb = e.target.closest('[data-generate-thumbnail]');
+    if (thumb) { generateThumbnail(thumb, thumb.dataset.generateThumbnail); }
 });
 // Generate (or replace) a PDF's first-page images. Renders on the server into a
 // "PDF Preview" + "Thumbnail" attachment; reloads to show the result.

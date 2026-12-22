@@ -107,7 +107,7 @@ func TestAttachmentPagePartials(t *testing.T) {
 		`action="/part/3005/primary_attachment"`, `name="filid" value="9102"`, `href="/part/3005/attachments?edit=9101#edit-form"`,
 		`action="/part/3005/attachments/9101/delete"`, "Generate thumbnail", "DOC_CONTROL_ROOT is not configured"},
 		[]string{`name="filid" value="9101"`}) // already the default, so no "Set as default"
-	if n := strings.Count(out, "generateThumbnail(this,"); n != 1 {
+	if n := strings.Count(out, `data-generate-thumbnail="`); n != 1 {
 		t.Errorf("thumbnail action on %d rows, want 1 (local PDFs only)", n)
 	}
 
@@ -115,5 +115,5 @@ func TestAttachmentPagePartials(t *testing.T) {
 		`action="/supplier/1001/attachments" class="d-inline"`, `name="file_path" value="LOCAL:a.pdf"`, `name="notes" value="n1"`,
 		`name="sort_order" value="2"`, `name="confirm_duplicate" value="1"`,
 		`action="/supplier/1001/primary_attachment"`, `name="attachment_id" value="9102"`, `action="/supplier/1001/attachments/9102/delete"`},
-		[]string{`name="discard_import"`, "generateThumbnail(this,"})
+		[]string{`name="discard_import"`, "data-generate-thumbnail"})
 }
