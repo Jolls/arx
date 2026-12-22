@@ -595,6 +595,9 @@ function renderRows(rowsToShow) {
         ? `<tr><td colspan="${activeTable.querySelectorAll('thead tr:first-child th').length}" class="no-results">${escHtml(emptyMessage)}</td></tr>`
         : rowsToShow.slice(start, end).map(r => r._html).join('');
     if (colOrder) reorderRowCells(tbody);
+    // Before the tooltips: hiding a column changes the widths they measure.
+    const applyColState = activeTable && window.__trColState && window.__trColState[activeTable.id];
+    if (applyColState) applyColState();
     applyTruncationTooltips(tbody);
 
     const count = rowsToShow.length;

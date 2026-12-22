@@ -230,6 +230,61 @@ process.stdout.write(JSON.stringify(out));`, &got)
 	}
 }
 
+// A list keeps its hidden columns each time it draws rows (#614). The scripts load in page order: a page's own
+// script before the shared ones.
+func TestListKeepsHiddenColumns(t *testing.T) {
+	for _, c := range []struct {
+		name, table, url, hidden string
+		scripts                  []string
+	}{
+		{"parts", "parts-table", "/api/parts/rows", "col-rev", nil},
+		{"records", "records-table", "/api/forms/6001/records/rows", "col-pn", []string{"static/records/bulk_lock.js"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var got struct{ Loaded, Redrawn []string }
+			runStaticJS(t, recordsJSPrelude+`
+var tableId = '`+c.table+`', hiddenCol = '`+c.hidden+`';
+globalThis.fetch = function () { return Promise.resolve({ok: true, json: function () { return Promise.resolve([{id: 1}, {id: 2}]); }}); };
+globalThis.escHtml = String;
+globalThis.useFixedDropdownStrategy = function () {};
+console.log = function () {}; // list.js logs timings to stdout
+globalThis.location = {pathname: '/', search: '', hash: ''};
+globalThis.localStorage = {getItem: function (k) { return k === 'arx.cols.' + tableId ? JSON.stringify([hiddenCol]) : null; }};
+var cells = [];
+var tbody = {querySelectorAll: function () { return []; }, set innerHTML(h) {
+  cells = (h.match(/<td data-col="[^"]+"/g) || []).map(function (m) { return fakeEl(null, {col: m.slice(14, -1)}); });
+}};
+var table = liveEl(tableId, {id: tableId, dataset: {rowsUrl: '`+c.url+`'},
+  querySelector: function (s) { return s === 'tbody' ? tbody : null; },
+  querySelectorAll: function (s) {
+    var m = /^\[data-col(?:="(.+)")?\]$/.exec(s);
+    return m ? cells.filter(function (c) { return !m[1] || c.col === m[1]; }) : [];
+  }});
+var menu = {dataset: {colTable: tableId}, querySelectorAll: function () { return []; }, querySelector: function () { return null; }};
+document.querySelector = function (s) {
+  return s === 'table[data-rows-url]' || (s === '[data-record-select]' && tableId === 'records-table') ? table : s === 'tr.filter-row' ? {} : null;
+};
+document.querySelectorAll = function (s) { return s === '[data-col-table]' ? [menu] : []; };
+// The columns with a hidden cell, once per row; "!" marks one that also has a visible cell.
+function hiddenCols() {
+  return cells.filter(function (c) { return c.classList.contains('d-none'); }).map(function (c) {
+    return c.col + (cells.some(function (o) { return o.col === c.col && !o.classList.contains('d-none'); }) ? '!' : '');
+  });
+}
+`, nil, loadInOrder(t, append(c.scripts, "static/shared/list.js", "static/shared/columns.js")...)+`
+fire('DOMContentLoaded', {}); await flush();
+var out = {Loaded: hiddenCols()};
+applyFilters(true);
+out.Redrawn = hiddenCols();
+process.stdout.write(JSON.stringify(out));`, &got)
+			want := []string{c.hidden, c.hidden} // one cell in each of the two rows
+			if !slices.Equal(got.Loaded, want) || !slices.Equal(got.Redrawn, want) {
+				t.Errorf("hidden cells: %+v, want %q both times", got, want)
+			}
+		})
+	}
+}
+
 // recordEditDOM fakes the edit form, the build panel and localStorage holding a saved draft.
 const recordEditDOM = `
 var store = {'arx-record-draft-7001': '{"_saved":"2026-01-02T03:04:05Z","result_6101":"9"}'}, intervals = [], banner = null, removed = 0;
