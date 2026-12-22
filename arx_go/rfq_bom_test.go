@@ -2,7 +2,6 @@ package main
 
 import (
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -78,12 +77,16 @@ func TestPlanRFQLines(t *testing.T) {
 		}
 	})
 
-	t.Run("cycle is an error", func(t *testing.T) {
+	t.Run("cycle is an error naming the part", func(t *testing.T) {
 		edges := map[int][]bomEdge{1: {edge(2, 1)}, 2: {edge(1, 1)}}
-		parts := map[int]rfqPart{2: p(2, "X", "ASM", 0, true), 1: p(1, "ROOT", "ASM", 0, true)}
-		_, err := planRFQLines(1, d(1), edges, parts, buy)
-		if err == nil || !strings.Contains(err.Error(), "cycle") {
-			t.Fatalf("err = %v, want cycle error", err)
+		for want, parts := range map[string]map[int]rfqPart{
+			"BOM cycle detected at part ROOT": {2: p(2, "X", "ASM", 0, true), 1: p(1, "ROOT", "ASM", 0, true)},
+			"BOM cycle detected at part id 1": {2: p(2, "X", "ASM", 0, true)},
+		} {
+			_, err := planRFQLines(1, d(1), edges, parts, buy)
+			if err == nil || err.Error() != want {
+				t.Fatalf("err = %v, want %q", err, want)
+			}
 		}
 	})
 }

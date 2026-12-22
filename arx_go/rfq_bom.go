@@ -55,12 +55,9 @@ type rfqPlan struct {
 	Unsupplied []rfqLine // need purchasing but have no default supplier
 }
 
-// planRFQLines flattens the BOM below root for n assemblies. Needs are summed
-// across every path before netting, so a part used in several places is netted
-// against stock once; non-purchased sub-assemblies are netted before exploding.
-// Parts are visited parents-first (reverse DFS post-order) so each part's total
-// need is final before it's netted. A BOM cycle is an error.
-func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, byID map[int]rfqPart, purchased func(category string) bool) ([]rfqLine, error) {
+// bomPostOrder returns the parts reachable from root, each after all of its
+// components (DFS post-order). A BOM cycle is an error.
+func bomPostOrder(root int, edges map[int][]bomEdge, byID map[int]rfqPart) ([]int, error) {
 	const (
 		visiting = 1
 		done     = 2
@@ -89,6 +86,19 @@ func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, byID map
 		return nil
 	}
 	if err := visit(root); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+// planRFQLines flattens the BOM below root for n assemblies. Needs are summed
+// across every path before netting, so a part used in several places is netted
+// against stock once; non-purchased sub-assemblies are netted before exploding.
+// Parts are visited parents-first (reverse DFS post-order) so each part's total
+// need is final before it's netted. A BOM cycle is an error.
+func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, byID map[int]rfqPart, purchased func(category string) bool) ([]rfqLine, error) {
+	order, err := bomPostOrder(root, edges, byID)
+	if err != nil {
 		return nil, err
 	}
 
