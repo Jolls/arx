@@ -105,17 +105,6 @@ func (q *Queries) CountRFQGroupQuotes(ctx context.Context, groupID int) (CountRF
 	return i, err
 }
 
-const countRFQQuotes = `-- name: CountRFQQuotes :one
-SELECT COUNT(*)::int FROM purchase_order WHERE rfq_group_id = $1::int
-`
-
-func (q *Queries) CountRFQQuotes(ctx context.Context, groupID int) (int, error) {
-	row := q.db.QueryRowContext(ctx, countRFQQuotes, groupID)
-	var column_1 int
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const createPO = `-- name: CreatePO :one
 INSERT INTO purchase_order (number, status, is_active, orderer, account_id,
   supplier_id, supplier_name, supplier_contact, supplier_email,
@@ -485,17 +474,6 @@ func (q *Queries) GetPO(ctx context.Context, number string) (GetPORow, error) {
 		&i.RfqGroupID,
 	)
 	return i, err
-}
-
-const getPONumber = `-- name: GetPONumber :one
-SELECT number FROM purchase_order WHERE id = $1
-`
-
-func (q *Queries) GetPONumber(ctx context.Context, id int) (string, error) {
-	row := q.db.QueryRowContext(ctx, getPONumber, id)
-	var number string
-	err := row.Scan(&number)
-	return number, err
 }
 
 const getPOState = `-- name: GetPOState :one
@@ -1707,6 +1685,27 @@ func (q *Queries) NextPONumber(ctx context.Context) (string, error) {
 	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const nextQuoteNumber = `-- name: NextQuoteNumber :one
+SELECT a.number,
+       (SELECT COUNT(*) FROM purchase_order q WHERE q.rfq_group_id = a.id)::int AS quote_count
+FROM purchase_order a
+WHERE a.id = $1::int
+`
+
+type NextQuoteNumberRow struct {
+	Number     string
+	QuoteCount int
+}
+
+// RFQ group group_id's anchor quote number (the PO whose id is group_id) and how many quotes the
+// group has; no row when no PO has that id. One read, outside any transaction like NextPONumber.
+func (q *Queries) NextQuoteNumber(ctx context.Context, groupID int) (NextQuoteNumberRow, error) {
+	row := q.db.QueryRowContext(ctx, nextQuoteNumber, groupID)
+	var i NextQuoteNumberRow
+	err := row.Scan(&i.Number, &i.QuoteCount)
+	return i, err
 }
 
 const receivePOLine = `-- name: ReceivePOLine :exec

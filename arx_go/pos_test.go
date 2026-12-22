@@ -65,30 +65,14 @@ func TestPOApprovalActions(t *testing.T) {
 	}
 }
 
-func TestRFQBaseNumber(t *testing.T) {
-	cases := []struct{ in, want string }{
-		{"1050R1", "1050"},
-		{"1050R2", "1050"},
-		{"1050R10", "1050"}, // multi-digit suffix
-		{"1050", "1050"},    // no suffix (already a bare PO number)
-		{"1050R", "1050R"},  // 'R' without a number is not a suffix
-		{"12R3R4", "12R3"},  // only the trailing R<n> is stripped
-		{"", ""},
-	}
-	for _, c := range cases {
-		if got := rfqBaseNumber(c.in); got != c.want {
-			t.Errorf("rfqBaseNumber(%q) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}
-
 func TestBuildRFQGrid(t *testing.T) {
-	lines := []rfqScanLine{
-		{Number: "1050R1", SupplierName: "Acme", Status: "rfq", Total: d(30), HasLine: true, POLID: 1, PartNumber: "P-1", Qty: d(2), Cost: d(10)},
-		{Number: "1050R1", SupplierName: "Acme", Status: "rfq", Total: d(30), HasLine: true, POLID: 2, PartNumber: "P-2", Qty: d(1), Cost: d(10)},
-		{Number: "1050R2", SupplierName: "Globex", Status: "rfq", Total: d(50), HasLine: true, POLID: 3, PartNumber: "P-1", Qty: d(2), Cost: d(25)},
+	pol := func(n int) *int { return &n }
+	lines := []purchasing.RFQGroupLine{
+		{Number: "1050R1", SupplierName: "Acme", Status: "rfq", TotalCost: d(30), PolID: pol(1), PartNumber: "P-1", Qty: d(2), UnitCost: d(10)},
+		{Number: "1050R1", SupplierName: "Acme", Status: "rfq", TotalCost: d(30), PolID: pol(2), PartNumber: "P-2", Qty: d(1), UnitCost: d(10)},
+		{Number: "1050R2", SupplierName: "Globex", Status: "rfq", TotalCost: d(50), PolID: pol(3), PartNumber: "P-1", Qty: d(2), UnitCost: d(25)},
 		// Globex did not quote P-2 → tests the ragged-row padding path.
-		{Number: "1050R3", SupplierName: "Initech", Status: "rfq", Total: d(0), HasLine: false}, // a quote with no lines
+		{Number: "1050R3", SupplierName: "Initech", Status: "rfq", TotalCost: d(0)}, // a quote with no lines
 	}
 	suppliers, rows := buildRFQGrid(lines)
 

@@ -114,35 +114,17 @@ func (h *Handler) SupplierDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) SuppliersNew(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-		"Supplier": purchasing.Supplier{}, "IsNew": true, "Contacts": nil,
-		"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-	})
+	h.renderSupplierEdit(w, r, purchasing.Supplier{}, true, nil, "", nil)
 }
 
 func (h *Handler) SuppliersCreate(w http.ResponseWriter, r *http.Request) {
-	name := fv(r, "name")
-	if name == "" {
-		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-			"Supplier": supplierFromForm(r), "IsNew": true, "Error": "Supplier name is required",
-			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-		})
-		return
-	}
-	if err := validateFolderStub(fv(r, "supplier_code")); err != nil {
-		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-			"Supplier": supplierFromForm(r), "IsNew": true, "Error": err.Error(),
-			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-		})
+	if err := validateSupplier(r); err != nil {
+		h.renderSupplierEdit(w, r, supplierFromForm(r), true, nil, err.Error(), nil)
 		return
 	}
 	newID, err := h.purchasing().CreateSupplier(r.Context(), supplierFromForm(r))
 	if err != nil {
-		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-			"Supplier": supplierFromForm(r), "IsNew": true, "Contacts": nil,
-			"Error":     "Error creating supplier: " + err.Error(),
-			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-		})
+		h.renderSupplierEdit(w, r, supplierFromForm(r), true, nil, "Error creating supplier: "+err.Error(), nil)
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/supplier/%d", newID), http.StatusFound)
@@ -161,11 +143,7 @@ func (h *Handler) SupplierEdit(w http.ResponseWriter, r *http.Request) {
 	h.setNavContext(w, r, fmt.Sprintf("/supplier/%d", s.ID), s.Name)
 	sess := h.session(r)
 	backURL, backLabel := navBack(sess)
-	h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-		"Supplier": s, "IsNew": false, "Contacts": cs,
-		"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-		"NavBackURL": backURL, "NavBackLabel": backLabel,
-	})
+	h.renderSupplierEdit(w, r, s, false, cs, "", map[string]any{"NavBackURL": backURL, "NavBackLabel": backLabel})
 }
 
 func (h *Handler) SupplierUpdate(w http.ResponseWriter, r *http.Request) {
@@ -173,33 +151,45 @@ func (h *Handler) SupplierUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	name := fv(r, "name")
 	cs := h.contactsForSupplier(r, id)
-	if name == "" {
-		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": cs,
-			"Error":     "Supplier name is required",
-			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-		})
-		return
+	// fail re-renders the form with what the user typed, still posting to this supplier.
+	fail := func(msg string) {
+		s := supplierFromForm(r)
+		s.ID = id
+		h.renderSupplierEdit(w, r, s, false, cs, msg, nil)
 	}
-	if err := validateFolderStub(fv(r, "supplier_code")); err != nil {
-		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": cs,
-			"Error":     err.Error(),
-			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-		})
+	if err := validateSupplier(r); err != nil {
+		fail(err.Error())
 		return
 	}
 	if err := h.purchasing().UpdateSupplier(r.Context(), id, supplierFromForm(r)); err != nil {
-		h.render(w, r, "suppliers/supplier_edit.html", map[string]any{
-			"Supplier": supplierFromForm(r), "IsNew": false, "Contacts": cs,
-			"Error":     "Error saving supplier: " + err.Error(),
-			"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
-		})
+		fail("Error saving supplier: " + err.Error())
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/supplier/%d", id), http.StatusFound)
+}
+
+// renderSupplierEdit renders supplier_edit.html for s; msg, when set, is the
+// error shown above the form, and extra adds page-specific keys.
+func (h *Handler) renderSupplierEdit(w http.ResponseWriter, r *http.Request, s purchasing.Supplier, isNew bool, cs []contacts.Contact, msg string, extra map[string]any) {
+	data := map[string]any{
+		"Supplier": s, "IsNew": isNew, "Contacts": cs,
+		"ActiveTab": "suppliers", "ActiveDetailTab": "edit",
+	}
+	if msg != "" {
+		data["Error"] = msg
+	}
+	maps.Copy(data, extra)
+	h.render(w, r, "suppliers/supplier_edit.html", data)
+}
+
+// validateSupplier checks the supplier form: a name, and a folder stub
+// validateFolderStub accepts.
+func validateSupplier(r *http.Request) error {
+	if fv(r, "name") == "" {
+		return errors.New("Supplier name is required")
+	}
+	return validateFolderStub(fv(r, "supplier_code"))
 }
 
 // supplierPartLink is one row of the supplier's Parts tab: the link, its part's /parts-style

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/shopspring/decimal"
 
 	"arx/internal/purchasing"
 )
@@ -483,7 +484,7 @@ func TestIntegration_POWrites_ImportPartFile(t *testing.T) {
 }
 
 // TestIntegration_POUpdate_BlankNewLineNotSaved guards against a whitespace-only
-// new PO line getting inserted: extractPolRows trims each field, so a row where
+// new PO line getting inserted: poLinesFromForm trims each field, so a row where
 // every field is just spaces must still collapse to blank and be skipped, the
 // same as a row with no input at all (#639).
 func TestIntegration_POUpdate_BlankNewLineNotSaved(t *testing.T) {
@@ -513,5 +514,155 @@ func TestIntegration_POUpdate_BlankNewLineNotSaved(t *testing.T) {
 	after := countRows(t, h, ctx, fmt.Sprintf("po_line WHERE po_id=%d", poID))
 	if after != before {
 		t.Errorf("po_line count for PO %d changed from %d to %d; whitespace-only new line should not be saved", poID, before, after)
+	}
+}
+
+// TestIntegration_POLineFormEdges pins how POCreate/POUpdate treat odd line
+// rows before the line-form parser is rewritten (#577).
+func TestIntegration_POLineFormEdges(t *testing.T) {
+	h := liveHandler(t)
+	f, cleanup := seedPOFixture(t, h)
+	t.Cleanup(cleanup)
+	co := strconv.Itoa(f.Co)
+
+	update := func(t *testing.T, number string, vals url.Values) *httptest.ResponseRecorder {
+		t.Helper()
+		n, err := strconv.Atoi(number)
+		if err != nil {
+			t.Fatal(err)
+		}
+		vals.Set("supplier_id", co)
+		rec := httptest.NewRecorder()
+		h.POUpdate(rec, withID(postForm("/po/{id}", vals), n))
+		return rec
+	}
+	twoLines := func(t *testing.T) (string, []purchasing.POLine) {
+		vals := url.Values{"supplier_id": {co}}
+		polVals(vals, "new_pol", "a", "1", f.PN1, "A", "l1", "", "2", "3", strconv.Itoa(f.P1))
+		polVals(vals, "new_pol", "b", "2", "", "", "l2", "", "1", "1", "")
+		num, _ := createPO(t, h, "", vals)
+		return num, mustItems(t, h, num)
+	}
+
+	t.Run("existing_row_all_empty_written_as_zeros", func(t *testing.T) {
+		num, lines := twoLines(t)
+		vals := url.Values{}
+		polVals(vals, "pol", strconv.Itoa(lines[0].ID), "", "", "", "", "", "", "", "")
+		assert302(t, "update", update(t, num, vals))
+		for _, l := range mustItems(t, h, num) {
+			if l.ID == lines[0].ID && (!l.Qty.IsZero() || !l.UnitCost.IsZero() || l.Description != "" || l.PartID != nil) {
+				t.Errorf("blank existing row = %+v, want zeros", l)
+			}
+		}
+	})
+
+	t.Run("leading_zero_delete_key", func(t *testing.T) {
+		num, lines := twoLines(t)
+		id := strconv.Itoa(lines[0].ID)
+		vals := url.Values{"delete_pol[]": {"0" + id}}
+		polVals(vals, "pol", id, "1", "", "", "kept?", "", "1", "1", "")
+		rec := update(t, num, vals)
+		assert302(t, "update", rec)
+		for _, l := range mustItems(t, h, num) {
+			if l.ID == lines[0].ID {
+				t.Errorf("line %d still present after delete_pol[]=0%s", l.ID, id)
+			}
+		}
+	})
+
+	t.Run("non_numeric_existing_key", func(t *testing.T) {
+		num, _ := twoLines(t)
+		rec := update(t, num, url.Values{"pol[abc][POLQty]": {"1"}})
+		if !strings.Contains(rec.Body.String(), "Error updating PO line") {
+			t.Errorf("want Error updating PO line, got status %d", rec.Code)
+		}
+	})
+
+	t.Run("new_row_pnid_zero_inserted_without_part", func(t *testing.T) {
+		num, lines := twoLines(t)
+		assert302(t, "update", update(t, num, url.Values{"new_pol[0][POLPNID]": {"0"}}))
+		got := mustItems(t, h, num)
+		if len(got) != len(lines)+1 {
+			t.Fatalf("lines = %d, want %d", len(got), len(lines)+1)
+		}
+		maxOld := 0
+		for _, l := range lines {
+			maxOld = max(maxOld, l.ID)
+		}
+		for _, l := range got {
+			if l.ID > maxOld && (l.PartID != nil || !l.Qty.IsZero()) {
+				t.Errorf("new line = %+v, want no part and qty 0", l)
+			}
+		}
+	})
+
+	t.Run("new_row_unknown_part_rolls_back", func(t *testing.T) {
+		num, lines := twoLines(t)
+		vals := url.Values{"new_pol[0][POLDesc]": {"ok row"}, "new_pol[0][POLQty]": {"1"}, "new_pol[1][POLPNID]": {"2147483000"}}
+		rec := update(t, num, vals)
+		if !strings.Contains(rec.Body.String(), "Error adding PO line") {
+			t.Errorf("want Error adding PO line, got status %d", rec.Code)
+		}
+		if got := mustItems(t, h, num); len(got) != len(lines) {
+			t.Errorf("lines = %d, want %d (rolled back)", len(got), len(lines))
+		}
+	})
+
+	t.Run("update_total_with_bad_tax", func(t *testing.T) {
+		num, _ := twoLines(t) // lines: 2*3 + 1*1 = 7
+		assert302(t, "update", update(t, num, url.Values{"tax1": {"abc"}, "shipping_cost": {" 2 "}}))
+		po := mustPO(t, h, num)
+		if po.TotalCost == nil || !po.TotalCost.Equal(decimal.NewFromInt(9)) {
+			t.Errorf("total = %v, want 9", po.TotalCost)
+		}
+		if po.Tax1 != nil {
+			t.Errorf("tax1 = %v, want NULL", po.Tax1)
+		}
+	})
+
+	t.Run("create_bad_cost_and_item", func(t *testing.T) {
+		vals := url.Values{"supplier_id": {co}, "tax1": {"abc"}}
+		polVals(vals, "new_pol", "0", "3.5", "", "", "x", "", "2", "x", "")
+		num, _ := createPO(t, h, "", vals)
+		items := mustItems(t, h, num)
+		if len(items) != 1 || items[0].LineNumber != 0 || !items[0].UnitCost.IsZero() {
+			t.Errorf("items = %+v, want one line, number 0, cost 0", items)
+		}
+		if po := mustPO(t, h, num); po.TotalCost == nil || !po.TotalCost.IsZero() {
+			t.Errorf("total = %v, want 0", po.TotalCost)
+		}
+	})
+}
+
+// TestIntegration_RFQQuoteNumbering pins the quote numbers POCreate gives an
+// RFQ group before the lookup moves into purchasing.NextQuoteNumber (#577).
+func TestIntegration_RFQQuoteNumbering(t *testing.T) {
+	h := liveHandler(t)
+	f, cleanup := seedPOFixture(t, h)
+	t.Cleanup(cleanup)
+	co := strconv.Itoa(f.Co)
+
+	q1, id1 := createPO(t, h, "", url.Values{"rfq": {"1"}, "supplier_id": {co}})
+	base := strings.TrimSuffix(q1, "R1")
+	group := url.Values{"rfq": {"1"}, "rfq_group_id": {strconv.Itoa(id1)}, "supplier_id": {co}}
+	q2, id2 := createPO(t, h, "", group)
+	q3, _ := createPO(t, h, "", group)
+	if q2 != base+"R2" || q3 != base+"R3" {
+		t.Errorf("quotes = %s, %s, want %sR2, %sR3", q2, q3, base, base)
+	}
+
+	rec := httptest.NewRecorder()
+	h.POCreate(rec, postForm("/pos", url.Values{"rfq": {"1"}, "rfq_group_id": {"2147483000"}, "supplier_id": {co}}))
+	if !strings.Contains(rec.Body.String(), "Error loading RFQ group") {
+		t.Errorf("unknown group: want Error loading RFQ group, got status %d", rec.Code)
+	}
+
+	// Knowingly pins a bug: numbering counts quotes, so after R2 is deleted the
+	// next number is R3 again, which collides with the existing R3.
+	cleanupPO(context.Background(), h, id2)
+	rec = httptest.NewRecorder()
+	h.POCreate(rec, postForm("/pos", group))
+	if !strings.Contains(rec.Body.String(), "Error creating PO") {
+		t.Errorf("gap: want Error creating PO (duplicate R3), got status %d", rec.Code)
 	}
 }

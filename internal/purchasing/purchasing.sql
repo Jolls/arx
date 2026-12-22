@@ -269,15 +269,17 @@ FROM purchase_order WHERE number = $1;
 SELECT id, COALESCE(status, '') AS status, COALESCE(approval_status, '') AS approval_status
 FROM purchase_order WHERE number = $1 FOR UPDATE;
 
--- name: GetPONumber :one
-SELECT number FROM purchase_order WHERE id = $1;
-
--- name: CountRFQQuotes :one
-SELECT COUNT(*)::int FROM purchase_order WHERE rfq_group_id = sqlc.arg(group_id)::int;
-
 -- name: NextPONumber :one
 -- Outside any transaction: sequences never roll back, so a failed PO never reuses its number.
 SELECT nextval('po_number_seq')::text;
+
+-- name: NextQuoteNumber :one
+-- RFQ group group_id's anchor quote number (the PO whose id is group_id) and how many quotes the
+-- group has; no row when no PO has that id. One read, outside any transaction like NextPONumber.
+SELECT a.number,
+       (SELECT COUNT(*) FROM purchase_order q WHERE q.rfq_group_id = a.id)::int AS quote_count
+FROM purchase_order a
+WHERE a.id = sqlc.arg(group_id)::int;
 
 -- name: CreatePO :one
 -- is_active is derived from status (the open/in-progress statuses; status is authoritative).

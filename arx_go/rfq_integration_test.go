@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"arx/internal/purchasing"
 )
 
 // Characterization of the RFQ writes (#221 slice 5): RFQCompareSave, RFQConvert and the BOM RFQ
@@ -590,7 +592,7 @@ func TestIntegration_RFQConvert_AwardsWinnerAndCancelsSiblings(t *testing.T) {
 
 	acmeID, _ := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.75)             // Acme, total 27.50
 	pmcID, pmcNumber := seedRFQQuote(t, h, ctx, 1002, acmeID, 10, 2.40) // Precision, total 24.00 (winner)
-	base := rfqBaseNumber(pmcNumber)
+	base := purchasing.RFQBaseNumber(pmcNumber)
 
 	rec := httptest.NewRecorder()
 	h.RFQConvert(rec, withPath(postForm("/rfq/{id}/convert", url.Values{}), "id", pmcNumber))
@@ -680,7 +682,7 @@ func TestIntegration_RFQConvert_RejectsWhenBaseNumberTaken(t *testing.T) {
 
 	quoteID, quoteNumber := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.50)
 	defer cleanupPO(ctx, h, quoteID)
-	base := rfqBaseNumber(quoteNumber)
+	base := purchasing.RFQBaseNumber(quoteNumber)
 
 	// Manufacture the collision: insert a placeholder PO at the bare base number
 	// the convert would try to claim.

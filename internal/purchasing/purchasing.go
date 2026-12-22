@@ -11,6 +11,8 @@ package purchasing
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"regexp"
 	"time"
 
 	"arx/internal/db"
@@ -276,20 +278,29 @@ func (s *Service) LockPOState(ctx context.Context, number string) (POState, erro
 	return POState(r), err
 }
 
-// GetPONumber returns PO id's number; sql.ErrNoRows when there is none.
-func (s *Service) GetPONumber(ctx context.Context, id int) (string, error) {
-	return s.q.GetPONumber(ctx, id)
-}
-
-// CountRFQQuotes returns how many quotes RFQ group groupID has.
-func (s *Service) CountRFQQuotes(ctx context.Context, groupID int) (int, error) {
-	return s.q.CountRFQQuotes(ctx, groupID)
-}
-
 // NextPONumber takes the next po_number_seq value. Call it outside the PO's
 // transaction: the sequence never rolls back, so a failed PO never reuses it.
 func (s *Service) NextPONumber(ctx context.Context) (string, error) {
 	return s.q.NextPONumber(ctx)
+}
+
+// NextQuoteNumber returns the number for RFQ group groupID's next quote: the
+// base of the group's anchor quote (the PO whose id is groupID) + "R" +
+// (quote count + 1); sql.ErrNoRows when no PO has id groupID. Call it outside
+// the quote's transaction, like NextPONumber.
+func (s *Service) NextQuoteNumber(ctx context.Context, groupID int) (string, error) {
+	r, err := s.q.NextQuoteNumber(ctx, groupID)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%sR%d", RFQBaseNumber(r.Number), r.QuoteCount+1), nil
+}
+
+var rfqSuffixRE = regexp.MustCompile(`R\d+$`)
+
+// RFQBaseNumber strips a trailing RFQ quote suffix: "1050R2" -> "1050".
+func RFQBaseNumber(number string) string {
+	return rfqSuffixRE.ReplaceAllString(number, "")
 }
 
 // CreatePO inserts po (number, status and the editable header

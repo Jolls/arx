@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.167] - 2026-12-21
+### Changed
+- Paste/upload handlers share their preludes: one `readPastedPhoto` for the part photo paste handlers, a status-carrying error and one save tail for the record attach-step handlers, the batch attachment import as a loop over a `batchCtx` instead of a 12-parameter recursion, `return_record` parsed once in the build POST, and `pdfthumb.go` off the deprecated `render.Result.Image`; responses and stored file names are unchanged ([#578](https://github.com/Jolls/arx/issues/578))
+- Sourcing, purchasing, supplier and contact handlers share their create/update and edit-page code: one `renderSourcing`/`renderMfgParts`, `saveSupplierPart`, a typed `poLinesFromForm` for PO lines, one `renderPOForm` for the six PO form pages, `buildRFQGrid` over the query rows, `purchasing.NextQuoteNumber` (one query instead of two), and shared supplier/contact edit renders; pages are unchanged ([#577](https://github.com/Jolls/arx/issues/577))
+
+### Fixed
+- A supplier or contact update that fails validation re-renders the form posting back to that record, instead of to `/supplier/0` or `/contact/0` ([#577](https://github.com/Jolls/arx/issues/577))
+
 ## [0.8.166] - 2026-12-21
 ### Security
 - An admin password reset now signs the user out of every existing session (an admin resetting their own password stays signed in where they did it), and deactivating then reactivating a user no longer revives their old sessions ([#573](https://github.com/Jolls/arx/issues/573))

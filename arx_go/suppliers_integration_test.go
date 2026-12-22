@@ -341,3 +341,31 @@ func TestIntegration_POCreate_FolderUsesSupplierCode(t *testing.T) {
 		t.Errorf("no PO folder starting %q containing \" ACME\" under %s (entries: %v)", number, root, entries)
 	}
 }
+
+// TestIntegration_SupplierUpdate_ErrorKeepsID: a failed update re-renders the
+// edit form posting back to the same supplier, not /supplier/0 (#577).
+func TestIntegration_SupplierUpdate_ErrorKeepsID(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	supplierID, cl := seedSupplier(t, h, ctx)
+	defer cl()
+
+	for name, vals := range map[string]url.Values{
+		"missing_name": {"name": {""}},
+		"bad_stub":     {"name": {"Renamed"}, "supplier_code": {"a/b"}},
+		"db_error":     {"name": {"Acme Fasteners"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.SupplierUpdate(rec, withID(postForm(fmt.Sprintf("/supplier/%d", supplierID), vals), supplierID))
+			assertStatus(t, "SupplierUpdate "+name, rec, http.StatusOK)
+			body := rec.Body.String()
+			if want := fmt.Sprintf(`action="/supplier/%d"`, supplierID); !strings.Contains(body, want) {
+				t.Errorf("body missing %q", want)
+			}
+			if strings.Contains(body, "/supplier/0") {
+				t.Errorf("body links to /supplier/0")
+			}
+		})
+	}
+}

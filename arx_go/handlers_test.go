@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"testing"
 	"time"
 )
@@ -105,76 +104,6 @@ func TestAttachLabel(t *testing.T) {
 		if got := attachLabel(c.filename, c.category); got != c.want {
 			t.Errorf("attachLabel(%q, %q) = %q, want %q", c.filename, c.category, got, c.want)
 		}
-	}
-}
-
-func TestPolRowToArgs(t *testing.T) {
-	cases := []struct {
-		row      polRow
-		wantItem int
-		wantQty  float64
-		wantCost float64
-		wantPNID any
-	}{
-		{
-			polRow{Item: "3", Qty: "2.5", Cost: "10.99", PNID: "42"},
-			3, 2.5, 10.99, 42,
-		},
-		{
-			polRow{Item: "", Qty: "", Cost: "", PNID: ""},
-			0, 0, 0, nil, // blanks → zero values, nil pnid
-		},
-		{
-			polRow{Item: "1", Qty: "1", Cost: "5.00", PNID: "0"},
-			1, 1, 5.00, nil, // PNID=0 treated as unset
-		},
-		{
-			polRow{Item: "bad", Qty: "bad", Cost: "bad", PNID: "bad"},
-			0, 0, 0, nil, // unparseable → zero values
-		},
-	}
-	for _, c := range cases {
-		item, qty, cost, pnid := polRowToArgs(c.row)
-		if item != c.wantItem || !qty.Equal(d(c.wantQty)) || !cost.Equal(d(c.wantCost)) || pnid != c.wantPNID {
-			t.Errorf("polRowToArgs(%+v) = (%d, %s, %s, %v), want (%d, %g, %g, %v)",
-				c.row, item, qty, cost, pnid, c.wantItem, c.wantQty, c.wantCost, c.wantPNID)
-		}
-	}
-}
-
-func TestExtractPolRows(t *testing.T) {
-	form := url.Values{
-		"pol[1][POLItem]":         {"1"},
-		"pol[1][POLPNPartNumber]": {"PN-001"},
-		"pol[1][POLDesc]":         {"Widget"},
-		"pol[1][VendorPN]":        {"V-123"},
-		"pol[1][POLQty]":          {"  5  "}, // whitespace trimmed
-		"pol[1][POLCost]":         {"9.99"},
-		"pol[1][POLPNID]":         {"7"},
-		"pol[2][POLItem]":         {"2"},
-		"pol[2][POLDesc]":         {"Gadget"},
-		"other[1][POLItem]":       {"99"}, // different prefix — ignored
-	}
-
-	rows := extractPolRows(form, "pol")
-
-	if len(rows) != 2 {
-		t.Fatalf("expected 2 rows, got %d", len(rows))
-	}
-
-	r1 := rows["1"]
-	if r1.Item != "1" || r1.PartNumber != "PN-001" || r1.Desc != "Widget" ||
-		r1.VendorPN != "V-123" || r1.Qty != "5" || r1.Cost != "9.99" || r1.PNID != "7" {
-		t.Errorf("row 1 mismatch: %+v", r1)
-	}
-
-	r2 := rows["2"]
-	if r2.Item != "2" || r2.Desc != "Gadget" {
-		t.Errorf("row 2 mismatch: %+v", r2)
-	}
-
-	if _, ok := rows["other"]; ok {
-		t.Error("rows with different prefix should not be included")
 	}
 }
 

@@ -423,7 +423,7 @@ func TestIntegration_RFQRows(t *testing.T) {
 	if mine == nil {
 		t.Fatalf("group %d not in rows", f.Group)
 	}
-	if mine.Num != rfqBaseNumber(f.Q1) || mine.Status != "open" || len(mine.Quotes) != 2 || mine.Cost != "$30.00" {
+	if mine.Num != purchasing.RFQBaseNumber(f.Q1) || mine.Status != "open" || len(mine.Quotes) != 2 || mine.Cost != "$30.00" {
 		t.Errorf("group = %+v", *mine)
 	}
 	if mine.Quotes[0].Num != f.Q1 || mine.Quotes[1].Num != f.Q2 {
@@ -523,16 +523,20 @@ func TestIntegration_POReads_ResolvePolRev(t *testing.T) {
 	defer cleanup()
 	req := getReq("/po/x")
 
-	for _, c := range []struct{ form, pnid, want string }{
-		{"X", strconv.Itoa(f.P1), "X"},
-		{"", "", ""},
-		{"", strconv.Itoa(f.P1), "C"},
-		{"", strconv.Itoa(f.P2), ""},
-		{"", "2147483000", ""},
-		{"", "abc", ""},
+	unknown := 2147483000
+	for _, c := range []struct {
+		form string
+		pnid *int
+		want string
+	}{
+		{"X", &f.P1, "X"},
+		{"", nil, ""},
+		{"", &f.P1, "C"},
+		{"", &f.P2, ""},
+		{"", &unknown, ""},
 	} {
 		if got := h.resolvePolRev(req, h.parts(), c.form, c.pnid); got != c.want {
-			t.Errorf("resolvePolRev(%q, %q) = %q, want %q", c.form, c.pnid, got, c.want)
+			t.Errorf("resolvePolRev(%q, %v) = %q, want %q", c.form, c.pnid, got, c.want)
 		}
 	}
 }

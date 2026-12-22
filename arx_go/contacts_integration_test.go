@@ -233,3 +233,32 @@ func TestIntegration_ContactPOs(t *testing.T) {
 		}
 	}
 }
+
+// TestIntegration_ContactUpdate_ErrorKeepsID: a failed update re-renders the
+// edit form posting back to the same contact, not /contact/0 (#577).
+func TestIntegration_ContactUpdate_ErrorKeepsID(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	contactID, cl := seedContact(t, h, ctx, 1001)
+	defer cl()
+
+	for name, vals := range map[string]url.Values{
+		"missing_name": {"CNName": {""}},
+		"db_error":     {"CNName": {"Someone"}, "CNSUID": {"999999999"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ContactUpdate(rec, withID(postForm(fmt.Sprintf("/contact/%d", contactID), vals), contactID))
+			assertStatus(t, "ContactUpdate "+name, rec, http.StatusOK)
+			body := rec.Body.String()
+			for _, want := range []string{fmt.Sprintf(`action="/contact/%d"`, contactID), fmt.Sprintf(`href="/contact/%d"`, contactID)} {
+				if !strings.Contains(body, want) {
+					t.Errorf("body missing %q", want)
+				}
+			}
+			if strings.Contains(body, "/contact/0") {
+				t.Errorf("body links to /contact/0")
+			}
+		})
+	}
+}
