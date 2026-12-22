@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.181] - 2026-12-22
+### Changed
+- Each list page's row markup, filter text and CSV export columns are defined in one place, `LIST_VIEWS` in `shared/list.js`; the pages and exports are unchanged ([#582](https://github.com/Jolls/arx/issues/582))
+
 ## [0.8.180] - 2026-12-22
 ### Changed
 - Bootstrap's `font-monospace`, `table-responsive` and `d-none` replace the app's own copies of those classes, and every list filter has the same look and a screen-reader label ([#582](https://github.com/Jolls/arx/issues/582))
