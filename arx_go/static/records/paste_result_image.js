@@ -66,7 +66,7 @@ function applyPastedResultImage(cell, filename) {
     var preview = cell.querySelector('[data-attach-preview]');
     var pdfLink = cell.querySelector('[data-attach-pdf-link]');
     if (preview) {
-        if (isPdf) {
+        if (isPdf || !filename) { // empty when a restored draft had no file (#606)
             preview.classList.add('d-none');
         } else {
             preview.dataset.src = fileURL;

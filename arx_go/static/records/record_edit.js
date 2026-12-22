@@ -42,9 +42,14 @@ function draftData() {
 }
 
 function saveDraft() {
+  const ind = document.getElementById('draft-indicator');
+  // Saving now would overwrite the draft the banner is offering (#605).
+  if (document.getElementById('draft-banner')) {
+    if (ind) ind.textContent = 'Autosave paused until you restore or discard the draft';
+    return;
+  }
   localStorage.setItem(DRAFT_KEY, JSON.stringify(draftData()));
   const ts = new Date().toLocaleTimeString();
-  const ind = document.getElementById('draft-indicator');
   if (ind) ind.textContent = 'Draft saved ' + ts;
 }
 
@@ -54,6 +59,9 @@ function restoreDraft(draft) {
     const el = document.querySelector('#edit-form [name="' + name + '"]');
     if (!el) return;
     el.value = val;
+    // Query steps: app.js replaces this input with a picker built from data-current-val (#604).
+    const picker = document.querySelector('[data-query-spec][data-input-name="' + name + '"]');
+    if (picker) picker.dataset.currentVal = val;
     // Attach steps: the hidden result input is a sibling of [data-attach-cell]
     // (not an ancestor/descendant), so look it up via the shared parent <td>.
     // applyPastedResultImage (paste_result_image.js) also refreshes the visible
@@ -74,12 +82,20 @@ function restoreDraft(draft) {
 const _autoRestore = new URLSearchParams(window.location.search).get('built') === '1';
 const _savedRaw = localStorage.getItem(DRAFT_KEY);
 if (_savedRaw) {
+  let draft = null;
   try {
-    const draft = JSON.parse(_savedRaw);
+    draft = JSON.parse(_savedRaw);
+  } catch(e) {
+    localStorage.removeItem(DRAFT_KEY);
+  }
+  if (draft) {
     if (_autoRestore) {
-      restoreDraft(draft);
-      const ind = document.getElementById('draft-indicator');
-      if (ind) ind.textContent = 'Restored your in-progress results';
+      // restoreDraft needs applyPastedResultImage, from a script that loads after this one (#604).
+      document.addEventListener('DOMContentLoaded', function() {
+        restoreDraft(draft);
+        const ind = document.getElementById('draft-indicator');
+        if (ind) ind.textContent = 'Restored your in-progress results';
+      });
     } else {
       const ts = new Date(draft._saved).toLocaleTimeString();
       const banner = document.createElement('div');
@@ -101,8 +117,6 @@ if (_savedRaw) {
         banner.remove();
       });
     }
-  } catch(e) {
-    localStorage.removeItem(DRAFT_KEY);
   }
 }
 
