@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -68,78 +69,42 @@ func Load(version string) *Config {
 		}
 	}
 
-	cfg := &Config{
-		Version:           version,
-		Port:              GetEnv("PM_PORT", GetEnv("PORT", "4568")),
-		DBServer:          os.Getenv("DB_SERVER"),
-		DBName:            os.Getenv("DB_NAME"),
-		TestDBServer:      os.Getenv("TEST_DB_SERVER"),
-		TestDBName:        GetEnv("TEST_DB_NAME", "ArxDev"),
-		TestDBUser:        os.Getenv("TEST_DB_USER"),
-		DBUser:            os.Getenv("DB_USER"),
-		DocControlRoot:    os.Getenv("DOC_CONTROL_ROOT"),
-		TestMode:          os.Getenv("TEST_MODE") == "true",
-		DebugMode:         os.Getenv("DEBUG_MODE") == "true",
-		POFolderRoot:      os.Getenv("PO_FOLDER_ROOT"),
-		SupplierFilesRoot: os.Getenv("SUPPLIER_FILES_ROOT"),
-		ImageRoot:         os.Getenv("IMAGE_ROOT"),
+	// LoadLocal fails only when local.json exists but is unreadable/corrupt (logged and
+	// shown on Settings); a missing file yields an empty config.
+	local, localErr := LoadLocal()
+	if localErr != nil {
+		log.Printf("warning: config file not loaded: %v", localErr)
+		local = &LocalConfig{}
 	}
 
-	// Apply local.json overrides (local values always win over .env).
-	// local is nil only when local.json exists but is unreadable/corrupt (logged and
-	// shown on Settings); a missing file yields an empty (non-nil) config.
-	local, err := LoadLocal()
-	if err != nil {
-		log.Printf("warning: config file not loaded: %v", err)
-		cfg.LocalLoadError = err.Error()
-	}
-	if local != nil {
-		if local.DBServer != "" {
-			cfg.DBServer = local.DBServer
-		}
-		if local.DBName != "" {
-			cfg.DBName = local.DBName
-		}
-		if local.DBUser != "" {
-			cfg.DBUser = local.DBUser
-		}
-		if local.DocControlRoot != "" {
-			cfg.DocControlRoot = local.DocControlRoot
-		}
-		if local.POFolderRoot != "" {
-			cfg.POFolderRoot = local.POFolderRoot
-		}
-		if local.SupplierFilesRoot != "" {
-			cfg.SupplierFilesRoot = local.SupplierFilesRoot
-		}
-		if local.ImageRoot != "" {
-			cfg.ImageRoot = local.ImageRoot
-		}
-		if local.DebugMode {
-			cfg.DebugMode = true
-		}
-		if local.TestMode != nil {
-			cfg.TestMode = *local.TestMode
-		}
-		if local.TestDBServer != "" {
-			cfg.TestDBServer = local.TestDBServer
-		}
-		if local.TestDBName != "" {
-			cfg.TestDBName = local.TestDBName
-		}
-		if local.TestDBUser != "" {
-			cfg.TestDBUser = local.TestDBUser
-		}
-	}
-
-	// Expand a %USERPROFILE% token in the four folder roots so a shared
-	// config/local.json (e.g. Arx.exe on a shared OneDrive folder) resolves
+	// A non-blank local.json value always wins over the environment.
+	//
+	// ExpandUserPath expands a %USERPROFILE% token in the four folder roots so a
+	// shared config/local.json (e.g. Arx.exe on a shared OneDrive folder) resolves
 	// under whichever user's profile is running it, instead of the path the
 	// last user to save Settings happened to have (#731).
-	cfg.DocControlRoot = ExpandUserPath(cfg.DocControlRoot)
-	cfg.POFolderRoot = ExpandUserPath(cfg.POFolderRoot)
-	cfg.SupplierFilesRoot = ExpandUserPath(cfg.SupplierFilesRoot)
-	cfg.ImageRoot = ExpandUserPath(cfg.ImageRoot)
+	cfg := &Config{
+		Version:           version,
+		Port:              cmp.Or(os.Getenv("PM_PORT"), os.Getenv("PORT"), "4568"),
+		DBServer:          cmp.Or(local.DBServer, os.Getenv("DB_SERVER")),
+		DBName:            cmp.Or(local.DBName, os.Getenv("DB_NAME")),
+		DBUser:            cmp.Or(local.DBUser, os.Getenv("DB_USER")),
+		TestDBServer:      cmp.Or(local.TestDBServer, os.Getenv("TEST_DB_SERVER")),
+		TestDBName:        cmp.Or(local.TestDBName, os.Getenv("TEST_DB_NAME"), "ArxDev"),
+		TestDBUser:        cmp.Or(local.TestDBUser, os.Getenv("TEST_DB_USER")),
+		DocControlRoot:    ExpandUserPath(cmp.Or(local.DocControlRoot, os.Getenv("DOC_CONTROL_ROOT"))),
+		POFolderRoot:      ExpandUserPath(cmp.Or(local.POFolderRoot, os.Getenv("PO_FOLDER_ROOT"))),
+		SupplierFilesRoot: ExpandUserPath(cmp.Or(local.SupplierFilesRoot, os.Getenv("SUPPLIER_FILES_ROOT"))),
+		ImageRoot:         ExpandUserPath(cmp.Or(local.ImageRoot, os.Getenv("IMAGE_ROOT"))),
+		TestMode:          os.Getenv("TEST_MODE") == "true",
+		DebugMode:         local.DebugMode || os.Getenv("DEBUG_MODE") == "true",
+	}
+	if local.TestMode != nil { // unlike debug_mode, an explicit false wins too
+		cfg.TestMode = *local.TestMode
+	}
+	if localErr != nil {
+		cfg.LocalLoadError = localErr.Error()
+	}
 
 	// Secrets (DB passwords, session secret) live in a per-user store, not the
 	// shared config/local.json, so a shared exe does not leak them (#732). A nil

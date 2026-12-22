@@ -4,7 +4,6 @@ package config
 import (
 	"fmt"
 	"net/url"
-	"os"
 )
 
 // SessionCookieName is the single gorilla/sessions cookie name, so the
@@ -77,12 +76,4 @@ func Pick(test bool, testVal, prodVal string) string {
 		return testVal
 	}
 	return prodVal
-}
-
-// GetEnv returns the value of key, or fallback if the variable is unset or empty.
-func GetEnv(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
 }
