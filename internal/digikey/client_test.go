@@ -2,7 +2,9 @@ package digikey
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -126,6 +128,109 @@ func TestProductErrors(t *testing.T) {
 			_, err := f.client(t).Product(context.Background(), "id", "secret", "NOPE")
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("err = %v, want it to contain %q", err, c.want)
+			}
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// clientServing returns a client whose token and product calls run the given handlers.
+func clientServing(t *testing.T, token, product http.HandlerFunc) *Client {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/oauth2/token", token)
+	mux.HandleFunc("GET /products/v4/search/{pn}/productdetails", product)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return &Client{HTTP: &http.Client{Transport: toServer{srv}}}
+}
+
+func serveBody(status int, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		fmt.Fprint(w, body)
+	}
+}
+
+const goodToken = `{"access_token":"tok","expires_in":600}`
+
+func TestProductErrorText(t *testing.T) {
+	const (
+		tokenParse   = "DigiKey authentication response could not be parsed: "
+		productParse = "DigiKey response could not be parsed: "
+	)
+	ok := serveBody(200, goodToken)
+	for _, c := range []struct {
+		name           string
+		token, product http.HandlerFunc
+		want           string
+	}{
+		{"token not JSON", serveBody(200, "<html>"), nil, tokenParse + "invalid character '<'"},
+		{"token trailing data", serveBody(200, goodToken+"x"), nil, tokenParse + "invalid character 'x'"},
+		{"token empty body", serveBody(200, ""), nil, tokenParse + "unexpected end of JSON input"},
+		{"token missing", serveBody(200, "{}"), nil, "DigiKey authentication response had no access token"},
+		{"token 401 with HTML", serveBody(401, "<html>"), nil, "DigiKey authentication failed (HTTP 401)"},
+		{"product not JSON", ok, serveBody(200, "<html>"), productParse + "invalid character '<'"},
+		{"product trailing data", ok, serveBody(200, "{}x"), productParse + "invalid character 'x'"},
+		{"product 500 with HTML", ok, serveBody(500, "<html>"), "DigiKey lookup failed (HTTP 500)"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			product := c.product
+			if product == nil {
+				product = func(http.ResponseWriter, *http.Request) { t.Error("product called without a token") }
+			}
+			_, err := clientServing(t, c.token, product).Product(context.Background(), "id", "secret", "PN")
+			if err == nil || !strings.HasPrefix(err.Error(), c.want) {
+				t.Errorf("err = %v, want prefix %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestProductRequestFailure(t *testing.T) {
+	boom := errors.New("no network")
+	for _, c := range []struct{ name, failPath, want string }{
+		{"token", "/v1/oauth2/token", "DigiKey authentication request failed: "},
+		{"product", "/products/", "DigiKey lookup failed: "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			client := clientServing(t, serveBody(200, goodToken), serveBody(200, "{}"))
+			next := client.HTTP.Transport
+			client.HTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if strings.HasPrefix(r.URL.Path, c.failPath) {
+					return nil, boom
+				}
+				return next.RoundTrip(r)
+			})
+			_, err := client.Product(context.Background(), "id", "secret", "PN")
+			if !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), c.want) {
+				t.Errorf("err = %v, want prefix %q wrapping the transport error", err, c.want)
+			}
+		})
+	}
+}
+
+// A response cut off mid-body reports the read error, not a JSON syntax error (#581).
+func TestProductTruncatedBody(t *testing.T) {
+	cutOff := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		fmt.Fprint(w, `{"access_token":`)
+	}
+	for _, c := range []struct {
+		name           string
+		token, product http.HandlerFunc
+		want           string
+	}{
+		{"token", cutOff, serveBody(200, "{}"), "DigiKey authentication response could not be parsed: "},
+		{"product", serveBody(200, goodToken), cutOff, "DigiKey response could not be parsed: "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := clientServing(t, c.token, c.product).Product(context.Background(), "id", "secret", "PN")
+			if !errors.Is(err, io.ErrUnexpectedEOF) || !strings.HasPrefix(err.Error(), c.want) {
+				t.Errorf("err = %v, want prefix %q wrapping io.ErrUnexpectedEOF", err, c.want)
 			}
 		})
 	}
