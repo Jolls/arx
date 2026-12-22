@@ -10,7 +10,7 @@
 
 6. Token-Efficient Messages: keep messages short by leaving out what the reader doesn't need, not by clipping the grammar. Write complete, plain sentences. No preamble/restating/unrequested trailing summary, no just-in-case caveats. Alternatives welcome (standard/idiomatic ones) but skip esoteric ones unless asked. Prefer short direct statements over headers unless content has genuinely distinct parts. Bullet/Outline style communication is preferred. 
 
-7. Model Selection: default Sonnet. For schema/new-table/migration changes recommend Sonnet 5.5 at high effort or higher (not Opus). Suggest Opus once (don't repeat if user stays on Sonnet) for: cross-cutting architecture (auth/DB layer/rendering/config), security review (auth/CSRF/session/input validation), multi-package refactor spanning internal/+arx_go/. Not for routine feature work/bugfixes/UI/pattern-following handlers.
+7. Model Selection: default Sonnet 5.6 at medium effort, which is also the minimum for sessions and agents (`/code-review` levels are separate). For schema/new-table/migration changes recommend Sonnet 5.6 at high effort or higher (not Opus). Suggest Opus once (don't repeat if user stays on Sonnet) for: cross-cutting architecture (auth/DB layer/rendering/config), security review (auth/CSRF/session/input validation), multi-package refactor spanning internal/+arx_go/. Not for routine feature work/bugfixes/UI/pattern-following handlers.
 
 # Arx Parts Master
 @CLAUDE.local.md
@@ -175,7 +175,7 @@ Future release targets Windows + Linux. Not needed now, but avoid design choices
 `ROADMAP.md` — milestone plan, unscheduled work, deferred decisions, long-term vision. Read before proposing structural/schema changes. On implementing a listed feature, remove it (no strikethroughs); items link to `Jolls/arx` issues.
 
 ## Issue Triage
-Sizing before implementing: `/evaluate-issue <NNN>` skill (cheap Sonnet-low) scopes work, recommends model/reasoning level + whether sub-agents help for the manager/impl session. Recommends only, doesn't implement.
+Sizing before implementing: `/evaluate-issue <NNN>` skill (Sonnet 5.6 medium) scopes work, recommends model/reasoning level + whether sub-agents help for the manager/impl session. Recommends only, doesn't implement.
 
 ### Milestones (in order)
 `v0.8.0`, `v0.9.0` — new user-facing features, in that order. (`v0.7.0` is closed.) Leave unmilestoned only for process/meta items or ongoing doc cleanup with no release dependency.
