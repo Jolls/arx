@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.168] - 2026-12-21
+### Changed
+- CLAUDE.md names Sonnet 5.6 at medium effort as the default and the minimum for Claude sessions and agents, including `/evaluate-issue`
+
 ## [0.8.167] - 2026-12-21
 ### Changed
 - Paste/upload handlers share their preludes: one `readPastedPhoto` for the part photo paste handlers, a status-carrying error and one save tail for the record attach-step handlers, the batch attachment import as a loop over a `batchCtx` instead of a 12-parameter recursion, `return_record` parsed once in the build POST, and `pdfthumb.go` off the deprecated `render.Result.Image`; responses and stored file names are unchanged ([#578](https://github.com/Jolls/arx/issues/578))
