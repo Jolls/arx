@@ -56,8 +56,9 @@ function applyPastedResultImage(cell, filename) {
     var input = document.querySelector('#edit-form [name="' + inputName + '"]');
     if (input) {
         input.value = filename;
-        input.dispatchEvent(new Event('input'));
-        input.dispatchEvent(new Event('change'));
+        // app.js listens on document for the P/F badge and the live resolve (#611).
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
     var fileURL = '/images/' + cell.dataset.partNumber + '/' + filename;

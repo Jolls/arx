@@ -216,7 +216,7 @@ table[data-rows-url] td { white-space: nowrap; overflow: hidden; text-overflow: 
 
 /* Parts — elastic: col 3 Description */
 table[data-rows-url="/api/parts/rows"] col:nth-child(1) { width: 12%; } /* Part Number */
-table[data-rows-url="/api/parts/rows"] col:nth-child(2) { width:  4%; } /* Rev */
+table[data-rows-url="/api/parts/rows"] col:nth-child(2) { width:  5%; } /* Rev */
 table[data-rows-url="/api/parts/rows"] col:nth-child(4) { width: 14%; } /* Detail */
 table[data-rows-url="/api/parts/rows"] col:nth-child(5) { width:  9%; } /* Originator */
 table[data-rows-url="/api/parts/rows"] col:nth-child(6) { width:  9%; } /* Date */
