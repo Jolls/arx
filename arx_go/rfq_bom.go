@@ -306,11 +306,11 @@ func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup
 	}
 	number := base + "R1"
 
-	_, defaultContact, _ := pur.GetSupplierContactDefault(ctx, g.SupplierID)
+	su, _ := pur.GetSupplierBasic(ctx, g.SupplierID)
 	var sc contacts.Contact
-	if defaultContact != nil {
+	if su.DefaultContact != nil {
 		for _, c := range contactSummariesForSupplier(ctx, contactsSvc, g.SupplierID) {
-			if c.ID == *defaultContact {
+			if c.ID == *su.DefaultContact {
 				sc = c
 				break
 			}

@@ -181,7 +181,7 @@ func TestIntegration_ParallelPages_ErrorBehaviour(t *testing.T) {
 
 	fatal(pagePO, "GetPO", "Error retrieving purchase order:")
 	fatal(pagePO, "ListPOLines", "Error loading PO items:")
-	for _, q := range []string{"GetSupplierBulkOrder", "ListPOHistory", "ListPOReceipts"} {
+	for _, q := range []string{"GetSupplierBasic", "ListPOHistory", "ListPOReceipts"} {
 		tolerated(pagePO, q)
 	}
 

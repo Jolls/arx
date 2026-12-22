@@ -442,15 +442,15 @@ func (h *Handler) PODetail(w http.ResponseWriter, r *http.Request) {
 // supplier is missing or unset.
 func (h *Handler) fetchSupplierBulkOrderOptions(r *http.Request, supplierID int) (delimiter, pnSource string) {
 	delimiter, pnSource = "comma", "internal"
-	d, src, err := h.purchasing().GetSupplierBulkOrder(r.Context(), supplierID)
+	su, err := h.purchasing().GetSupplierBasic(r.Context(), supplierID)
 	if err != nil {
 		return
 	}
-	if d != "" {
-		delimiter = d
+	if su.BulkOrderDelimiter != "" {
+		delimiter = su.BulkOrderDelimiter
 	}
-	if src != "" {
-		pnSource = src
+	if su.BulkOrderPnSource != "" {
+		pnSource = su.BulkOrderPnSource
 	}
 	return
 }
@@ -470,8 +470,8 @@ func (h *Handler) applyPODefaults(r *http.Request, po *purchasing.PO) (receiverC
 	}
 	if rid := receiverID; rid > 0 {
 		// A missing receiver company leaves the name and default contact blank.
-		receiverName, receiverDefaultContact, _ := h.purchasing().GetSupplierContactDefault(r.Context(), rid)
-		po.ReceiverName = receiverName
+		receiver, _ := h.purchasing().GetSupplierBasic(r.Context(), rid)
+		po.ReceiverName = receiver.Name
 		v := rid
 		po.ReceiverID = &v
 		receiverContacts = h.contactsForSupplier(r, rid)
@@ -479,8 +479,8 @@ func (h *Handler) applyPODefaults(r *http.Request, po *purchasing.PO) (receiverC
 		// Pick the receiver contact: the resolved PO default contact wins;
 		// otherwise fall back to the receiver company's own default_contact.
 		wantContact := contactID
-		if wantContact <= 0 && receiverDefaultContact != nil {
-			wantContact = *receiverDefaultContact
+		if wantContact <= 0 && receiver.DefaultContact != nil {
+			wantContact = *receiver.DefaultContact
 		}
 		if wantContact > 0 {
 			for _, c := range receiverContacts {
@@ -946,8 +946,7 @@ func (h *Handler) POPrint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var supplierCode string
-	supplierCode, _ = h.purchasing().GetSupplierCode(r.Context(), po.SupplierID) // missing supplier → no code
+	su, _ := h.purchasing().GetSupplierBasic(r.Context(), po.SupplierID) // missing supplier → no code
 
 	items, err := h.fetchPOItems(r, num)
 	if err != nil {
@@ -968,7 +967,7 @@ func (h *Handler) POPrint(w http.ResponseWriter, r *http.Request) {
 
 	h.renderPrint(w, "pos/po_print.html", map[string]any{
 		"PO": po, "POItems": items, "LineTotal": lineTotal,
-		"SupplierCode": supplierCode, "TestMode": h.cfg().TestMode,
+		"SupplierCode": su.SupplierCode, "TestMode": h.cfg().TestMode,
 		"POFolderPath": folderPath, "IsRFQ": po.Status == "rfq",
 		"CompanyLogo": h.companyLogoURL(), "CSRFToken": h.csrfToken(w, r),
 	})
@@ -1663,9 +1662,9 @@ func (h *Handler) createPOFolder(r *http.Request, poNumber, supplierIDStr string
 	}
 	folderName := poNumber
 	if id, err := strconv.Atoi(supplierIDStr); err == nil {
-		code, _ := h.purchasing().GetSupplierCode(r.Context(), id) // missing supplier → no code
-		if code != "" {
-			folderName += " " + code
+		su, _ := h.purchasing().GetSupplierBasic(r.Context(), id) // missing supplier → no code
+		if su.SupplierCode != "" {
+			folderName += " " + su.SupplierCode
 		}
 	}
 	if h.cfg().TestMode {
