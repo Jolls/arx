@@ -674,7 +674,7 @@ func TestPartPagesRender(t *testing.T) {
 	}{
 		{"part_detail.html", map[string]any{"ActiveDetailTab": "summary", "PrimaryAtt": p.PrimaryAtt,
 			"TopAtts": []parts.Attachment{{ID: 9102, FileName: "https://example.com/spec.pdf", Category: "Spec"}}},
-			[]string{"ASM-1001", `href="/part/3005/bom"`, `href="/part/3005/lots"`, `href="/part/3005/units"`, `href="/part/3005/pricing"`, "https://example.com/spec.pdf"}},
+			[]string{"ASM-1001", `href="/part/3005/bom"`, `href="/part/3005/lots"`, `href="/part/3005/units"`, `href="/part/3005/pricing"`, "User 1:", "UF-ONE", "https://example.com/spec.pdf"}},
 		{"part_details.html", map[string]any{"ActiveDetailTab": "details"},
 			[]string{"Drone", "UF-ONE"}},
 		{"part_edit.html", map[string]any{"ActiveDetailTab": "edit", "Categories": cats},
