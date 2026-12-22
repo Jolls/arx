@@ -37,7 +37,7 @@ func TestBelowReorder(t *testing.T) {
 
 func TestUserFieldsForEdit(t *testing.T) {
 	p := Part{
-		UserField1: "Alpha", UserField2: "", UserField3: "Gamma",
+		UserFields: [10]string{0: "Alpha", 2: "Gamma"},
 	}
 	fields := p.UserFieldsForEdit()
 
@@ -66,10 +66,10 @@ func TestUserFieldsForEdit(t *testing.T) {
 	}
 }
 
-func TestUserFields(t *testing.T) {
+func TestFilledUserFields(t *testing.T) {
 	t.Run("only non-empty fields returned", func(t *testing.T) {
-		p := Part{UserField1: "Alpha", UserField3: "Gamma"}
-		fields := p.UserFields()
+		p := Part{UserFields: [10]string{0: "Alpha", 2: "Gamma"}}
+		fields := p.FilledUserFields()
 		if len(fields) != 2 {
 			t.Fatalf("expected 2 fields, got %d", len(fields))
 		}
@@ -83,17 +83,16 @@ func TestUserFields(t *testing.T) {
 
 	t.Run("all empty returns nil slice", func(t *testing.T) {
 		p := Part{}
-		if fields := p.UserFields(); len(fields) != 0 {
+		if fields := p.FilledUserFields(); len(fields) != 0 {
 			t.Errorf("expected empty, got %v", fields)
 		}
 	})
 
 	t.Run("all filled returns 10", func(t *testing.T) {
 		p := Part{
-			UserField1: "a", UserField2: "b", UserField3: "c", UserField4: "d", UserField5: "e",
-			UserField6: "f", UserField7: "g", UserField8: "h", UserField9: "i", UserField10: "j",
+			UserFields: [10]string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"},
 		}
-		if fields := p.UserFields(); len(fields) != 10 {
+		if fields := p.FilledUserFields(); len(fields) != 10 {
 			t.Errorf("expected 10, got %d", len(fields))
 		}
 	})

@@ -109,10 +109,7 @@ func partEditFields(p parts.Part) parts.Part {
 		Detail: p.Detail, Category: p.Category, HasBOM: p.HasBOM, ReleaseStatus: p.ReleaseStatus,
 		IsActive: p.IsActive, RequestedBy: p.RequestedBy, Notes: p.Notes, UnitID: p.UnitID,
 		CurrentCost: p.CurrentCost, ReorderMin: p.ReorderMin, TrackingMode: p.TrackingMode,
-		UserField1: p.UserField1, UserField2: p.UserField2,
-		UserField3: p.UserField3, UserField4: p.UserField4, UserField5: p.UserField5,
-		UserField6: p.UserField6, UserField7: p.UserField7, UserField8: p.UserField8,
-		UserField9: p.UserField9, UserField10: p.UserField10}
+		UserFields: p.UserFields}
 }
 
 // TestIntegration_GetPart_Fields pins the edit-form fields: blank text
@@ -127,8 +124,7 @@ func TestIntegration_GetPart_Fields(t *testing.T) {
 		full: {ID: full, Revision: "C", Description: "full desc", Detail: "full detail", Category: "BUY",
 			HasBOM: true, ReleaseStatus: "A", IsActive: true, RequestedBy: "JJ", Notes: "full notes",
 			UnitID: intPtr(3), CurrentCost: d(1.25), ReorderMin: dp(4), TrackingMode: "lot",
-			UserField1: "u1", UserField2: "u2", UserField3: "u3", UserField4: "u4", UserField5: "u5",
-			UserField6: "u6", UserField7: "u7", UserField8: "u8", UserField9: "u9", UserField10: "u10"},
+			UserFields: [10]string{"u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9", "u10"}},
 		bare: {ID: bare, ReleaseStatus: "U", TrackingMode: "none"},
 	}
 	for id, w := range want {

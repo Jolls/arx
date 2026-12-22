@@ -506,11 +506,10 @@ func partFromForm(r *http.Request) parts.Part {
 		Description: fv(r, "description"), Detail: fv(r, "detail"), Category: fv(r, "category"),
 		ReleaseStatus: fv(r, "release_status"),
 		RequestedBy: fv(r, "PNReqBy"), Notes: fv(r, "PNNotes"),
-		UserField1: fv(r, "user_field_1"), UserField2: fv(r, "user_field_2"), UserField3: fv(r, "user_field_3"),
-		UserField4: fv(r, "user_field_4"), UserField5: fv(r, "user_field_5"), UserField6: fv(r, "user_field_6"),
-		UserField7: fv(r, "user_field_7"), UserField8: fv(r, "user_field_8"), UserField9: fv(r, "user_field_9"),
-		UserField10:  fv(r, "user_field_10"),
 		TrackingMode: fv(r, "tracking_mode"),
+	}
+	for i := range p.UserFields {
+		p.UserFields[i] = fv(r, fmt.Sprintf("user_field_%d", i+1))
 	}
 	if v := fv(r, "current_cost"); v != "" {
 		if c, err := parseDecimal(v); err == nil {

@@ -655,7 +655,7 @@ func TestPurchasingPagesRender(t *testing.T) {
 }
 
 // TestPartPagesRender executes the part pages with the internal/parts types the handlers pass
-// (#523): the Part type and its template methods (Show*, IsLotTracked, UserFields*), the
+// (#523): the Part type and its template methods (Show*, IsLotTracked, *UserFields*), the
 // embedded CategoryTabs, BOMItem, WhereUsed, PartPrice and Attachment, so a renamed field or a
 // moved method fails here rather than at render time.
 func TestPartPagesRender(t *testing.T) {
@@ -663,7 +663,7 @@ func TestPartPagesRender(t *testing.T) {
 	sup, attID := 1001, 9101
 	cats := parts.DefaultCategories()
 	p := parts.Part{ID: 3005, PartNumber: "ASM-1001", Revision: "B", Description: "Drone", Category: "ASM", HasBOM: true,
-		ReleaseStatus: "A", IsActive: true, TrackingMode: "lot_serial", UserField1: "UF-ONE", ModifiedDate: &day,
+		ReleaseStatus: "A", IsActive: true, TrackingMode: "lot_serial", UserFields: [10]string{"UF-ONE"}, ModifiedDate: &day,
 		StockOnHand: d(3), Tabs: parts.TabsForCategory(cats, "ASM"),
 		PrimaryAtt: &parts.Attachment{ID: attID, FileName: "https://example.com/d.pdf", Category: "Drawing"}}
 	price := parts.PartPrice{ID: 7, SupplierID: sup, SupplierName: "Acme Supply", PriceEA: dp(2.5), PackSize: dp(10), IsActive: true, EffectiveDate: &day}
