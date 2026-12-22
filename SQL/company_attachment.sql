@@ -10,7 +10,7 @@ CREATE TABLE company_attachment (
     notes                   VARCHAR(512),
     sort_order              INTEGER,
     is_active               BOOLEAN        NOT NULL DEFAULT TRUE,
-    hash                    CHAR(64)       -- SHA-256 hex of the attachment (#71); NULL = not yet backfilled.
+    hash                    CHAR(64)       -- SHA-256 hex of the attachment (#71); always set by the app.
 );
 
 ALTER TABLE company_attachment ADD CONSTRAINT FK_company_attachment_company FOREIGN KEY (supplier_id) REFERENCES company (id);
