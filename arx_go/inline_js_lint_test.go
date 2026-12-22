@@ -8,7 +8,7 @@ import (
 )
 
 // noInlineJSDirs are the template folders whose page scripts all live in static files (#571).
-var noInlineJSDirs = []string{"parts", "pos", "records"}
+var noInlineJSDirs = []string{"parts", "pos", "records", "settings", "suppliers"}
 
 // TestTemplatesNoInlineJS: no inline on*= handlers and no executable inline <script>; only
 // src scripts and application/json page data (docs/conventions.md, #516).

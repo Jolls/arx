@@ -25,7 +25,7 @@
             </div>
             <div class="detail-row">
                 <label for="default_contact" class="form-label">Default Contact</label>
-                <select id="default_contact" name="default_contact" class="form-select">
+                <select id="default_contact" name="default_contact" class="form-select" data-default-contact>
                     <option value="">-- None --</option>
                     {{range .Contacts}}
                     <option value="{{.ID}}"
@@ -115,20 +115,5 @@
         </div>
     </form>
 </div>
-<script>
-(function () {
-    var sel = document.getElementById('default_contact');
-    var panel = document.getElementById('contact-details');
-    function update() {
-        var opt = sel.options[sel.selectedIndex];
-        if (!opt || !opt.value) { panel.style.display = 'none'; return; }
-        panel.style.display = '';
-        document.getElementById('cd-phone').textContent = opt.dataset.phone || '—';
-        document.getElementById('cd-email').textContent = opt.dataset.email || '—';
-        document.getElementById('cd-city').textContent  = opt.dataset.city  || '—';
-    }
-    sel.addEventListener('change', update);
-    update();
-}());
-</script>
+<script src="/static/suppliers/default_contact.js?v={{.AppVersion}}"></script>
 {{end}}
