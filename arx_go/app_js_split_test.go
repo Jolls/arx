@@ -117,7 +117,7 @@ func TestLayoutScriptsLoadInOrder(t *testing.T) {
 // lives in its own file.
 func TestAppJSSplit_FeatureFilesDefineEntryPoints(t *testing.T) {
 	want := map[string][]string{
-		"static/shared/list.js":           {"function loadListRows(", "function exportCSV(", "const ROW_BUILDERS", "function saveFilterStateToURL("},
+		"static/shared/list.js":           {"function loadListRows(", "function exportCSV(", "const LIST_VIEWS", "function saveFilterStateToURL("},
 		"static/shared/columns.js":        {"function initColumnOrder(", "function initColumnResize(", "data-col-table"},
 		"static/shared/popout.js":         {"TTL_MS = 45000"},
 		"static/shared/section-tabs.js":   {".section-popdown", "arx.section."},
@@ -144,7 +144,7 @@ func TestAppJSSplit_AppJSKeepsOnlyHelpers(t *testing.T) {
 			t.Errorf("app.js: missing %q", s)
 		}
 	}
-	for _, s := range []string{"ROW_BUILDERS", "function loadListRows", "initColumnOrder", "TTL_MS", "section-popdown",
+	for _, s := range []string{"LIST_VIEWS", "function loadListRows", "initColumnOrder", "TTL_MS", "section-popdown",
 		"markScrollingTables", "wireImgHoverPreview", "data-dashboard-card", "detail-tab"} {
 		if strings.Contains(src, s) {
 			t.Errorf("app.js still contains %q", s)

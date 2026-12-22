@@ -2,7 +2,6 @@ package main
 
 import (
 	"io/fs"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -53,18 +52,6 @@ func TestFilterTable_NewPagesHaveFilterRow(t *testing.T) {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: missing %s", page, want)
 			}
-		}
-	}
-}
-
-func TestRowBuildersCoverListEndpoints(t *testing.T) {
-	js, err := os.ReadFile("static/shared/list.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, url := range []string{"/api/lots/rows", "/api/units/rows", "/api/builds/rows"} {
-		if got := strings.Count(string(js), "'"+url+"'"); got < 2 {
-			t.Errorf("list.js: %s needs a ROW_BUILDERS and a CELL_TEXT entry, found %d", url, got)
 		}
 	}
 }

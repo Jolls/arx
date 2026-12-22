@@ -48,8 +48,16 @@ func runExportCSV(t *testing.T, rowsURL string, rows []exportRow, filters []stri
 		t.Fatal(err)
 	}
 	src := string(b)
-	js := ""
-	for _, fn := range []string{"compileGlob", "termMatcher", "parseFilterTerms", "makeTextFilter", "matchesRow", "exportCSV"} {
+	start := strings.Index(src, "\nconst LIST_VIEWS = [")
+	if start < 0 {
+		t.Fatal("LIST_VIEWS not found in list.js")
+	}
+	views, _, ok := strings.Cut(src[start:], "\n];\n")
+	if !ok {
+		t.Fatal("end of LIST_VIEWS not found")
+	}
+	js := views + "\n];\n"
+	for _, fn := range []string{"resolveRowConfig", "compileGlob", "termMatcher", "parseFilterTerms", "makeTextFilter", "matchesRow", "exportCSV"} {
 		js += jsFunc(t, src, fn)
 	}
 	js += exportCSVDriverJS
@@ -215,6 +223,33 @@ func TestListPagesHaveExportButton(t *testing.T) {
 		}
 		if l := strings.Index(out, link); l < btn {
 			t.Errorf("%s: Export CSV button should come before the %s link", page, link)
+		}
+	}
+}
+
+func TestExportCSV_POs(t *testing.T) {
+	po := func(num, supplier, ordered string, cost float64) exportRow {
+		return exportRow{
+			Fields: map[string]any{"num": num, "status": "open", "supplier": supplier, "ordered": ordered, "closed": "", "orderer": "o", "cost": cost},
+			Text:   []string{num},
+		}
+	}
+	name, csv := runExportCSV(t, "/api/pos/rows", []exportRow{po("1001", `Acme, "Inc"`, "2026-05-01", 3), po("1002", "B", "", 1.239)}, nil)
+	if name != "purchase-orders.csv" {
+		t.Fatalf("filename %q, want purchase-orders.csv", name)
+	}
+	want := "PO Number,Status,Supplier,Date Ordered,Date Closed,Orderer,Total Cost\r\n" +
+		"1001,open,\"Acme, \"\"Inc\"\"\",2026-05-01,,o,3.00\r\n1002,open,B,,,o,1.24"
+	if csv != want {
+		t.Errorf("pos csv %q, want %q", csv, want)
+	}
+}
+
+// Lists without an Export CSV button download nothing.
+func TestExportCSV_ViewWithoutCSVNoop(t *testing.T) {
+	for _, url := range []string{"/api/suppliers/rows", "/api/forms/3/records/rows"} {
+		if name, _ := runExportCSV(t, url, []exportRow{lotRow("L1", "P", "", true)}, nil); name != "" {
+			t.Errorf("%s downloaded %q", url, name)
 		}
 	}
 }

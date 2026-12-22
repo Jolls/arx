@@ -14,8 +14,9 @@ let sortDir = 'asc';
 let activeTable = null;
 
 // PO status / BOM cost-source badge markup, rendered client-side for the
-// /pos and BOM table views. Mirrors the po_status_badge / bom_source_badge
-// templates in shared/partials.html — keep both in sync.
+// /pos and BOM table views. PO_STATUS_BADGES mirrors the po_status_badge template
+// in shared/partials.html (a test compares them); BOM_SOURCE_BADGES mirrors the
+// inline badges in parts/part_bom.html.
 const PO_STATUS_BADGES = {
     rfq:                '<span class="badge bg-dark">RFQ</span>',
     draft:              '<span class="badge bg-secondary">Draft</span>',
@@ -149,121 +150,6 @@ const noteCell = s => s
     ? `<span class="text-truncate d-inline-block" style="max-width:280px;" title="${escHtml(s)}">${escHtml(s)}</span>`
     : DASH;
 
-// One row HTML builder per endpoint. Dates arrive pre-formatted "YYYY-MM-DD" or "".
-const ROW_BUILDERS = {
-    '/api/parts/rows': r => `<tr${r.active === false ? ' class="row-inactive"' : ''}>
-        <td data-col="col-pn"><a href="/part/${r.id}" class="part-number-link" data-popout-url="/popout/part/${r.id}/where-used">${escHtml(r.pn)}</a>${r.active === false ? ' <span class="badge bg-secondary ms-1">Inactive</span>' : ''}${r.belowMin ? ' <span class="badge bg-warning text-dark ms-1" title="Stock on hand is below the reorder minimum" data-popout-url="/popout/part/' + r.id + '/below-min">Below Min</span>' : ''}</td>
-        <td data-col="col-rev">${escHtml(r.rev)}</td>
-        <td data-col="col-title">${escHtml(r.description)}</td>
-        <td data-col="col-detail">${escHtml(r.detail)}</td>
-        <td data-col="col-reqby">${escHtml(r.reqBy)}</td>
-        <td data-col="col-date">${r.date || 'N/A'}</td>
-        <td data-col="col-cat">${escHtml(r.cat)}</td>
-        <td data-col="col-modified">${r.modified || 'N/A'}</td>
-        <td data-col="col-attach" class="text-end">${r.attach}</td>
-        <td data-col="col-polines" class="text-end">${r.poLines}</td>
-    </tr>`,
-
-    '/api/suppliers/rows': r => `<tr${r.active === false ? ' class="row-inactive"' : ''}>
-        <td><a href="/supplier/${r.id}" class="part-number-link" data-popout-url="/popout/supplier/${r.id}">${escHtml(r.name)}</a></td>
-        <td>${r.active ? 'Active' : 'Inactive'}</td>
-        <td>${escHtml(r.country)}</td>
-        <td>${r.links}</td>
-        <td>${r.pos}</td>
-        <td>${escHtml(r.contact)}</td>
-        <td>${escHtml(r.code)}</td>
-    </tr>`,
-
-    '/api/lots/rows': r => `<tr>
-        <td><a href="/part/${r.partId}/lots/${r.id}" data-popout-url="/popout/part/${r.partId}/lots/${r.id}/consumers">${escHtml(r.lot)}</a></td>
-        <td>${dashIfEmpty(r.vendorLot)}</td>
-        <td>${dashIfEmpty(r.lotDesc)}</td>
-        <td><a href="/part/${r.partId}" data-popout-url="/popout/part/${r.partId}/where-used">${escHtml(r.pn)}</a></td>
-        <td>${dashIfEmpty(r.partDesc)}</td>
-        <td>${noteCell(r.notes)}</td>
-        <td>${r.created}</td>
-        <td>${r.active ? '<span class="badge bg-success">Active</span>' : '<span class="badge bg-secondary">Inactive</span>'}</td>
-    </tr>`,
-
-    '/api/units/rows': r => `<tr>
-        <td><a href="/part/${r.partId}/units/${r.id}" data-popout-url="/popout/unit/${r.id}">${escHtml(r.sn)}</a></td>
-        <td><a href="/part/${r.partId}" data-popout-url="/popout/part/${r.partId}/where-used">${escHtml(r.pn)}</a></td>
-        <td>${dashIfEmpty(r.partDesc)}</td>
-        <td>${r.lotId ? `<a href="/part/${r.partId}/lots/${r.lotId}" data-popout-url="/popout/part/${r.partId}/lots/${r.lotId}/consumers">${escHtml(r.lot)}</a>` : DASH}</td>
-        <td>${r.created}</td>
-        <td>${r.active ? '<span class="badge bg-success">Active</span>' : '<span class="badge bg-secondary">Scrapped</span>'}</td>
-    </tr>`,
-
-    '/api/builds/rows': r => `<tr>
-        <td><a data-popout-url="/popout/build/${r.id}" href="/part/${r.partId}/${r.outLotId ? 'lots/' + r.outLotId : 'build'}">${r.id}</a></td>
-        <td><a href="/part/${r.partId}" data-popout-url="/popout/part/${r.partId}/where-used">${escHtml(r.pn)}</a></td>
-        <td>${dashIfEmpty(r.partDesc)}</td>
-        <td>${escHtml(r.qty)}</td>
-        <td>${r.date}</td>
-        <td>${r.outLotId ? `<a href="/part/${r.partId}/lots/${r.outLotId}" data-popout-url="/popout/part/${r.partId}/lots/${r.outLotId}/consumers">${escHtml(r.lot)}</a>` : DASH}</td>
-        <td>${noteCell(r.note)}</td>
-    </tr>`,
-
-    '/api/forms/rows': r => `<tr>
-        <td><a href="/forms/${r.id}/records" class="fw-semibold">${escHtml(r.pn)}</a></td>
-        <td>${escHtml(r.desc)}</td>
-        <td class="text-center">${r.rev ? 'Rev ' + escHtml(r.rev) : 'Draft'}</td>
-        <td class="text-center">${r.locked ? '<span class="badge bg-secondary"><i class="bi bi-lock-fill"></i> Locked</span>' : '<span class="badge bg-success">Active</span>'}</td>
-    </tr>`,
-
-    '/api/contacts/rows': r => `<tr>
-        <td>${r.suid ? `<a href="/supplier/${r.suid}" class="part-number-link">${escHtml(r.supplier)}</a>` : escHtml(r.supplier)}</td>
-        <td><a href="/contact/${r.id}" class="part-number-link" data-popout-url="/popout/contact/${r.id}">${escHtml(r.name)}</a></td>
-        <td>${escHtml(r.email)}</td>
-        <td>${escHtml(r.country)}</td>
-        <td>${escHtml(r.state)}</td>
-        <td>${escHtml(r.city)}</td>
-        <td>${escHtml(r.phone)}</td>
-        <td>${escHtml(r.web)}</td>
-        <td>${r.modified || 'N/A'}</td>
-        <td>${escHtml(r.notes)}</td>
-        <td>${r.active ? 'Yes' : 'No'}</td>
-    </tr>`,
-
-    '/api/pos/rows': r => {
-        const vendor = r.sid
-            ? `<a href="/supplier/${r.sid}" class="part-number-link">${escHtml(r.supplier)}</a>`
-            : escHtml(r.supplier);
-        return `<tr>
-            <td><a href="/po/${escHtml(r.num)}" class="part-number-link" data-popout-url="/popout/po/${encodeURIComponent(r.num)}">${escHtml(r.num)}</a></td>
-            <td>${PO_STATUS_BADGES[r.status] || `<span class="badge bg-secondary">${escHtml(r.status)}</span>`}</td>
-            <td>${vendor}</td>
-            <td>${r.ordered || '—'}</td>
-            <td>${r.closed  || '—'}</td>
-            <td>${escHtml(r.orderer)}</td>
-            <td style="text-align:right;">$${r.cost.toFixed(2)}</td>
-        </tr>`;
-    },
-
-    // One row per RFQ; its vendor quotes are the expandable child rows (buildRFQQuoteRow).
-    '/api/rfqs/rows': r => `<tr data-gid="${r.gid}">
-            <td><button type="button" class="bom-expand-toggle" data-gid="${r.gid}" aria-expanded="false" aria-label="Show quotes">&#9656;</button> <a href="/rfq/${r.gid}/compare" class="part-number-link">${escHtml(r.num)}</a></td>
-            <td>${RFQ_STATUS_BADGES[r.status] || escHtml(r.status)}</td>
-            <td>${r.quotes.length}</td>
-            <td>${escHtml(r.vendors)}</td>
-            <td>${r.requested || '—'}</td>
-            <td style="text-align:right;">${escHtml(r.cost)}</td>
-        </tr>`,
-};
-
-// Per-column text for filter matching — column order must match the thead.
-const CELL_TEXT = {
-    '/api/parts/rows':     r => [r.pn, r.rev, r.description, r.detail, r.reqBy, r.date, r.cat, r.modified, String(r.attach), String(r.poLines)],
-    '/api/suppliers/rows': r => [r.name, r.active ? 'active' : 'inactive', r.country, String(r.links), String(r.pos), r.contact, r.code],
-    '/api/lots/rows':      r => [r.lot, r.vendorLot, r.lotDesc, r.pn, r.partDesc, r.notes, r.created, r.active ? 'active' : 'inactive'],
-    '/api/units/rows':     r => [r.sn, r.pn, r.partDesc, r.lot, r.created, r.active ? 'active' : 'scrapped'],
-    '/api/builds/rows':    r => [String(r.id), r.pn, r.partDesc, r.qty, r.date, r.lot, r.note],
-    '/api/forms/rows':     r => [r.pn, r.desc, r.rev ? 'Rev ' + r.rev : 'Draft', r.locked ? 'locked' : 'active'],
-    '/api/contacts/rows':  r => [r.supplier, r.name, r.email, r.country, r.state, r.city, r.phone, r.web, r.modified, r.notes, r.active ? 'yes' : 'no'],
-    '/api/pos/rows':       r => [r.num, r.status, r.supplier, r.ordered, r.closed, r.orderer, String(r.cost)],
-    '/api/rfqs/rows':      r => [r.num, r.status, String(r.quotes.length), r.vendors, r.requested, r.cost],
-};
-
 // Status badge markup shared by the TR records row builder (mirrors the badges
 // records_index.html used to render server-side).
 const TR_STATUS_BADGE = {
@@ -272,13 +158,164 @@ const TR_STATUS_BADGE = {
     wip:      '<span class="badge bg-info text-dark">WIP</span>',
 };
 
-// Pattern-keyed row builders, for endpoints whose URL varies (e.g. embeds an id).
-// Checked when an exact ROW_BUILDERS/CELL_TEXT key isn't found.
-const ROW_BUILDER_PATTERNS = [
+// One view per rows endpoint. cellText is the per-column filter/sort text, in thead order.
+// Dates arrive pre-formatted "YYYY-MM-DD" or "". csv is set only where the page has Export CSV.
+const LIST_VIEWS = [
+    {
+        match: /^\/api\/parts\/rows$/,
+        build: r => `<tr${r.active === false ? ' class="row-inactive"' : ''}>
+            <td data-col="col-pn"><a href="/part/${r.id}" class="part-number-link" data-popout-url="/popout/part/${r.id}/where-used">${escHtml(r.pn)}</a>${r.active === false ? ' <span class="badge bg-secondary ms-1">Inactive</span>' : ''}${r.belowMin ? ' <span class="badge bg-warning text-dark ms-1" title="Stock on hand is below the reorder minimum" data-popout-url="/popout/part/' + r.id + '/below-min">Below Min</span>' : ''}</td>
+            <td data-col="col-rev">${escHtml(r.rev)}</td>
+            <td data-col="col-title">${escHtml(r.description)}</td>
+            <td data-col="col-detail">${escHtml(r.detail)}</td>
+            <td data-col="col-reqby">${escHtml(r.reqBy)}</td>
+            <td data-col="col-date">${r.date || 'N/A'}</td>
+            <td data-col="col-cat">${escHtml(r.cat)}</td>
+            <td data-col="col-modified">${r.modified || 'N/A'}</td>
+            <td data-col="col-attach" class="text-end">${r.attach}</td>
+            <td data-col="col-polines" class="text-end">${r.poLines}</td>
+        </tr>`,
+        cellText: r => [r.pn, r.rev, r.description, r.detail, r.reqBy, r.date, r.cat, r.modified, String(r.attach), String(r.poLines)],
+        csv: {
+            filename: 'parts.csv',
+            headers: ['Part Number','Revision','Description','Detail','Requested By','Date','Category','Modified','Attachments','PO Lines','Active'],
+            row: r => [r.pn, r.rev, r.description, r.detail, r.reqBy, r.date, r.cat, r.modified, r.attach, r.poLines, r.active ? 'true' : 'false'],
+        },
+    },
+    {
+        match: /^\/api\/suppliers\/rows$/,
+        build: r => `<tr${r.active === false ? ' class="row-inactive"' : ''}>
+            <td><a href="/supplier/${r.id}" class="part-number-link" data-popout-url="/popout/supplier/${r.id}">${escHtml(r.name)}</a></td>
+            <td>${r.active ? 'Active' : 'Inactive'}</td>
+            <td>${escHtml(r.country)}</td>
+            <td>${r.links}</td>
+            <td>${r.pos}</td>
+            <td>${escHtml(r.contact)}</td>
+            <td>${escHtml(r.code)}</td>
+        </tr>`,
+        cellText: r => [r.name, r.active ? 'active' : 'inactive', r.country, String(r.links), String(r.pos), r.contact, r.code],
+    },
+    {
+        match: /^\/api\/lots\/rows$/,
+        build: r => `<tr>
+            <td><a href="/part/${r.partId}/lots/${r.id}" data-popout-url="/popout/part/${r.partId}/lots/${r.id}/consumers">${escHtml(r.lot)}</a></td>
+            <td>${dashIfEmpty(r.vendorLot)}</td>
+            <td>${dashIfEmpty(r.lotDesc)}</td>
+            <td><a href="/part/${r.partId}" data-popout-url="/popout/part/${r.partId}/where-used">${escHtml(r.pn)}</a></td>
+            <td>${dashIfEmpty(r.partDesc)}</td>
+            <td>${noteCell(r.notes)}</td>
+            <td>${r.created}</td>
+            <td>${r.active ? '<span class="badge bg-success">Active</span>' : '<span class="badge bg-secondary">Inactive</span>'}</td>
+        </tr>`,
+        cellText: r => [r.lot, r.vendorLot, r.lotDesc, r.pn, r.partDesc, r.notes, r.created, r.active ? 'active' : 'inactive'],
+        csv: {
+            filename: 'lots.csv',
+            headers: ['Lot Number','Vendor Lot','Lot Description','Part Number','Part Description','Notes','Created','Status'],
+            row: r => [r.lot, r.vendorLot, r.lotDesc, r.pn, r.partDesc, r.notes, r.created, r.active ? 'Active' : 'Inactive'],
+        },
+    },
+    {
+        match: /^\/api\/units\/rows$/,
+        build: r => `<tr>
+            <td><a href="/part/${r.partId}/units/${r.id}" data-popout-url="/popout/unit/${r.id}">${escHtml(r.sn)}</a></td>
+            <td><a href="/part/${r.partId}" data-popout-url="/popout/part/${r.partId}/where-used">${escHtml(r.pn)}</a></td>
+            <td>${dashIfEmpty(r.partDesc)}</td>
+            <td>${r.lotId ? `<a href="/part/${r.partId}/lots/${r.lotId}" data-popout-url="/popout/part/${r.partId}/lots/${r.lotId}/consumers">${escHtml(r.lot)}</a>` : DASH}</td>
+            <td>${r.created}</td>
+            <td>${r.active ? '<span class="badge bg-success">Active</span>' : '<span class="badge bg-secondary">Scrapped</span>'}</td>
+        </tr>`,
+        cellText: r => [r.sn, r.pn, r.partDesc, r.lot, r.created, r.active ? 'active' : 'scrapped'],
+        csv: {
+            filename: 'units.csv',
+            headers: ['Serial #','Part Number','Description','Lot','Created','Status'],
+            row: r => [r.sn, r.pn, r.partDesc, r.lot, r.created, r.active ? 'Active' : 'Scrapped'],
+        },
+    },
+    {
+        match: /^\/api\/builds\/rows$/,
+        build: r => `<tr>
+            <td><a data-popout-url="/popout/build/${r.id}" href="/part/${r.partId}/${r.outLotId ? 'lots/' + r.outLotId : 'build'}">${r.id}</a></td>
+            <td><a href="/part/${r.partId}" data-popout-url="/popout/part/${r.partId}/where-used">${escHtml(r.pn)}</a></td>
+            <td>${dashIfEmpty(r.partDesc)}</td>
+            <td>${escHtml(r.qty)}</td>
+            <td>${r.date}</td>
+            <td>${r.outLotId ? `<a href="/part/${r.partId}/lots/${r.outLotId}" data-popout-url="/popout/part/${r.partId}/lots/${r.outLotId}/consumers">${escHtml(r.lot)}</a>` : DASH}</td>
+            <td>${noteCell(r.note)}</td>
+        </tr>`,
+        cellText: r => [String(r.id), r.pn, r.partDesc, r.qty, r.date, r.lot, r.note],
+        csv: {
+            filename: 'builds.csv',
+            headers: ['Build','Part Number','Description','Qty','Build Date','Output Lot','Note'],
+            row: r => [r.id, r.pn, r.partDesc, r.qty, r.date, r.lot, r.note],
+        },
+    },
+    {
+        match: /^\/api\/forms\/rows$/,
+        build: r => `<tr>
+            <td><a href="/forms/${r.id}/records" class="fw-semibold">${escHtml(r.pn)}</a></td>
+            <td>${escHtml(r.desc)}</td>
+            <td class="text-center">${r.rev ? 'Rev ' + escHtml(r.rev) : 'Draft'}</td>
+            <td class="text-center">${r.locked ? '<span class="badge bg-secondary"><i class="bi bi-lock-fill"></i> Locked</span>' : '<span class="badge bg-success">Active</span>'}</td>
+        </tr>`,
+        cellText: r => [r.pn, r.desc, r.rev ? 'Rev ' + r.rev : 'Draft', r.locked ? 'locked' : 'active'],
+    },
+    {
+        match: /^\/api\/contacts\/rows$/,
+        build: r => `<tr>
+            <td>${r.suid ? `<a href="/supplier/${r.suid}" class="part-number-link">${escHtml(r.supplier)}</a>` : escHtml(r.supplier)}</td>
+            <td><a href="/contact/${r.id}" class="part-number-link" data-popout-url="/popout/contact/${r.id}">${escHtml(r.name)}</a></td>
+            <td>${escHtml(r.email)}</td>
+            <td>${escHtml(r.country)}</td>
+            <td>${escHtml(r.state)}</td>
+            <td>${escHtml(r.city)}</td>
+            <td>${escHtml(r.phone)}</td>
+            <td>${escHtml(r.web)}</td>
+            <td>${r.modified || 'N/A'}</td>
+            <td>${escHtml(r.notes)}</td>
+            <td>${r.active ? 'Yes' : 'No'}</td>
+        </tr>`,
+        cellText: r => [r.supplier, r.name, r.email, r.country, r.state, r.city, r.phone, r.web, r.modified, r.notes, r.active ? 'yes' : 'no'],
+    },
+    {
+        match: /^\/api\/pos\/rows$/,
+        build: r => {
+            const vendor = r.sid
+                ? `<a href="/supplier/${r.sid}" class="part-number-link">${escHtml(r.supplier)}</a>`
+                : escHtml(r.supplier);
+            return `<tr>
+                <td><a href="/po/${escHtml(r.num)}" class="part-number-link" data-popout-url="/popout/po/${encodeURIComponent(r.num)}">${escHtml(r.num)}</a></td>
+                <td>${PO_STATUS_BADGES[r.status] || `<span class="badge bg-secondary">${escHtml(r.status)}</span>`}</td>
+                <td>${vendor}</td>
+                <td>${r.ordered || '—'}</td>
+                <td>${r.closed  || '—'}</td>
+                <td>${escHtml(r.orderer)}</td>
+                <td style="text-align:right;">$${r.cost.toFixed(2)}</td>
+            </tr>`;
+        },
+        cellText: r => [r.num, r.status, r.supplier, r.ordered, r.closed, r.orderer, String(r.cost)],
+        csv: {
+            filename: 'purchase-orders.csv',
+            headers: ['PO Number','Status','Supplier','Date Ordered','Date Closed','Orderer','Total Cost'],
+            row: r => [r.num, r.status, r.supplier, r.ordered || '', r.closed || '', r.orderer, r.cost.toFixed(2)],
+        },
+    },
+    {
+        // One row per RFQ; its vendor quotes are the expandable child rows (buildRFQQuoteRow).
+        match: /^\/api\/rfqs\/rows$/,
+        build: r => `<tr data-gid="${r.gid}">
+                <td><button type="button" class="bom-expand-toggle" data-gid="${r.gid}" aria-expanded="false" aria-label="Show quotes">&#9656;</button> <a href="/rfq/${r.gid}/compare" class="part-number-link">${escHtml(r.num)}</a></td>
+                <td>${RFQ_STATUS_BADGES[r.status] || escHtml(r.status)}</td>
+                <td>${r.quotes.length}</td>
+                <td>${escHtml(r.vendors)}</td>
+                <td>${r.requested || '—'}</td>
+                <td style="text-align:right;">${escHtml(r.cost)}</td>
+            </tr>`,
+        cellText: r => [r.num, r.status, String(r.quotes.length), r.vendors, r.requested, r.cost],
+    },
     {
         // /api/supplier/{id}/po-lines/rows (#496). qty/cost cell text has fixed decimals
         // so the numeric-collation sort orders decimals correctly.
-        test: /\/api\/supplier\/\d+\/po-lines\/rows$/,
+        match: /\/api\/supplier\/\d+\/po-lines\/rows$/,
         build: r => `<tr>
             <td><a href="/po/${escHtml(r.po)}" class="part-number-link" data-popout-url="/popout/po/${encodeURIComponent(r.po)}">${escHtml(r.po)}</a></td>
             <td>${r.line}</td>
@@ -296,7 +333,7 @@ const ROW_BUILDER_PATTERNS = [
     {
         // /api/forms/{id}/records/rows — column order: select, sn, pn, desc, date, type, status, form-rev.
         // data-col attributes match records_index.html so the #386 column-visibility toggle keeps working.
-        test: /\/api\/forms\/\d+\/records\/rows$/,
+        match: /\/api\/forms\/\d+\/records\/rows$/,
         build: r => {
             const pn = r.pnId
                 ? `<a href="/part/${r.pnId}">${escHtml(r.snPN)}</a>`
@@ -320,7 +357,7 @@ const ROW_BUILDER_PATTERNS = [
         // the per-form records table, minus the select checkbox (read-only,
         // cross-form view), plus a trailing Form column (records span multiple
         // forms in these scoped views).
-        test: /\/api\/part\/\d+\/(?:lots\/\d+\/|units\/\d+\/)?records\/rows$/,
+        match: /\/api\/part\/\d+\/(?:lots\/\d+\/|units\/\d+\/)?records\/rows$/,
         build: r => {
             const pn = r.pnId
                 ? `<a href="/part/${r.pnId}">${escHtml(r.snPN)}</a>`
@@ -341,7 +378,7 @@ const ROW_BUILDER_PATTERNS = [
     {
         // /api/forms/{id}/tests/{testID}/report/rows — column order: sn, pn, record date,
         // result date, result, p/f, comment. Matches templates/records/test_report.html.
-        test: /\/api\/forms\/\d+\/tests\/\d+\/report\/rows$/,
+        match: /\/api\/forms\/\d+\/tests\/\d+\/report\/rows$/,
         build: r => {
             const pn = r.pnId
                 ? `<a href="/part/${r.pnId}">${escHtml(r.snPN)}</a>`
@@ -364,9 +401,7 @@ const ROW_BUILDER_PATTERNS = [
 ];
 
 function resolveRowConfig(url) {
-    if (ROW_BUILDERS[url]) return { build: ROW_BUILDERS[url], cellText: CELL_TEXT[url] };
-    const match = ROW_BUILDER_PATTERNS.find(p => p.test.test(url));
-    return match ? { build: match.build, cellText: match.cellText } : null;
+    return LIST_VIEWS.find(v => v.match.test(url));
 }
 
 // One descriptor per filter-row <th>, in column order. A column with no
@@ -657,35 +692,8 @@ function exportCSV() {
     const showInactive = document.getElementById('show-inactive');
     if (showInactive && !showInactive.checked) rows = rows.filter(r => r.active !== false);
 
-    const configs = {
-        '/api/parts/rows': {
-            filename: 'parts.csv',
-            headers: ['Part Number','Revision','Description','Detail','Requested By','Date','Category','Modified','Attachments','PO Lines','Active'],
-            row: r => [r.pn, r.rev, r.description, r.detail, r.reqBy, r.date, r.cat, r.modified, r.attach, r.poLines, r.active ? 'true' : 'false'],
-        },
-        '/api/pos/rows': {
-            filename: 'purchase-orders.csv',
-            headers: ['PO Number','Status','Supplier','Date Ordered','Date Closed','Orderer','Total Cost'],
-            row: r => [r.num, r.status, r.supplier, r.ordered || '', r.closed || '', r.orderer, r.cost.toFixed(2)],
-        },
-        '/api/lots/rows': {
-            filename: 'lots.csv',
-            headers: ['Lot Number','Vendor Lot','Lot Description','Part Number','Part Description','Notes','Created','Status'],
-            row: r => [r.lot, r.vendorLot, r.lotDesc, r.pn, r.partDesc, r.notes, r.created, r.active ? 'Active' : 'Inactive'],
-        },
-        '/api/units/rows': {
-            filename: 'units.csv',
-            headers: ['Serial #','Part Number','Description','Lot','Created','Status'],
-            row: r => [r.sn, r.pn, r.partDesc, r.lot, r.created, r.active ? 'Active' : 'Scrapped'],
-        },
-        '/api/builds/rows': {
-            filename: 'builds.csv',
-            headers: ['Build','Part Number','Description','Qty','Build Date','Output Lot','Note'],
-            row: r => [r.id, r.pn, r.partDesc, r.qty, r.date, r.lot, r.note],
-        },
-    };
-
-    const cfg = configs[url];
+    const view = resolveRowConfig(url);
+    const cfg = view && view.csv;
     if (!cfg) return;
 
     const csvContent = [cfg.headers, ...rows.map(cfg.row)].map(row =>
