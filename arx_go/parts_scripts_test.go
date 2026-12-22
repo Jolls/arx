@@ -54,3 +54,18 @@ process.stdout.write(JSON.stringify(calls));`, &got)
 		t.Errorf("exportCSV calls = %d, want 1", got)
 	}
 }
+
+// The parts list New Part button opts in by data-new-part (#571).
+func TestNewPartBinding(t *testing.T) {
+	requireTemplate(t, "templates/parts/index.html", "data-new-part>", `src="/static/parts/new_part.js?v={{.AppVersion}}"`)
+	var got int
+	runStaticJS(t, partsJSPrelude, []string{"static/parts/new_part.js"}, `
+var calls = 0;
+globalThis.openNewPartModal = function () { calls++; };
+click('[data-new-part]', {});
+click('[data-other]', {});
+process.stdout.write(JSON.stringify(calls));`, &got)
+	if got != 1 {
+		t.Errorf("openNewPartModal calls = %d, want 1", got)
+	}
+}
