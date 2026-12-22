@@ -396,7 +396,7 @@ erDiagram
     }
 
     %% ===== Relationships: companies & contacts =====
-    company             ||..o{ company_attachment : "attachments (supplier_id, logical only)"
+    company             ||--o{ company_attachment : "attachments (supplier_id)"
     company_attachment  ||--o{ company             : "primary attachment for (primary_attachment_id)"
     company             ||--o{ contact             : "contacts (company_id)"
     contact             ||--o{ company             : "default contact for (default_contact)"
@@ -628,7 +628,7 @@ erDiagram
         varchar uom
     }
 
-    company              ||..o{ company_attachment : "attachments (supplier_id, logical only)"
+    company              ||--o{ company_attachment : "attachments (supplier_id)"
     company_attachment   ||--o{ company             : "primary attachment for (primary_attachment_id)"
     company              ||--o{ contact             : "contacts (company_id)"
     contact              ||--o{ company             : "default contact for (default_contact)"
