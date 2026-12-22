@@ -201,9 +201,9 @@ func readPageSource(t *testing.T, path string) string {
 // Page-owned follow-ups after a selection stay on their page, hooked to the shared module.
 func TestPageOwnedHooksPresent(t *testing.T) {
 	hooks := map[string][]string{
-		"templates/pos/po_edit.html":         {"typeahead:select", "refreshContacts", "/api/supplier-part", "recalcTotal()"},
+		"static/pos/po_edit.js":              {"typeahead:select", "refreshContacts", "/api/supplier-part", "recalcTotal()"},
 		"static/parts/bom_edit.js":           {"typeahead:select", `[name$="[PLQty]"]`},
-		"templates/records/record_new.html":  {"Typeahead.setItems", "typeahead:select"},
+		"static/records/record_new.js":       {"Typeahead.setItems", "typeahead:select"},
 	}
 	for path, wants := range hooks {
 		src := readPageSource(t, path)

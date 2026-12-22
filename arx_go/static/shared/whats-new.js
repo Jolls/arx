@@ -1,14 +1,16 @@
-// "What's new" banner: [data-whats-new="<version>"] shows until it is dismissed or the release
-// notes page ([data-whats-new-page]) is opened, once per version and browser.
-(function () {
-    const banner = document.querySelector('[data-whats-new]');
-    if (!banner) return;
-    const version = banner.dataset.whatsNew;
-    function markSeen() {
-        localStorage.setItem('whats_new_seen', version);
-        banner.classList.add('d-none');
+// What's New banner: shown until the running version is dismissed.
+(function() {
+    var el = document.getElementById("whats-new-banner");
+    var v = el ? el.dataset.whatsNew : "";
+    if (v && localStorage.getItem("whats_new_seen") !== v) {
+        el.classList.remove("d-none");
     }
-    banner.querySelector('.btn-close').addEventListener('click', markSeen);
-    if (document.querySelector('[data-whats-new-page]')) markSeen();
-    else if (localStorage.getItem('whats_new_seen') !== version) banner.classList.remove('d-none');
 })();
+function dismissWhatsNew(v) {
+    localStorage.setItem("whats_new_seen", v);
+    var el = document.getElementById("whats-new-banner");
+    if (el) el.classList.add("d-none");
+}
+document.addEventListener('click', function(e) {
+    if (e.target.closest('[data-whats-new-dismiss]')) dismissWhatsNew(document.getElementById('whats-new-banner').dataset.whatsNew);
+});

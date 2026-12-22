@@ -16,7 +16,7 @@
 <body>
 
 <div class="print-btn">
-  <button onclick="window.print()">&#9113; Print / Save PDF</button>
+  <button data-print>&#9113; Print / Save PDF</button>
   <a href="/records/{{.Record.ID}}">&#8592; Back to Record</a>
 </div>
 
@@ -105,5 +105,6 @@
   </div>
   {{end}}
 </div>
+<script src="/static/records/record_print.js"></script>
 </body>
 </html>{{end}}

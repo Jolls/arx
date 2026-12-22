@@ -6,7 +6,7 @@
     <h4 class="mb-0">{{.Step.Parameter}}</h4>
     {{if .Step.Specification}}<div class="text-muted small">{{.Step.Specification}}{{if .Step.SpecUnits}} {{.Step.SpecUnits}}{{end}}</div>{{end}}
   </div>
-  <button id="copy-report" class="btn btn-sm btn-outline-secondary">
+  <button id="copy-report" data-report-copy class="btn btn-sm btn-outline-secondary">
     <i class="bi bi-clipboard"></i> Copy for Excel
   </button>
 </div>
@@ -32,21 +32,5 @@
 </div>
 {{template "list_pager"}}
 
-<script>
-(function() {
-  // Copy every filtered row (all pages) in the default column order, regardless of
-  // any user column reordering, so pasting into a template stays stable.
-  var HEADERS = ['Serial Number', 'Part Number', 'Record Date', 'Result Date', 'Result', 'P/F', 'Comment'];
-  document.addEventListener('DOMContentLoaded', function() {
-    var btn = document.getElementById('copy-report');
-    btn.addEventListener('click', function() {
-      var lines = [HEADERS.join('\t')];
-      (window.currentFilteredRows || []).forEach(function(r) {
-        lines.push([r.sn, r.snPN, r.date, r.resultDate, r.result, r.pf, r.comment].join('\t'));
-      });
-      Copy.copyText(lines.join('\n'), btn);
-    });
-  });
-})();
-</script>
+<script src="/static/records/test_report.js?v={{.AppVersion}}"></script>
 {{end}}

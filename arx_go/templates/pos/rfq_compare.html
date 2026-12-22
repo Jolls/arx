@@ -79,10 +79,9 @@
                 <h6 class="card-title mb-1">{{if .SupplierName}}{{.SupplierName}}{{else}}(no supplier){{end}}{{if .Best}} <span class="badge bg-success">Lowest</span>{{end}}</h6>
                 <div class="small text-muted mb-2">Total ${{printf "%.2f" .TotalCost}} &middot; {{template "po_status_badge" .Status}}</div>
                 {{if eq .Status "rfq"}}
-                <form method="POST" action="/rfq/{{.Number}}/convert">
+                <form method="POST" action="/rfq/{{.Number}}/convert" data-confirm="Create a PO from this quote and close out the RFQ?">
                     <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                    <button type="submit" class="btn btn-sm btn-success w-100"
-                            onclick="return confirm('Create a PO from this quote and close out the RFQ?')">Convert to PO</button>
+                    <button type="submit" class="btn btn-sm btn-success w-100">Convert to PO</button>
                 </form>
                 {{else}}
                 <a href="/po/{{.Number}}" class="btn btn-sm btn-outline-secondary w-100">View PO #{{.Number}}</a>

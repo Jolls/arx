@@ -93,9 +93,10 @@ func TestFilterHelp_RendersSharedContent(t *testing.T) {
 	}
 }
 
-func TestFilterHelp_PopoverInit(t *testing.T) {
-	if !strings.Contains(readStatic(t, "static/shared/app.js"), "bootstrap.Popover") {
-		t.Error("app.js does not initialise bootstrap.Popover")
+func TestFilterHelp_PopoverInitInLayout(t *testing.T) {
+	requireTemplate(t, "templates/shared/layout.html", `src="/static/shared/popovers.js?v={{.AppVersion}}"`)
+	if !strings.Contains(readStaticOrEmpty(t, "static/shared/popovers.js"), "bootstrap.Popover") {
+		t.Error("popovers.js does not initialise bootstrap.Popover")
 	}
 }
 

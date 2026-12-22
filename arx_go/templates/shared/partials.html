@@ -54,8 +54,7 @@
 
 {{define "category_select"}}
 <div style="display:flex; flex-direction:column; gap:6px; flex:1;">
-    <select class="form-select" data-notes-sel="{{.InputID}}"
-            onchange="notesSelChange(this, '{{.InputID}}')">
+    <select class="form-select" data-notes-sel="{{.InputID}}">
         <option value="">-- Select --</option>
         {{range .Opts}}
         <option value="{{.}}"{{if eq . $.Current}} selected{{end}}>{{.}}</option>
@@ -269,7 +268,7 @@
         <li><a class="dropdown-item" href="/attachments/where-used?file={{.File | urlquery}}">Where used</a></li>
         {{if .Thumbnail}}
         <li>
-            <button type="button" class="dropdown-item" onclick="generateThumbnail(this, {{.ID}})"
+            <button type="button" class="dropdown-item" data-generate-thumbnail="{{.ID}}"
                     {{if not .DocControlConfigured}}disabled title="DOC_CONTROL_ROOT is not configured"{{end}}>
                 {{if .HasThumbnail}}Replace thumbnail{{else}}Generate thumbnail{{end}}
             </button>
@@ -278,7 +277,7 @@
         <li><hr class="dropdown-divider"></li>
         <li>
             <form method="post" action="{{.Base}}/attachments/{{.ID}}/delete"
-                  class="m-0" onsubmit="return confirm('Remove this attachment?')">
+                  class="m-0" data-confirm="Remove this attachment?">
                 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
                 <button type="submit" class="dropdown-item text-danger">Delete</button>
             </form>
@@ -316,7 +315,8 @@
 </nav>
 {{end}}
 
-{{/* new_part_modal — New Part quick-add modal (#50), opened by openNewPartModal(). */}}
+{{/* new_part_modal — New Part quick-add modal (#50), opened by a data-new-part button
+     (static/parts/new_part.js). Pipeline: the page data, for .AppVersion. */}}
 {{define "new_part_modal"}}
 <div class="modal fade" id="newPartModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
@@ -338,34 +338,18 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="button" class="btn btn-primary" onclick="continueNewPart()">Continue</button>
+        <button type="button" class="btn btn-primary" data-new-part-continue>Continue</button>
       </div>
     </div>
   </div>
 </div>
-<script>
-function openNewPartModal() {
-  document.getElementById('newPartNumber').value = '';
-  document.getElementById('newPartDescription').value = '';
-  bootstrap.Modal.getOrCreateInstance(document.getElementById('newPartModal')).show();
-}
-function continueNewPart() {
-  var pn = document.getElementById('newPartNumber').value.trim();
-  var desc = document.getElementById('newPartDescription').value.trim();
-  var url = '/parts/new';
-  var params = [];
-  if (pn) params.push('part_number=' + encodeURIComponent(pn));
-  if (desc) params.push('description=' + encodeURIComponent(desc));
-  if (params.length) url += '?' + params.join('&');
-  window.location.href = url;
-}
-</script>
+<script src="/static/parts/new_part.js?v={{.AppVersion}}"></script>
 {{end}}
 
 {{define "part_detail_tabs"}}
 <div class="d-flex justify-content-between align-items-center mb-2">
 {{template "detail_back_link" dict "Nav" . "Default" "/parts" "DefaultLabel" "Parts List"}}
-<button type="button" class="btn btn-sm btn-primary" onclick="openNewPartModal()"><i class="bi bi-plus-circle"></i> New Part</button>
+<button type="button" class="btn btn-sm btn-primary" data-new-part><i class="bi bi-plus-circle"></i> New Part</button>
 </div>
 
 {{$id := .Part.ID}}
@@ -427,7 +411,7 @@ function continueNewPart() {
     <a href="/part/{{$id}}/bom/edit" class="detail-tab detail-tab-edit">Edit BOM</a>
     {{end}}
 </div>
-{{template "new_part_modal"}}
+{{template "new_part_modal" .}}
 {{end}}
 
 {{/* Part header bar: status, category, rev, modified, cost, stock, primary attachment. Needs .Part and .PrimaryAtt. */}}

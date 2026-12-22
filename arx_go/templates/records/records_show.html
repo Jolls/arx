@@ -39,7 +39,7 @@
         </button>
       </form>
       <form method="POST" action="/records/{{.Record.ID}}/resync" class="d-inline"
-            onsubmit="return confirm('Update this record to the latest form definition? This refreshes the spec/parameter snapshot and re-evaluates pass/fail against the current limits.');">
+            data-confirm="Update this record to the latest form definition? This refreshes the spec/parameter snapshot and re-evaluates pass/fail against the current limits.">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <button type="submit" class="btn btn-sm btn-outline-secondary ms-1"
                 title="Re-pull the current form definition into this record's snapshot">
@@ -50,7 +50,7 @@
       {{/* Complete: reviewer may approve; anyone may unlock */}}
       {{if .CanApproveRecords}}
       <form method="POST" action="/records/{{.Record.ID}}/approve" class="d-inline"
-            onsubmit="return confirm('Approve this record? Once approved, only a TR reviewer can unlock it.');">
+            data-confirm="Approve this record? Once approved, only a TR reviewer can unlock it.">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <button type="submit" class="btn btn-sm btn-success ms-2">
           <i class="bi bi-patch-check"></i> Approve
@@ -73,10 +73,10 @@
       <a href="/records/{{.Record.ID}}/print" target="_blank" class="btn btn-sm btn-outline-secondary ms-2">
         <i class="bi bi-file-pdf"></i> Export PDF
       </a>
-      <form method="POST" action="/records/{{.Record.ID}}/duplicate" class="d-inline">
+      <form method="POST" action="/records/{{.Record.ID}}/duplicate" class="d-inline"
+            data-confirm="Create a duplicate of this record (same SN) for re-testing?">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-        <button type="submit" class="btn btn-sm btn-outline-secondary ms-2"
-                onclick="return confirm('Create a duplicate of this record (same SN) for re-testing?')">
+        <button type="submit" class="btn btn-sm btn-outline-secondary ms-2">
           <i class="bi bi-copy"></i> Duplicate
         </button>
       </form>

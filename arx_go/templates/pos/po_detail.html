@@ -5,7 +5,7 @@
         <li class="breadcrumb-item active">PO #{{.PO.Number}}</li>
     </ol>
 </nav>
-<div class="content">
+<div class="content" data-bulk-order-delimiter="{{.BulkOrderDelimiter}}">
     {{template "po_detail_tabs" .}}
 
     {{/* ── Suggest supplier catalog / pricing additions ──────── */}}
@@ -41,7 +41,7 @@
             {{end}}
             <div class="mt-2 d-flex gap-2 align-items-center">
                 <button type="submit" class="btn btn-primary btn-sm">Save suggestions</button>
-                <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('suggest-banner').remove()">Dismiss</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="alert">Dismiss</button>
             </div>
         </form>
     </div>
@@ -91,16 +91,14 @@
         <a href="/rfq/{{.PO.Number}}/add-supplier" class="btn btn-sm btn-secondary">Add Supplier Quote</a>
         {{if .PO.RfqGroupID}}<a href="/rfq/{{derefInt .PO.RfqGroupID}}/compare" class="btn btn-sm btn-primary">Compare Quotes</a>{{end}}
         <span class="vr"></span>
-        <form method="POST" action="/rfq/{{.PO.Number}}/convert" class="d-inline">
+        <form method="POST" action="/rfq/{{.PO.Number}}/convert" class="d-inline" data-confirm="Create a PO from this quote and close out the RFQ?">
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-            <button type="submit" class="btn btn-sm btn-success"
-                    onclick="return confirm('Create a PO from this quote and close out the RFQ?')">Convert to PO</button>
+            <button type="submit" class="btn btn-sm btn-success">Convert to PO</button>
         </form>
-        <form method="POST" action="/po/{{.PO.Number}}/status" class="d-inline">
+        <form method="POST" action="/po/{{.PO.Number}}/status" class="d-inline" data-confirm="Decline this RFQ?">
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <input type="hidden" name="target" value="cancelled">
-            <button type="submit" class="btn btn-sm btn-outline-danger"
-                    onclick="return confirm('Decline this RFQ?')">Decline RFQ</button>
+            <button type="submit" class="btn btn-sm btn-outline-danger">Decline RFQ</button>
         </form>
     </div>
     {{end}}
@@ -113,11 +111,10 @@
         <button type="button" class="btn btn-sm btn-primary" disabled
                 title="This PO must be approved before it can be sent">{{.Label}}</button>
         {{else}}
-        <form method="POST" action="/po/{{$.PO.Number}}/status" class="d-inline">
+        <form method="POST" action="/po/{{$.PO.Number}}/status" class="d-inline"{{if .Confirm}} data-confirm="Change PO status to {{.Label}}?"{{end}}>
             <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
             <input type="hidden" name="target" value="{{.Target}}">
-            <button type="submit" class="btn btn-sm {{.Class}}"
-                    {{if .Confirm}}onclick="return confirm('Change PO status to {{.Label}}?')"{{end}}>{{.Label}}</button>
+            <button type="submit" class="btn btn-sm {{.Class}}">{{.Label}}</button>
         </form>
         {{end}}
         {{end}}
@@ -125,12 +122,11 @@
         {{if and .StatusActions .ApprovalActions}}<span class="vr"></span>{{end}}
 
         {{range .ApprovalActions}}
-        <form method="POST" action="/po/{{$.PO.Number}}/approval" class="d-inline">
+        <form method="POST" action="/po/{{$.PO.Number}}/approval" class="d-inline"{{if .NeedNote}} data-prompt-note="Reason for rejection (optional):"{{end}}>
             <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
             <input type="hidden" name="action" value="{{.Action}}">
             {{if .NeedNote}}
-            <button type="submit" class="btn btn-sm {{.Class}}"
-                    onclick="var n=prompt('Reason for rejection (optional):'); if(n===null){return false;} this.form.note.value=n; return true;">{{.Label}}</button>
+            <button type="submit" class="btn btn-sm {{.Class}}">{{.Label}}</button>
             <input type="hidden" name="note" value="">
             {{else}}
             <button type="submit" class="btn btn-sm {{.Class}}">{{.Label}}</button>
@@ -228,7 +224,7 @@
                         <td>
                             {{if .PartID}}<a href="/part/{{derefInt .PartID}}" class="part-number-link" data-popout-url="/popout/part/{{derefInt .PartID}}/where-used">{{.PartNumberSnapshot}}</a>
                             <button type="button" class="btn btn-sm btn-outline-secondary ms-1 py-0 px-1"
-                                    onclick="openImportModal({{derefInt .PartID}}, '{{.PartNumberSnapshot}}')"
+                                    data-import-part="{{derefInt .PartID}}" data-part-number="{{.PartNumberSnapshot}}"
                                     title="Copy a file from this part into the PO folder"><i class="bi bi-paperclip"></i></button>
                             {{else}}{{.PartNumberSnapshot}}{{end}}
                         </td>
@@ -280,7 +276,7 @@
                 <label for="recv-date" class="form-label mb-0">Receipt date</label>
                 <input type="date" id="recv-date" name="txn_date" value="{{.Today}}" class="form-control form-control-sm">
             </div>
-            <button type="button" class="btn btn-sm btn-outline-primary" onclick="fillReceiveAll(this)"><i class="bi bi-box-arrow-in-down"></i> Receive All</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-receive-all><i class="bi bi-box-arrow-in-down"></i> Receive All</button>
             <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-box-arrow-in-down"></i> Receive</button>
         </div>
         </form>{{end}}
@@ -383,47 +379,5 @@
     </div>
   </div>
 </div>
-<script>
-function openImportModal(partId, partNumber) {
-  document.getElementById('importPartID').value = partId;
-  document.getElementById('importModalPN').textContent = partNumber;
-  document.getElementById('importSubmitBtn').disabled = true;
-  document.getElementById('importFileList').innerHTML = '<span class="text-muted small">Loading…</span>';
-  bootstrap.Modal.getOrCreateInstance(document.getElementById('importFileModal')).show();
-  fetch('/api/part/' + partId + '/local-attachments')
-    .then(function(r) { return r.json(); })
-    .then(function(atts) {
-      if (!atts.length) {
-        document.getElementById('importFileList').innerHTML = '<span class="text-muted small">No local files attached to this part.</span>';
-        return;
-      }
-      var html = atts.map(function(a) {
-        return '<div class="form-check">' +
-          '<input class="form-check-input" type="radio" name="att_id" value="' + a.id + '" id="impatt' + a.id + '" ' +
-          'onchange="document.getElementById(\'importSubmitBtn\').disabled=false">' +
-          '<label class="form-check-label" for="impatt' + a.id + '">' + a.base_name + '</label>' +
-          '</div>';
-      }).join('');
-      document.getElementById('importFileList').innerHTML = html;
-    })
-    .catch(function() {
-      document.getElementById('importFileList').innerHTML = '<span class="text-danger small">Error loading attachments.</span>';
-    });
-}
-
-function fillReceiveAll(btn) {
-  var form = btn.closest('form');
-  form.querySelectorAll('input[name^="recv["]').forEach(function (input) {
-    var qty = parseFloat(input.dataset.qty);
-    var received = parseFloat(input.dataset.received);
-    var remaining = Math.round((qty - received) * 100) / 100;
-    input.value = remaining > 0 ? remaining : '';
-  });
-  form.submit();
-}
-
-document.addEventListener('DOMContentLoaded', function() {
-  copyBulkOrderList('po-line-items-table', 'copy-bulk-order-btn', '{{.BulkOrderDelimiter}}');
-});
-</script>
+<script src="/static/pos/po_detail.js?v={{.AppVersion}}"></script>
 {{end}}

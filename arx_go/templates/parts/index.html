@@ -58,6 +58,5 @@
     {{template "list_pager"}}
 </div>
 
-{{template "new_part_modal"}}
-<script src="/static/parts/new_part.js?v={{.AppVersion}}"></script>
+{{template "new_part_modal" .}}
 {{end}}

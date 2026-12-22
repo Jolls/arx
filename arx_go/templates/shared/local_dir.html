@@ -24,7 +24,7 @@
     {{end}}
 
     {{if .UploadFormAction}}
-    <form id="upload-form" method="POST" action="{{.UploadFormAction}}" enctype="multipart/form-data"
+    <form id="upload-form" method="POST" action="{{.UploadFormAction}}" enctype="multipart/form-data" data-upload-drop
           class="d-flex align-items-center gap-2 mb-3 mt-3 p-2 rounded"
           style="border:2px dashed transparent;">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
@@ -80,33 +80,6 @@
 </div>
 
 {{if .UploadFormAction}}
-<script>
-(function() {
-    var form = document.getElementById('upload-form');
-    var input = document.getElementById('upload-input');
-    ['dragenter', 'dragover'].forEach(function(evt) {
-        form.addEventListener(evt, function(e) {
-            e.preventDefault();
-            form.style.borderColor = '#0d6efd';
-            form.style.background = 'var(--bs-primary-bg-subtle)';
-        });
-    });
-    ['dragleave', 'drop'].forEach(function(evt) {
-        form.addEventListener(evt, function(e) {
-            e.preventDefault();
-            form.style.borderColor = 'transparent';
-            form.style.background = '';
-        });
-    });
-    form.addEventListener('drop', function(e) {
-        var files = e.dataTransfer.files;
-        if (!files.length) return;
-        var dt = new DataTransfer();
-        dt.items.add(files[0]);
-        input.files = dt.files;
-        form.submit();
-    });
-})();
-</script>
+<script src="/static/shared/upload-drop.js?v={{.AppVersion}}"></script>
 {{end}}
 {{end}}
