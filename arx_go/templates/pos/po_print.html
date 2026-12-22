@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <script src="/static/shared/copy.js"></script>
+  <script src="/static/pos/po_print.js"></script>
   <title>{{if .IsRFQ}}RFQ {{end}}{{.PO.Number}}{{if .SupplierCode}} {{.SupplierCode}}{{end}}</title>
   <link rel="stylesheet" href="/static/shared/print.css">
   <style>
@@ -26,26 +27,10 @@
 <body>
 
 <div class="print-btn">
-  <button data-folder="{{.POFolderPath}}" onclick="printPO(this)">&#9113; Print / Save PDF</button>
+  <button data-print-po data-po-number="{{.PO.Number}}" data-csrf-token="{{.CSRFToken}}" data-folder="{{.POFolderPath}}">&#9113; Print / Save PDF</button>
   <a href="/po/{{.PO.Number}}">&#8592; Back to PO</a>
   {{if .POFolderPath}}<span id="folder-hint" style="font-size:9pt; color:#666; margin-left:8px;">Save to: <code>{{.POFolderPath}}</code></span>{{end}}
 </div>
-<script>
-function printPO(btn) {
-  var path = btn.dataset.folder;
-  if (path) {
-    Copy.copyText(path).then(function(ok) {
-      var hint = document.getElementById('folder-hint');
-      if (ok && hint) { hint.innerHTML = '&#10003; Folder path copied &mdash; paste in the save dialog address bar'; hint.style.color = '#155724'; }
-    });
-  }
-  var body = new URLSearchParams({csrf_token: '{{.CSRFToken}}'});
-  fetch('/po/{{.PO.Number}}/mark-printed', {method:'POST', body:body}).catch(function(){}).then(function() {
-    fetch('/po/{{.PO.Number}}/open-folder', {method:'POST', body:body}).catch(function(){});
-    window.print();
-  });
-}
-</script>
 
 <div class="doc">
   <div class="doc-header">

@@ -126,11 +126,11 @@ process.stdout.write(JSON.stringify({Written: written, Feedback: feedback, Delay
 func TestCopySites_PagesKeepCallers(t *testing.T) {
 	pages := map[string][]string{
 		"static/parts/build_cost.js":           {`copyTableTSV('build-cost-table', 'copy-build-cost'`},
-		"templates/pos/po_detail.html":         {`id="copy-bulk-order-btn"`, `copyBulkOrderList('po-line-items-table', 'copy-bulk-order-btn'`},
+		"static/pos/po_detail.js":              {`copyBulkOrderList('po-line-items-table', 'copy-bulk-order-btn'`},
 		"templates/records/test_report.html": {`id="copy-report"`, "window.currentFilteredRows",
 			`['Serial Number', 'Part Number', 'Record Date', 'Result Date', 'Result', 'P/F', 'Comment']`,
 			"[r.sn, r.snPN, r.date, r.resultDate, r.result, r.pf, r.comment]"},
-		"templates/pos/po_print.html":     {`onclick="printPO(this)"`, `id="folder-hint"`, "Folder path copied", "window.print()"},
+		"static/pos/po_print.js":          {"Folder path copied", "window.print()"},
 		"templates/shared/local_dir.html": {`id="dir-path"`, "Copy Path"},
 	}
 	for path, wants := range pages {
@@ -180,7 +180,7 @@ func TestCopyJSLoadedAndUsed(t *testing.T) {
 	for path, src := range map[string]string{
 		"static/table-sort.js":               readStatic(t, "static/table-sort.js"),
 		"templates/records/test_report.html": readTemplate(t, "templates/records/test_report.html"),
-		"templates/pos/po_print.html":        readTemplate(t, "templates/pos/po_print.html"),
+		"static/pos/po_print.js":             readStatic(t, "static/pos/po_print.js"),
 	} {
 		if !strings.Contains(src, "Copy.copyText(") {
 			t.Errorf("%s does not call Copy.copyText", path)
