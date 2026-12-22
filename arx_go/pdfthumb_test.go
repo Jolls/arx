@@ -15,6 +15,9 @@ func TestResizeLongEdge(t *testing.T) {
 		{"portrait", 200, 400, 100, 50, 100},
 		{"square", 300, 300, 150, 150, 150},
 		{"no-upscale", 80, 60, 100, 80, 60},
+		{"wide-clamp", 1000, 1, 100, 100, 1},
+		{"tall-clamp", 1, 1000, 100, 1, 100},
+		{"exact-max", 100, 50, 100, 100, 50},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

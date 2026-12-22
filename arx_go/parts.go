@@ -1980,6 +1980,35 @@ func (h *Handler) APIPartPasteAttachment(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	ph, ok := h.readPastedPhoto(w, r, id)
+	if !ok {
+		return
+	}
+
+	if err := h.insertAttachmentRow(r.Context(), id, "LOCAL:"+ph.FinalName, ph.Rev, "Photo", ph.OrderID, ph.Comment,
+		nil, nil, ph.Hash); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Error adding attachment: "+err.Error())
+		return
+	}
+
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// pastedPhoto is a clipboard-pasted part photo already written into Doc Control.
+type pastedPhoto struct {
+	Rev       string
+	OrderID   *int
+	Comment   string
+	FinalName string
+	Hash      string
+}
+
+// readPastedPhoto decodes a paste-attachment JSON body, loads the part and
+// writes the image into Doc Control under a unique name. It is shared by
+// APIPartPasteAttachment and APIPartPasteAttachmentReplace, which check the
+// Doc Control root themselves first. On failure it writes the JSON error and
+// returns false.
+func (h *Handler) readPastedPhoto(w http.ResponseWriter, r *http.Request, partID int) (pastedPhoto, bool) {
 	var body struct {
 		ImageData string `json:"image_data"`
 		Rev       string `json:"rev"`
@@ -1987,35 +2016,29 @@ func (h *Handler) APIPartPasteAttachment(w http.ResponseWriter, r *http.Request)
 		Comment   string `json:"comment"`
 	}
 	if !decodeJSONBody(w, r, &body) {
-		return
+		return pastedPhoto{}, false
 	}
 
 	ext, data, err := decodePastedImage(body.ImageData)
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
-		return
+		return pastedPhoto{}, false
 	}
 
-	p, err := h.fetchPartBasic(r.Context(), id)
+	p, err := h.fetchPartBasic(r.Context(), partID)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "Error loading part: "+err.Error())
-		return
+		return pastedPhoto{}, false
 	}
 
 	name := docfiles.BuildAttachmentFileName(p.PartNumber, body.Rev, p.Description, "Photo", ext)
 	finalName, err := docfiles.WriteIntoUnique(h.cfg().DocControlRoot, name, ext, data)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Error saving image: "+err.Error())
-		return
+		return pastedPhoto{}, false
 	}
-
-	if err := h.insertAttachmentRow(r.Context(), id, "LOCAL:"+finalName, body.Rev, "Photo", intPtrOrNil(body.OrderID), body.Comment,
-		nil, nil, docfiles.HashBytes(data)); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Error adding attachment: "+err.Error())
-		return
-	}
-
-	writeJSON(w, map[string]any{"ok": true})
+	return pastedPhoto{Rev: body.Rev, OrderID: intPtrOrNil(body.OrderID), Comment: body.Comment,
+		FinalName: finalName, Hash: docfiles.HashBytes(data)}, true
 }
 
 // APIPartPasteAttachmentReplace saves a clipboard-pasted image as the new
@@ -2046,38 +2069,14 @@ func (h *Handler) APIPartPasteAttachmentReplace(w http.ResponseWriter, r *http.R
 	}
 	oldFileName := old.FileName
 
-	var body struct {
-		ImageData string `json:"image_data"`
-		Rev       string `json:"rev"`
-		OrderID   string `json:"order_id"`
-		Comment   string `json:"comment"`
-	}
-	if !decodeJSONBody(w, r, &body) {
-		return
-	}
-
-	ext, data, err := decodePastedImage(body.ImageData)
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	p, err := h.fetchPartBasic(r.Context(), id)
-	if err != nil {
-		writeJSONError(w, http.StatusNotFound, "Error loading part: "+err.Error())
-		return
-	}
-
-	name := docfiles.BuildAttachmentFileName(p.PartNumber, body.Rev, p.Description, "Photo", ext)
-	finalName, err := docfiles.WriteIntoUnique(h.cfg().DocControlRoot, name, ext, data)
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Error saving image: "+err.Error())
+	ph, ok := h.readPastedPhoto(w, r, id)
+	if !ok {
 		return
 	}
 
 	if err := h.attachments().ReplacePartAttachmentPhoto(r.Context(), attachments.PartAttachment{ID: attID,
-		PartRevision: body.Rev, Category: "Photo", SortOrder: intPtrOrNil(body.OrderID), Comment: body.Comment,
-		FileName: "LOCAL:" + finalName, Hash: docfiles.HashBytes(data)}); err != nil {
+		PartRevision: ph.Rev, Category: "Photo", SortOrder: ph.OrderID, Comment: ph.Comment,
+		FileName: "LOCAL:" + ph.FinalName, Hash: ph.Hash}); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Error updating attachment: "+err.Error())
 		return
 	}

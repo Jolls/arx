@@ -471,3 +471,82 @@ func TestIntegration_UploadResultFile_RejectsUnsupportedType(t *testing.T) {
 		t.Errorf("status = %d, want 400. body: %s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestIntegration_RecordResultFileGuardOrder pins the guard order shared by
+// APIRecordPasteResultImage and APIRecordUploadResultFile (#578): the
+// IMAGE_ROOT check, then the record check, then the body/upload read.
+func TestIntegration_RecordResultFileGuardOrder(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	h.cfg().ImageRoot = t.TempDir()
+
+	partID, _, partCleanup := seedThrowawayPart(t, h, ctx, "578")
+	defer partCleanup()
+	var formID int
+	if err := h.queryRowContext(ctx,
+		`INSERT INTO form (part_number_id, test_order, is_locked, is_active) VALUES ($1, '', FALSE, TRUE) RETURNING id`, partID,
+	).Scan(&formID); err != nil {
+		t.Fatalf("seed form: %v", err)
+	}
+	defer func() {
+		_, _ = h.execContext(ctx, `DELETE FROM form_record WHERE form_id=$1`, formID)
+		_, _ = h.execContext(ctx, `DELETE FROM form WHERE id=$1`, formID)
+	}()
+	seedRecord := func(serial string, locked bool) int {
+		var id int
+		if err := h.queryRowContext(ctx,
+			`INSERT INTO form_record (form_id, serial_number, subject_part_number, subject_pn_description, is_locked, is_active) VALUES ($1, $2, '', '', $3, TRUE) RETURNING id`, formID, serial, locked,
+		).Scan(&id); err != nil {
+			t.Fatalf("seed form_record: %v", err)
+		}
+		return id
+	}
+	lockedID := seedRecord("ITEST-578-LOCKED", true)
+	openID := seedRecord("ITEST-578-OPEN", false)
+
+	paste := func(recordID int, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/record/%d/step/1/paste-image", recordID), strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.SetPathValue("id", strconv.Itoa(recordID))
+		req.SetPathValue("tid", "1")
+		rec := httptest.NewRecorder()
+		h.APIRecordPasteResultImage(rec, req)
+		return rec
+	}
+	upload := func(recordID int) *httptest.ResponseRecorder {
+		req := postMultipart(t, fmt.Sprintf("/api/record/%d/step/1/upload-result-file", recordID), url.Values{"x": {"1"}}, "", "", nil)
+		req.SetPathValue("id", strconv.Itoa(recordID))
+		req.SetPathValue("tid", "1")
+		rec := httptest.NewRecorder()
+		h.APIRecordUploadResultFile(rec, req)
+		return rec
+	}
+	wantErr := func(t *testing.T, rec *httptest.ResponseRecorder, status int, msg string) {
+		t.Helper()
+		if rec.Code != status {
+			t.Errorf("status = %d, want %d. body: %s", rec.Code, status, rec.Body.String())
+		}
+		if msg != "" && !strings.Contains(rec.Body.String(), msg) {
+			t.Errorf("body = %s, want it to contain %q", rec.Body.String(), msg)
+		}
+	}
+
+	t.Run("no_image_root", func(t *testing.T) {
+		orig := h.cfg().ImageRoot
+		h.cfg().ImageRoot = ""
+		defer func() { h.cfg().ImageRoot = orig }()
+		wantErr(t, paste(lockedID, `{`), http.StatusBadRequest, "IMAGE_ROOT is not configured; cannot save pasted images.")
+		wantErr(t, upload(lockedID), http.StatusBadRequest, "IMAGE_ROOT is not configured; cannot save uploaded files.")
+	})
+	t.Run("locked_before_body", func(t *testing.T) {
+		wantErr(t, paste(lockedID, `{`), http.StatusConflict, "Record is locked")
+		wantErr(t, upload(lockedID), http.StatusConflict, "Record is locked")
+	})
+	t.Run("missing_before_body", func(t *testing.T) {
+		wantErr(t, paste(999999999, `{`), http.StatusNotFound, "Record not found")
+		wantErr(t, upload(999999999), http.StatusNotFound, "Record not found")
+	})
+	t.Run("upload_without_file", func(t *testing.T) {
+		wantErr(t, upload(openID), http.StatusBadRequest, "No file was uploaded.")
+	})
+}

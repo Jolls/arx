@@ -89,7 +89,7 @@ func stagedUploadSource(path string) attachmentUploadSource {
 // allowLinkExisting must be false when resolving a later file in a batch
 // resumed after a "Link to existing file" decision (#70): the resume POST's
 // link_existing=1/link_name form values apply only to the one file that
-// collided, but the same *http.Request is reused for every file recursively
+// collided, but the same *http.Request is reused for every file
 // imported afterward — without this, every subsequent file in the batch
 // would also be silently linked to that same colliding name instead of
 // being imported from its staged bytes.
@@ -230,7 +230,7 @@ func (h *Handler) startAttachmentBatch(w http.ResponseWriter, r *http.Request, i
 		}
 		staged = append(staged, name)
 	}
-	h.importAttachmentBatch(w, r, id, rev, comment, oID, supplierPartID, mfgPartID, dir, staged, categories, len(staged), false)
+	h.importAttachmentBatch(w, r, batchCtx{id, rev, comment, oID, supplierPartID, mfgPartID, dir, len(staged)}, staged, categories, false)
 }
 
 // resumeAttachmentBatch continues a batch after a collision decision posted
@@ -279,57 +279,61 @@ func (h *Handler) resumeAttachmentBatch(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 	}
-	h.importAttachmentBatch(w, r, id, rev, comment, oID, supplierPartID, mfgPartID, dir, remaining, categories, total, true)
+	h.importAttachmentBatch(w, r, batchCtx{id, rev, comment, oID, supplierPartID, mfgPartID, dir, total}, remaining, categories, true)
 }
 
-// importAttachmentBatch imports staged[0] under categories[0], then recurses
-// on staged[1:]/categories[1:] — one file at a time, in submission order
-// (#70). A collision re-renders the attachments page with staged[1:] and
-// categories[1:], and separately all of staged/categories for the "Link to
-// existing" retry, encoded into ImportCollision so the next POST can resume
-// via resumeAttachmentBatch. dir is removed once staged is exhausted or an
-// error (not a collision) aborts the batch. allowLinkExisting is true only
-// when staged[0] is the file a "Link to existing file" resume POST is
-// retrying — r's link_existing=1/link_name values apply to that one file
-// only, so every recursive call after it passes false (r is reused across
-// the whole recursion and never stops carrying those values).
-func (h *Handler) importAttachmentBatch(w http.ResponseWriter, r *http.Request, id int, rev, comment string, oID, supplierPartID, mfgPartID *int, dir string, staged, categories []string, total int, allowLinkExisting bool) {
-	if len(staged) == 0 {
-		os.RemoveAll(dir)
-		http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)
-		return
+// batchCtx is what every file of one attachment batch shares (#70).
+type batchCtx struct {
+	id                             int
+	rev, comment                   string
+	oID, supplierPartID, mfgPartID *int
+	dir                            string
+	total                          int
+}
+
+// importAttachmentBatch imports staged[i] under categories[i], one file at a
+// time in submission order (#70). A collision stops the loop and re-renders
+// the attachments page with the colliding file onward (staged[i:] and
+// categories[i:]) encoded into ImportCollision, so the "Link to existing" POST
+// retries that file and resumes via resumeAttachmentBatch. bc.dir is removed
+// once every file is imported or an error (not a collision) aborts the batch.
+// allowLinkExisting is true only when staged[0] is the file a "Link to
+// existing file" resume POST is retrying: r's link_existing=1/link_name values
+// apply to that one file only, so later files are resolved without them.
+func (h *Handler) importAttachmentBatch(w http.ResponseWriter, r *http.Request, bc batchCtx, staged, categories []string, allowLinkExisting bool) {
+	for i := range staged {
+		upload := stagedUploadSource(filepath.Join(bc.dir, staged[i]))
+		in := h.resolveAttachmentFileInput(r.Context(), r, bc.id, bc.rev, categories[i], bc.comment, "", &upload, allowLinkExisting && i == 0)
+		if in.ErrMsg != "" {
+			os.RemoveAll(bc.dir)
+			h.renderPartAttachments(w, r, map[string]any{"Error": in.ErrMsg})
+			return
+		}
+		if in.Collision != nil {
+			in.Collision["BatchDir"] = bc.dir
+			in.Collision["BatchTotal"] = strconv.Itoa(bc.total)
+			in.Collision["BatchIndex"] = strconv.Itoa(bc.total - len(staged) + i + 1)
+			// For "Link to existing file": resume must retry staged[i] itself
+			// (this time taking the link_existing branch), so the list from the
+			// current file onward is what that form's batch_remaining/
+			// batch_categories post.
+			in.Collision["BatchRemaining"] = strings.Join(staged[i:], ",")
+			in.Collision["BatchCategories"] = strings.Join(categories[i:], ",")
+			h.renderPartAttachments(w, r, map[string]any{"ImportCollision": in.Collision})
+			return
+		}
+		// Batch imports record the hash but do not warn on a duplicate (#71): the
+		// mid-batch collision-resume state machine is already the most intricate
+		// code in this file, and a second interrupt state would double it.
+		hash := docfiles.ComputeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
+		if err := h.insertAttachmentRow(r.Context(), bc.id, in.FileName, bc.rev, categories[i], bc.oID, bc.comment, bc.supplierPartID, bc.mfgPartID, hash); err != nil {
+			os.RemoveAll(bc.dir)
+			h.renderError(w, r, "Error adding attachment: "+err.Error())
+			return
+		}
 	}
-	category := categories[0]
-	upload := stagedUploadSource(filepath.Join(dir, staged[0]))
-	in := h.resolveAttachmentFileInput(r.Context(), r, id, rev, category, comment, "", &upload, allowLinkExisting)
-	if in.ErrMsg != "" {
-		os.RemoveAll(dir)
-		h.renderPartAttachments(w, r, map[string]any{"Error": in.ErrMsg})
-		return
-	}
-	if in.Collision != nil {
-		in.Collision["BatchDir"] = dir
-		in.Collision["BatchTotal"] = strconv.Itoa(total)
-		in.Collision["BatchIndex"] = strconv.Itoa(total - len(staged) + 1)
-		// For "Link to existing file": resume must retry staged[0] itself
-		// (this time taking the link_existing branch), so the full list
-		// (current file included) is what that form's batch_remaining/
-		// batch_categories post.
-		in.Collision["BatchRemaining"] = strings.Join(staged, ",")
-		in.Collision["BatchCategories"] = strings.Join(categories, ",")
-		h.renderPartAttachments(w, r, map[string]any{"ImportCollision": in.Collision})
-		return
-	}
-	// Batch imports record the hash but do not warn on a duplicate (#71): the
-	// mid-batch collision-resume state machine is already the most intricate
-	// code in this file, and a second interrupt state would double it.
-	hash := docfiles.ComputeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
-	if err := h.insertAttachmentRow(r.Context(), id, in.FileName, rev, category, oID, comment, supplierPartID, mfgPartID, hash); err != nil {
-		os.RemoveAll(dir)
-		h.renderError(w, r, "Error adding attachment: "+err.Error())
-		return
-	}
-	h.importAttachmentBatch(w, r, id, rev, comment, oID, supplierPartID, mfgPartID, dir, staged[1:], categories[1:], total, false)
+	os.RemoveAll(bc.dir)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", bc.id), http.StatusFound)
 }
 
 // deleteAttachmentFileIfUnshared removes root/<strippedName> unless inUse (the

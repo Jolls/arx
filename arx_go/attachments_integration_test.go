@@ -1413,3 +1413,195 @@ func TestIntegration_UpsertGeneratedAttachment(t *testing.T) {
 		}
 	})
 }
+
+// TestIntegration_AttachmentBatchImport pins the multi-file import and its
+// collision/resume state machine (#70) before importAttachmentBatch is
+// flattened from recursion to a loop (#578).
+func TestIntegration_AttachmentBatchImport(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+
+	files := []multipartFile{
+		{"upload_file", "a.pdf", []byte("%PDF-1.4 batch file a")},
+		{"upload_file", "b.pdf", []byte("%PDF-1.4 batch file b")},
+	}
+	startVals := url.Values{"batch_category": {"Drawing", "Datasheet"}, "FILPNRev": {"A"}}
+
+	setup := func(t *testing.T) (partID int, root, n1, n2 string) {
+		root = tempDocControlRoot(t, h)
+		id, num, cleanup := seedThrowawayPart(t, h, ctx, "578")
+		t.Cleanup(func() {
+			deletePartAttachments(ctx, h, id)
+			cleanup()
+		})
+		n1 = docfiles.BuildAttachmentFileName(num, "A", "Integration Test Part", "Drawing", ".pdf")
+		n2 = docfiles.BuildAttachmentFileName(num, "A", "Integration Test Part", "Datasheet", ".pdf")
+		return id, root, n1, n2
+	}
+	post := func(t *testing.T, partID int, vals url.Values, fs []multipartFile) *httptest.ResponseRecorder {
+		req := postMultipartFiles(t, fmt.Sprintf("/part/%d/attachments", partID), vals, fs)
+		rec := httptest.NewRecorder()
+		h.PartAttachmentCreate(rec, withID(req, partID))
+		return rec
+	}
+	hidden := func(t *testing.T, body, name string) string {
+		t.Helper()
+		m := regexp.MustCompile(`name="` + name + `" value="([^"]*)"`).FindStringSubmatch(body)
+		if m == nil {
+			t.Fatalf("no hidden %s in page", name)
+		}
+		return html.UnescapeString(m[1])
+	}
+	rows := func(t *testing.T, partID int) []string {
+		t.Helper()
+		rs, err := h.queryContext(ctx, `SELECT file_name FROM part_attachment WHERE part_id=$1 ORDER BY id`, partID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rs.Close()
+		var out []string
+		for rs.Next() {
+			var s string
+			if err := rs.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, s)
+		}
+		return out
+	}
+	precreate := func(t *testing.T, root, name string) {
+		t.Helper()
+		if _, err := docfiles.WriteInto(root, name, []byte("existing")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resumeVals := func(t *testing.T, body string, link bool, linkName string) url.Values {
+		v := url.Values{
+			"FILPNRev":    {"A"},
+			"batch_dir":   {hidden(t, body, "batch_dir")},
+			"batch_total": {hidden(t, body, "batch_total")},
+		}
+		if link {
+			v.Set("batch_remaining", hidden(t, body, "batch_remaining"))
+			v.Set("batch_categories", hidden(t, body, "batch_categories"))
+			v.Set("link_existing", "1")
+			v.Set("link_name", linkName)
+		}
+		return v
+	}
+	wantRows := func(t *testing.T, partID int, want ...string) {
+		t.Helper()
+		if got := rows(t, partID); strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("rows = %q, want %q", got, want)
+		}
+	}
+	wantGone := func(t *testing.T, dir string) {
+		t.Helper()
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Errorf("batch dir %s still exists (err %v)", dir, err)
+		}
+	}
+
+	t.Run("no_collision", func(t *testing.T) {
+		partID, root, n1, n2 := setup(t)
+		rec := post(t, partID, startVals, files)
+		assert302(t, "batch import", rec)
+		if loc := rec.Header().Get("Location"); loc != fmt.Sprintf("/part/%d/attachments", partID) {
+			t.Errorf("Location = %q", loc)
+		}
+		wantRows(t, partID, "LOCAL:"+n1, "LOCAL:"+n2)
+		for _, n := range []string{n1, n2} {
+			if _, err := os.Stat(filepath.Join(root, n)); err != nil {
+				t.Errorf("file %s not imported: %v", n, err)
+			}
+		}
+		var emptyHashes int
+		if err := h.queryRowContext(ctx, `SELECT COUNT(*) FROM part_attachment WHERE part_id=$1 AND COALESCE(hash,'')=''`, partID).Scan(&emptyHashes); err != nil {
+			t.Fatal(err)
+		}
+		if emptyHashes != 0 {
+			t.Errorf("%d rows without a hash", emptyHashes)
+		}
+	})
+
+	t.Run("collision_first_then_link_existing", func(t *testing.T) {
+		partID, root, n1, n2 := setup(t)
+		precreate(t, root, n1)
+		rec := post(t, partID, startVals, files)
+		body := rec.Body.String()
+		if !strings.Contains(body, "Importing file 1 of 2") {
+			t.Fatalf("want collision page for file 1 of 2, got status %d", rec.Code)
+		}
+		if got := hidden(t, body, "batch_remaining"); got != "000.pdf,001.pdf" {
+			t.Errorf("batch_remaining = %q", got)
+		}
+		if got := hidden(t, body, "batch_categories"); got != "Drawing,Datasheet" {
+			t.Errorf("batch_categories = %q", got)
+		}
+		if got := hidden(t, body, "batch_total"); got != "2" {
+			t.Errorf("batch_total = %q", got)
+		}
+		wantRows(t, partID)
+		dir := hidden(t, body, "batch_dir")
+
+		rec = post(t, partID, resumeVals(t, body, true, n1), nil)
+		assert302(t, "resume link existing", rec)
+		wantRows(t, partID, "LOCAL:"+n1, "LOCAL:"+n2)
+		if b, _ := os.ReadFile(filepath.Join(root, n1)); string(b) != "existing" {
+			t.Errorf("linked file was overwritten: %q", b)
+		}
+		wantGone(t, dir)
+	})
+
+	t.Run("collision_second_file", func(t *testing.T) {
+		partID, root, n1, n2 := setup(t)
+		precreate(t, root, n2)
+		rec := post(t, partID, startVals, files)
+		body := rec.Body.String()
+		if !strings.Contains(body, "Importing file 2 of 2") {
+			t.Fatalf("want collision page for file 2 of 2, got status %d", rec.Code)
+		}
+		if got := hidden(t, body, "batch_remaining"); got != "001.pdf" {
+			t.Errorf("batch_remaining = %q", got)
+		}
+		if got := hidden(t, body, "batch_categories"); got != "Datasheet" {
+			t.Errorf("batch_categories = %q", got)
+		}
+		wantRows(t, partID, "LOCAL:"+n1)
+	})
+
+	t.Run("resume_link_applies_to_first_file_only", func(t *testing.T) {
+		partID, root, n1, n2 := setup(t)
+		precreate(t, root, n1)
+		precreate(t, root, n2)
+		body := post(t, partID, startVals, files).Body.String()
+		rec := post(t, partID, resumeVals(t, body, true, n1), nil)
+		body = rec.Body.String()
+		if !strings.Contains(body, "Importing file 2 of 2") {
+			t.Fatalf("want a second collision page for file 2 of 2, got status %d", rec.Code)
+		}
+		if got := hidden(t, body, "batch_remaining"); got != "001.pdf" {
+			t.Errorf("batch_remaining = %q", got)
+		}
+		wantRows(t, partID, "LOCAL:"+n1)
+	})
+
+	t.Run("cancel_resume", func(t *testing.T) {
+		partID, root, n1, _ := setup(t)
+		precreate(t, root, n1)
+		body := post(t, partID, startVals, files).Body.String()
+		dir := hidden(t, body, "batch_dir")
+		rec := post(t, partID, resumeVals(t, body, false, ""), nil)
+		assert302(t, "resume cancel", rec)
+		wantRows(t, partID)
+		wantGone(t, dir)
+	})
+
+	t.Run("expired_batch", func(t *testing.T) {
+		partID, _, _, _ := setup(t)
+		rec := post(t, partID, url.Values{"batch_dir": {filepath.Join(os.TempDir(), "not-a-batch")}, "batch_total": {"2"}}, nil)
+		if !strings.Contains(rec.Body.String(), "expired or is invalid") {
+			t.Errorf("want expired-batch error, got status %d", rec.Code)
+		}
+	})
+}

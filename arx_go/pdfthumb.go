@@ -87,7 +87,7 @@ func renderPDFFirstPage(pdfBytes []byte, dpi int) (image.Image, error) {
 	}
 	defer render.Cleanup()
 
-	src := render.Result.Image
+	src := render.Result.RenderedImage
 	out := image.NewRGBA(src.Bounds())
 	xdraw.Copy(out, image.Point{}, src, src.Bounds(), xdraw.Src, nil)
 	return out, nil
@@ -101,19 +101,11 @@ func resizeLongEdge(img image.Image, maxPx int) image.Image {
 	if w <= maxPx && h <= maxPx {
 		return img
 	}
-	nw, nh := w, h
+	var nw, nh int
 	if w >= h {
-		nw = maxPx
-		nh = h * maxPx / w
+		nw, nh = maxPx, max(1, h*maxPx/w)
 	} else {
-		nh = maxPx
-		nw = w * maxPx / h
-	}
-	if nw < 1 {
-		nw = 1
-	}
-	if nh < 1 {
-		nh = 1
+		nw, nh = max(1, w*maxPx/h), maxPx
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, b, xdraw.Over, nil)
