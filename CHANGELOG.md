@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.170] - 2026-12-21
+### Changed
+- The Create RFQs preview reads the whole BOM in one query, so it makes 2 database round trips at any BOM depth instead of one per sub-assembly and supplier ([#579](https://github.com/Jolls/arx/issues/579))
+- The backup export runs in the settings service (`WriteBackup`), and credential rows are left out in SQL; the ZIP contents are unchanged ([#579](https://github.com/Jolls/arx/issues/579))
+
+### Fixed
+- The backup export logs a table whose read breaks partway, instead of silently writing a cut-off CSV ([#579](https://github.com/Jolls/arx/issues/579))
+
 ## [0.8.169] - 2026-12-21
 ### Changed
 - Building a part runs in the inventory service (`PerformBuild`), shared by the Build tab and the record editor; what a build writes is unchanged ([#579](https://github.com/Jolls/arx/issues/579))
