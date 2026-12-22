@@ -211,7 +211,7 @@ func TestIntegration_PoolDuringTx_SaveResults_BuildPanel(t *testing.T) {
 	}
 	_ = h.queryRowContext(ctx, `SELECT unit_id FROM form_record WHERE id=$1`, recordID).Scan(&unitID)
 	if buildID == 0 {
-		t.Fatalf("no build created for %d (loadBuildLines' tx-backed path didn't run)", testedPart)
+		t.Fatalf("no build created for %d (ListBuildLines' tx-backed path didn't run)", testedPart)
 	}
 }
 

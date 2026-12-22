@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/http"
 	"strconv"
-	"time"
 
 	"arx/internal/inventory"
 	"arx/internal/parts"
@@ -126,131 +125,28 @@ func (h *Handler) PartBuild(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "parts/part_build.html", data)
 }
 
-// bomLine is one BOM component line of an output part, loaded for a build: how much
-// per assembly, its category (to skip non-stocked lines), and whether it's lot-tracked
-// (so a specific lot must be consumed). Shared by the standalone Build tab and the
-// build-at-test-time inline panel (#747).
-type bomLine struct {
-	componentPartID int
-	partNumber      string
-	qty             decimal.Decimal
-	category        string
-	isLotTracked    bool
-}
-
-// loadBuildLines returns the output part's BOM component lines for a build (#747
-// extraction). Empty result (nil error) when the part has no BOM. inv is
-// caller-supplied (#432) so a caller already holding a transaction can pass a
-// tx-backed service instead of reading through the pool mid-transaction.
-func (h *Handler) loadBuildLines(ctx context.Context, inv *inventory.Service, partID int) ([]bomLine, error) {
-	rows, err := inv.ListBuildLines(ctx, partID)
-	if err != nil {
-		return nil, err
-	}
-	var lines []bomLine
-	for _, l := range rows {
-		lines = append(lines, bomLine{
-			componentPartID: l.ComponentPartID, partNumber: l.PartNumber, qty: l.Qty,
-			category: l.Category, isLotTracked: parts.TracksLots(l.TrackingMode),
-		})
-	}
-	return lines, nil
-}
-
-// collectLotPicks gathers the selected lot per stocked lot-tracked component from the
-// form field lot[<componentPartID>]. The returned string is a user-facing error
-// message naming the first component missing a pick ("" when every pick is present);
-// each lot's belongs-to-part validity is re-checked inside performBuild.
-func (h *Handler) collectLotPicks(r *http.Request, lines []bomLine) (map[int]int, string) {
-	lotPicks := map[int]int{}
+// buildIssues turns the output part's BOM lines into the components a build consumes, in the same
+// order. Non-stocked lines (OPS/TOOL/SVC/DOC) draw no stock and are dropped. A lot-tracked
+// component needs the lot picked in form field lot[<component part id>]; the first one missing is
+// a user-facing error. PerformBuild checks that each lot belongs to its part. Shared by the Build
+// tab and the build-at-test-time inline panel (#747).
+func (h *Handler) buildIssues(r *http.Request, lines []inventory.BuildLine) ([]inventory.BuildIssue, error) {
+	var issues []inventory.BuildIssue
 	for _, l := range lines {
-		if !l.isLotTracked || !parts.TabsForCategory(h.st().partCategories, l.category).Inventory {
+		if !parts.TabsForCategory(h.st().partCategories, l.Category).Inventory {
 			continue
 		}
-		lotID, err := strconv.Atoi(fv(r, fmt.Sprintf("lot[%d]", l.componentPartID)))
-		if err != nil || lotID <= 0 {
-			return nil, fmt.Sprintf("Select a lot to consume for lot-controlled component %s.", l.partNumber)
-		}
-		lotPicks[l.componentPartID] = lotID
-	}
-	return lotPicks, ""
-}
-
-// performBuild writes one build inside an already-open transaction (#747 extraction of
-// the Build tab's core, so build-at-test-time reuses the exact same
-// consumption/receipt/genealogy path): records the build event, creates the output lot
-// when the output part is lot-tracked, issues each stocked component (qty per assembly
-// × qty, recording the picked lot and — into a lot-tracked output — a genealogy edge),
-// and receipts the built quantity. Returns the new build id and (when lot-tracked) the
-// output lot id. It does NOT begin/commit the tx or touch any test record — the caller
-// owns those, so the same helper serves both the standalone build and the record save.
-func (h *Handler) performBuild(r *http.Request, tx *txLogger, partID int, outputLotTracked bool, qty decimal.Decimal, buildDate time.Time, note string, lines []bomLine, lotPicks map[int]int) (buildID, outputLotID int, err error) {
-	// Record the build event first so its id can label the ledger rows and output lot.
-	inv := inventory.New(tx)
-	if buildID, err = inv.CreateBuild(r.Context(), partID, qty, buildDate, h.actorName(r), note); err != nil {
-		return 0, 0, fmt.Errorf("recording build: %w", err)
-	}
-
-	// Lot-tracked output (#676): create the produced lot and link the build to it.
-	if outputLotTracked {
-		outputLotID, err = inv.CreateLot(r.Context(), partID,
-			inventory.LotCreate{Description: fmt.Sprintf("Build #%d", buildID)}, nil)
-		if err != nil {
-			return 0, 0, fmt.Errorf("creating output lot: %w", err)
-		}
-		if err = inv.SetBuildOutputLot(r.Context(), buildID, outputLotID); err != nil {
-			return 0, 0, fmt.Errorf("linking output lot: %w", err)
-		}
-	}
-
-	ledgerNote := fmt.Sprintf("Build #%d", buildID)
-	if note != "" {
-		ledgerNote += " — " + note
-	}
-
-	// Consume each stocked component: issue (qty per assembly × build qty). Shortages
-	// go negative (matching manual adjustments). Non-stocked lines (OPS/TOOL/SVC/DOC)
-	// draw no stock, so no ledger row.
-	for _, l := range lines {
-		if !parts.TabsForCategory(h.st().partCategories, l.category).Inventory {
-			continue
-		}
-		consumed := l.qty.Mul(qty)
-		if consumed.IsZero() {
-			continue // degenerate BOM line (qty 0) — nothing to issue.
-		}
-		var lotID *int
-		if l.isLotTracked {
-			picked := lotPicks[l.componentPartID]
-			okLot, lerr := inv.LotBelongsToPart(r.Context(), picked, l.componentPartID)
-			if lerr != nil {
-				return 0, 0, fmt.Errorf("validating component lot: %w", lerr)
+		issue := inventory.BuildIssue{PartID: l.ComponentPartID, PartNumber: l.PartNumber, QtyPer: l.Qty}
+		if parts.TracksLots(l.TrackingMode) {
+			lotID, err := strconv.Atoi(fv(r, fmt.Sprintf("lot[%d]", l.ComponentPartID)))
+			if err != nil || lotID <= 0 {
+				return nil, badRequest(fmt.Sprintf("Select a lot to consume for lot-controlled component %s.", l.PartNumber))
 			}
-			if !okLot {
-				return 0, 0, fmt.Errorf("selected lot is not an active lot of component %s", l.partNumber)
-			}
-			lotID = &picked
+			issue.LotID = &lotID
 		}
-		if err := h.recordInventoryTxn(r, tx, l.componentPartID, "issue", consumed.Neg(), buildDate, "", ledgerNote, nil, lotID, &buildID); err != nil {
-			return 0, 0, fmt.Errorf("issuing component stock: %w", err)
-		}
-		if outputLotTracked && l.isLotTracked {
-			if err := inv.RecordGenealogy(r.Context(), *lotID, outputLotID, consumed); err != nil {
-				return 0, 0, fmt.Errorf("recording lot genealogy: %w", err)
-			}
-		}
+		issues = append(issues, issue)
 	}
-
-	// Produce the output part: receipt of the built quantity, stamped with the output
-	// lot when the output part is lot-tracked.
-	var outputLotArg *int
-	if outputLotTracked {
-		outputLotArg = &outputLotID
-	}
-	if err := h.recordInventoryTxn(r, tx, partID, "receipt", qty, buildDate, "", ledgerNote, nil, outputLotArg, &buildID); err != nil {
-		return 0, 0, fmt.Errorf("receiving built stock: %w", err)
-	}
-	return buildID, outputLotID, nil
+	return issues, nil
 }
 
 // parseBuildQty parses and validates a positive build quantity from the request's "qty"
@@ -291,7 +187,7 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 		buildDate = &now
 	}
 
-	lines, err := h.loadBuildLines(r.Context(), h.inventory(), partID)
+	lines, err := h.inventory().ListBuildLines(r.Context(), partID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving BOM: "+err.Error())
 		return
@@ -300,9 +196,9 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "This part has no BOM, so there is nothing to build.")
 		return
 	}
-	lotPicks, pickErr := h.collectLotPicks(r, lines)
-	if pickErr != "" {
-		h.renderError(w, r, pickErr)
+	issues, err := h.buildIssues(r, lines)
+	if err != nil {
+		h.renderError(w, r, err.Error())
 		return
 	}
 
@@ -310,16 +206,20 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 	hasRec := convErr == nil
 	var linkedRecord int
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		inv := inventory.New(tx)
 
-		// #191: lock the return record before performBuild locks part rows — the same
+		// #191: lock the return record before PerformBuild locks part rows — the same
 		// order SaveResults uses (record, then parts), so the two can't deadlock.
 		if hasRec {
-			if err := inventory.New(tx).LockRecord(r.Context(), recID); err != nil {
+			if err := inv.LockRecord(r.Context(), recID); err != nil {
 				return fmt.Errorf("Error locking test record: %w", err)
 			}
 		}
 
-		buildID, outputLotID, err := h.performBuild(r, tx, partID, outputLotTracked, qty, *buildDate, note, lines, lotPicks)
+		buildID, outputLotID, err := inv.PerformBuild(r.Context(), inventory.BuildInput{
+			PartID: partID, LotTracked: outputLotTracked, Qty: qty, Date: *buildDate,
+			Username: h.actorName(r), Note: note, Issues: issues,
+		})
 		if err != nil {
 			return fmt.Errorf("Error recording build: %w", err)
 		}
@@ -335,7 +235,7 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 				lotArg = &outputLotID
 			}
 			// #191: one conditional write, so a lock landing mid-build is honored.
-			linked, err := inventory.New(tx).LinkRecordToBuild(r.Context(), recID, partID, lotArg, buildID)
+			linked, err := inv.LinkRecordToBuild(r.Context(), recID, partID, lotArg, buildID)
 			if err != nil {
 				return fmt.Errorf("Error linking build to test record: %w", err)
 			}

@@ -677,6 +677,91 @@ func (s *Service) SetBuildOutputLot(ctx context.Context, buildID, lotID int) err
 	return s.q.SetBuildOutputLot(ctx, dbq.SetBuildOutputLotParams{OutputLotID: &lotID, ID: buildID})
 }
 
+// BuildIssue is one stocked component a build consumes. LotID is the picked lot, nil when the
+// component isn't lot-tracked.
+type BuildIssue struct {
+	PartID     int
+	PartNumber string
+	QtyPer     decimal.Decimal
+	LotID      *int
+}
+
+// BuildInput is one build of PartID. Issues must keep ListBuildLines' order: each one locks its
+// part row, so two builds that share components can't deadlock (#268).
+type BuildInput struct {
+	PartID     int
+	LotTracked bool // the output part is lot-tracked: create its lot and the genealogy edges
+	Qty        decimal.Decimal
+	Date       time.Time
+	Username   string
+	Note       string
+	Issues     []BuildIssue
+}
+
+// PerformBuild writes one build (#747): the build event, the output lot when the output part is
+// lot-tracked, an issue per component (quantity per assembly × Qty, with the picked lot and, into a
+// lot-tracked output, a genealogy edge), and the receipt of the built quantity. It returns the
+// build id and the output lot id (0 when not lot-tracked). Build the service over a tx: the caller
+// owns the commit, and locks any test record first.
+func (s *Service) PerformBuild(ctx context.Context, in BuildInput) (buildID, outputLotID int, err error) {
+	// Record the build event first so its id can label the ledger rows and output lot.
+	if buildID, err = s.CreateBuild(ctx, in.PartID, in.Qty, in.Date, in.Username, in.Note); err != nil {
+		return 0, 0, fmt.Errorf("recording build: %w", err)
+	}
+	label := fmt.Sprintf("Build #%d", buildID)
+
+	// Lot-tracked output (#676): create the produced lot and link the build to it.
+	var outputLot *int
+	if in.LotTracked {
+		if outputLotID, err = s.CreateLot(ctx, in.PartID, LotCreate{Description: label}, nil); err != nil {
+			return 0, 0, fmt.Errorf("creating output lot: %w", err)
+		}
+		if err = s.SetBuildOutputLot(ctx, buildID, outputLotID); err != nil {
+			return 0, 0, fmt.Errorf("linking output lot: %w", err)
+		}
+		outputLot = &outputLotID
+	}
+
+	txn := Txn{Date: in.Date, Username: in.Username, Note: label, BuildID: &buildID}
+	if in.Note != "" {
+		txn.Note += " — " + in.Note
+	}
+
+	// Shortages go negative (matching manual adjustments).
+	for _, c := range in.Issues {
+		consumed := c.QtyPer.Mul(in.Qty)
+		if consumed.IsZero() {
+			continue // degenerate BOM line (qty 0) — nothing to issue.
+		}
+		if c.LotID != nil {
+			ok, err := s.LotBelongsToPart(ctx, *c.LotID, c.PartID)
+			if err != nil {
+				return 0, 0, fmt.Errorf("validating component lot: %w", err)
+			}
+			if !ok {
+				return 0, 0, fmt.Errorf("selected lot is not an active lot of component %s", c.PartNumber)
+			}
+		}
+		issue := txn
+		issue.PartID, issue.Type, issue.Qty, issue.LotID = c.PartID, "issue", consumed.Neg(), c.LotID
+		if err := s.RecordTxn(ctx, issue); err != nil {
+			return 0, 0, fmt.Errorf("issuing component stock: %w", err)
+		}
+		if in.LotTracked && c.LotID != nil {
+			if err := s.RecordGenealogy(ctx, *c.LotID, outputLotID, consumed); err != nil {
+				return 0, 0, fmt.Errorf("recording lot genealogy: %w", err)
+			}
+		}
+	}
+
+	receipt := txn
+	receipt.PartID, receipt.Type, receipt.Qty, receipt.LotID = in.PartID, "receipt", in.Qty, outputLot
+	if err := s.RecordTxn(ctx, receipt); err != nil {
+		return 0, 0, fmt.Errorf("receiving built stock: %w", err)
+	}
+	return buildID, outputLotID, nil
+}
+
 // LockRecord takes a row lock on a test record for the rest of the transaction. A missing
 // record is not an error.
 func (s *Service) LockRecord(ctx context.Context, recordID int) error {
