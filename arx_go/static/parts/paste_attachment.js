@@ -2,7 +2,7 @@
 // part_attachments.html). Uses the shared readImageFromClipboard/
 // postImageDataURL/firstClipboardFile/showError helpers in
 // static/shared/clipboard_paste.js, and the attId(mode, name) id-mapping
-// helper defined inline in part_attachments.html.
+// helper in static/parts/attachments.js.
 
 function uploadPastedImage(blob, mode, attID) {
     mode = mode || 'add';

@@ -43,7 +43,7 @@ func assertOneNewPartModal(t *testing.T, out string) {
 func TestPartsIndex_NewPartModal(t *testing.T) {
 	out := renderToString(t, newPartTemplate(t, "layout:parts/index.html"), "layout",
 		coreLayoutFakeData(map[string]any{"ActiveTab": "parts"}))
-	if !strings.Contains(out, `onclick="openNewPartModal()"`) {
+	if !strings.Contains(out, `data-new-part>`) {
 		t.Error("Parts list lost its New Part button")
 	}
 	assertOneNewPartModal(t, out)

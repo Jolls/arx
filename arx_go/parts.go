@@ -1912,7 +1912,7 @@ func (h *Handler) PopoutPartBOMComponent(w http.ResponseWriter, r *http.Request)
 
 // APIPartAttachmentName — GET /api/part/{id}/attachment-name?rev=&category=&ext=
 // Returns the filename docfiles.BuildAttachmentFileName would produce, so the Browse
-// live preview in part_attachments.html matches the saved name exactly (#558).
+// live preview in static/parts/attachments.js matches the saved name exactly (#558).
 func (h *Handler) APIPartAttachmentName(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathIDJSON(w, r, "id")
 	if !ok {

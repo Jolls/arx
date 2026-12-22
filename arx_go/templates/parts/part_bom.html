@@ -33,17 +33,17 @@
         </div>
     </div>
     <div class="table-wrapper">
-        <table class="table table-bordered table-hover table-sm" id="bom-table" data-tree="bom">
+        <table class="table table-bordered table-hover table-sm" id="bom-table" data-tree="bom" data-table-sort>
             <thead class="table-dark">
                 <tr>
-                    <th data-col="col-item" class="sortable" onclick="sortTable(this)" style="width:50px;">Item</th>
-                    <th data-col="col-pn" class="sortable" onclick="sortTable(this)">Part Number</th>
-                    <th data-col="col-title" class="sortable" onclick="sortTable(this)">Description</th>
-                    <th data-col="col-rev" class="sortable" onclick="sortTable(this)" style="width:60px;">Rev</th>
-                    <th data-col="col-cat" class="sortable" onclick="sortTable(this)" style="width:80px;">Type</th>
-                    <th data-col="col-qty" class="sortable" onclick="sortTable(this)" style="width:80px; text-align:right;">Qty</th>
-                    <th data-col="col-unit-cost" class="sortable" onclick="sortTable(this)" style="width:100px; text-align:right;">Unit Cost</th>
-                    <th data-col="col-ext-cost" class="sortable" onclick="sortTable(this)" style="width:100px; text-align:right;">Ext Cost</th>
+                    <th data-col="col-item" class="sortable" style="width:50px;">Item</th>
+                    <th data-col="col-pn" class="sortable">Part Number</th>
+                    <th data-col="col-title" class="sortable">Description</th>
+                    <th data-col="col-rev" class="sortable" style="width:60px;">Rev</th>
+                    <th data-col="col-cat" class="sortable" style="width:80px;">Type</th>
+                    <th data-col="col-qty" class="sortable" style="width:80px; text-align:right;">Qty</th>
+                    <th data-col="col-unit-cost" class="sortable" style="width:100px; text-align:right;">Unit Cost</th>
+                    <th data-col="col-ext-cost" class="sortable" style="width:100px; text-align:right;">Ext Cost</th>
                     <th data-col="col-source" style="width:90px;" data-bs-toggle="tooltip" title="Where this line&#39;s unit cost came from: Rollup = computed from sub-assembly BOM, Price = preferred supplier&#39;s active price, Labor = OPS hourly rate, Cost = manually entered current cost, Missing = no cost available">Source</th>
                     <th data-col="col-attach" class="text-end" style="width:110px;">Attachments</th>
                     <th data-col="col-polines" class="text-end" style="width:90px;">PO Lines</th>

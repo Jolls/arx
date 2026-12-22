@@ -581,12 +581,12 @@ func TestIntegration_BuildCostNonAssemblyPart(t *testing.T) {
 func TestIntegration_BuildCostUIWiring(t *testing.T) {
 	h := liveHandler(t)
 
-	// BOM edit page: the qty form must call runBuildCost(this) on submit (spinner).
+	// BOM edit page: the qty form opts in to the submit spinner handled by bom_edit.js.
 	editReq := withID(httptest.NewRequest(http.MethodGet, "/part/3005/bom/edit", nil), 3005)
 	editRec := httptest.NewRecorder()
 	h.PartBOMEdit(editRec, editReq)
 	editBody := editRec.Body.String()
-	for _, want := range []string{"Cost to Build", `onsubmit="runBuildCost(this)"`, "function runBuildCost"} {
+	for _, want := range []string{"Cost to Build", `data-bom-spinner="Calculating…"`, "/static/parts/bom_edit.js"} {
 		if !strings.Contains(editBody, want) {
 			t.Errorf("PartBOMEdit: body missing %q", want)
 		}
@@ -609,12 +609,12 @@ func TestIntegration_BuildCostUIWiring(t *testing.T) {
 			backIdx, exportIdx, expandIdx)
 	}
 
-	// Build-cost results page: the copy button + TSV script must be present.
+	// Build-cost results page: the copy button and its script must be present.
 	costReq := withID(httptest.NewRequest(http.MethodGet, "/part/3005/build-cost?qty=300", nil), 3005)
 	costRec := httptest.NewRecorder()
 	h.PartBuildCost(costRec, costReq)
 	costBody := costRec.Body.String()
-	for _, want := range []string{`id="copy-build-cost"`, "Copy for Excel", "copyTableTSV("} {
+	for _, want := range []string{`id="copy-build-cost"`, "Copy for Excel", "/static/parts/build_cost.js"} {
 		if !strings.Contains(costBody, want) {
 			t.Errorf("PartBuildCost: body missing %q", want)
 		}

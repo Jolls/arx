@@ -2,8 +2,8 @@
    Arx — Price History chart (#284)
    Dependency-free SVG: unit cost (Y) over PO/price-list date (X),
    one series for POs plus one series per price-list pack-size tier
-   (#612), hover tooltip. Renders window.PRICE_HISTORY into
-   #price-history-chart, or call renderPriceHistory(el, points).
+   (#612), hover tooltip. Renders the page-data priceHistory points into
+   each data-price-history element.
    ============================================================= */
 
 (function () {
@@ -169,10 +169,9 @@
         container.insertBefore(svg, tip);
     }
 
-    window.renderPriceHistory = renderPriceHistory;
-
     document.addEventListener('DOMContentLoaded', () => {
-        const c = document.getElementById('price-history-chart');
-        if (c && window.PRICE_HISTORY) renderPriceHistory(c, window.PRICE_HISTORY);
+        document.querySelectorAll('[data-price-history]').forEach(c => {
+            renderPriceHistory(c, JSON.parse(document.getElementById('page-data').textContent).priceHistory);
+        });
     });
 })();

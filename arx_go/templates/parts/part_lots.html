@@ -15,15 +15,15 @@
         <button type="button" class="btn btn-sm btn-outline-secondary" data-tree-collapse-all="lots-table">Collapse All</button>
     </div>
     <div class="table-wrapper">
-        <table class="table table-bordered table-hover table-sm" id="lots-table" data-tree="lots" data-part-id="{{.Part.ID}}">
+        <table class="table table-bordered table-hover table-sm" id="lots-table" data-tree="lots" data-part-id="{{.Part.ID}}" data-table-sort>
             <thead class="table-dark">
                 <tr>
-                    <th class="sortable" onclick="sortTable(this)" style="width:140px;">Lot #</th>
-                    <th class="sortable" onclick="sortTable(this)" style="width:160px;">Vendor Lot</th>
-                    <th class="sortable" onclick="sortTable(this)">Lot Description</th>
-                    <th class="sortable" onclick="sortTable(this)" style="width:25%;">Notes</th>
-                    <th class="sortable" onclick="sortTable(this)" style="width:120px;">Created</th>
-                    <th class="sortable" onclick="sortTable(this)" style="width:80px;">Status</th>
+                    <th class="sortable" style="width:140px;">Lot #</th>
+                    <th class="sortable" style="width:160px;">Vendor Lot</th>
+                    <th class="sortable">Lot Description</th>
+                    <th class="sortable" style="width:25%;">Notes</th>
+                    <th class="sortable" style="width:120px;">Created</th>
+                    <th class="sortable" style="width:80px;">Status</th>
                 </tr>
             </thead>
             <tbody>

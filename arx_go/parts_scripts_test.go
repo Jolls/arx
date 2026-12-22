@@ -1,0 +1,407 @@
+package main
+
+import (
+	"encoding/json"
+	"html/template"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"arx/internal/parts"
+)
+
+// requireTemplate fails for each want missing from the template source at path.
+func requireTemplate(t *testing.T, path string, want ...string) {
+	t.Helper()
+	requireContains(t, path, readTemplate(t, path), want...)
+}
+
+// TestPartsScriptHooks pins the ids, classes and attributes the parts page scripts read (#571).
+func TestPartsScriptHooks(t *testing.T) {
+	for path, want := range map[string][]string{
+		"templates/parts/part_bom_edit.html": {`id="new-row-tpl"`, `id="bom-tbody"`, `id="bom-paste-box"`, `id="bom-paste-textarea"`,
+			`id="bom-paste-preview"`, `id="bom-paste-error"`, `data-plid="{{.ID}}"`, `name="new_pl[IDX][PLItem]"`, `class="new-row"`},
+		"templates/parts/part_bom_paste_preview.html": {`id="bom-paste-preview-tbody"`, `data-status="{{.Status}}"`, `data-part-number=`,
+			`data-description=`, `data-qty=`, `data-pnid=`},
+		"templates/parts/part_attachments.html": {`id="upload_file"`, `id="edit_upload_file"`, `id="FILFileName"`, `id="edit_FILFileName"`,
+			`id="FILPNRev"`, `id="edit_FILPNRev"`, `id="category-row"`, `id="browse-preview"`, `id="edit_browse-preview"`, `id="browse-note"`,
+			`id="browse-clear"`, `id="browse-multi-list"`, `id="paste-clipboard-btn"`, `id="edit_paste-clipboard-btn"`},
+		"templates/parts/part_sourcing.html": {`id="add-supplier-form"`, `id="add_supplier_pn"`, `id="add_supplier_desc"`, `id="add_lead_time"`,
+			`id="add_min_increment"`, `id="edit_supplier_pn"`, `id="digikey-fetch-btn"`, `id="edit-digikey-fetch-btn"`,
+			`id="{{.Prefix}}status-row"`, `id="{{.Prefix}}mfg-choice"`, `id="{{.Prefix}}prices-json"`},
+		"templates/parts/part_pricing.html":      {`id="add-price-form"`, `id="effective_date"`},
+		"templates/parts/part_pricing_form.html": {`id="price-form"`, `id="effective_date"`, `id="price_ea"`, `id="price_pack"`},
+		"templates/parts/part_build.html": {`id="build-qty"`, `id="build-components"`, `data-qty-per="{{.QtyPer}}"`,
+			`data-on-hand="{{.StockOnHand}}"`, `build-required`, `build-onhand`},
+		"templates/parts/part_build_cost.html": {`id="copy-build-cost"`, `id="build-cost-table"`, `data-source="{{.Source}}"`},
+		"templates/parts/part_edit.html":       {`id="next-base-number-hint"`},
+	} {
+		requireTemplate(t, path, want...)
+	}
+}
+
+// partsJSPrelude adds click and submit events to the paste scripts' fake browser.
+const partsJSPrelude = pasteJSPrelude + `
+function ev(target) { return {target: target, defaultPrevented: false, preventDefault: function () { this.defaultPrevented = true; }}; }
+function click(sel, el) { var e = ev({closest: function (s) { return s === sel ? el : null; }}); fire('click', e); return e; }
+`
+
+// Export CSV buttons opt in by data-export-csv, handled in list.js (#571).
+func TestExportCSVBinding(t *testing.T) {
+	for _, page := range []string{"index", "all_lots", "all_units", "all_builds"} {
+		requireTemplate(t, "templates/parts/"+page+".html", "data-export-csv>")
+	}
+	var got int
+	runStaticJS(t, partsJSPrelude, []string{"static/shared/list.js"}, `
+var calls = 0;
+exportCSV = function () { calls++; };
+click('[data-export-csv]', {});
+click('[data-other]', {});
+process.stdout.write(JSON.stringify(calls));`, &got)
+	if got != 1 {
+		t.Errorf("exportCSV calls = %d, want 1", got)
+	}
+}
+
+// The parts list New Part button opts in by data-new-part (#571).
+func TestNewPartBinding(t *testing.T) {
+	requireTemplate(t, "templates/parts/index.html", "data-new-part>", `src="/static/parts/new_part.js?v={{.AppVersion}}"`)
+	var got int
+	runStaticJS(t, partsJSPrelude, []string{"static/parts/new_part.js"}, `
+var calls = 0;
+globalThis.openNewPartModal = function () { calls++; };
+click('[data-new-part]', {});
+click('[data-other]', {});
+process.stdout.write(JSON.stringify(calls));`, &got)
+	if got != 1 {
+		t.Errorf("openNewPartModal calls = %d, want 1", got)
+	}
+}
+
+// Forms that confirm before submitting opt in by data-confirm (#571).
+func TestConfirmSubmit(t *testing.T) {
+	for path, want := range map[string]string{
+		"templates/parts/mfg_parts.html":     `data-confirm="Remove this manufacturer part?"`,
+		"templates/parts/part_pricing.html":  `data-confirm="Permanently delete this price?"`,
+		"templates/parts/part_sourcing.html": `data-confirm="Remove this supplier link?"`,
+		"templates/shared/layout.html":       `src="/static/shared/confirm.js?v={{.AppVersion}}"`,
+	} {
+		requireTemplate(t, path, want)
+	}
+	var got struct {
+		Asked             []string
+		Refused, Accepted bool
+		Plain             bool
+	}
+	runStaticJS(t, partsJSPrelude, []string{"static/shared/confirm.js"}, `
+var asked = [], answer = false;
+globalThis.confirm = function (m) { asked.push(m); return answer; };
+function submit(dataset) { var e = ev({dataset: dataset}); fire('submit', e); return e.defaultPrevented; }
+var refused = submit({confirm: 'Sure?'});
+answer = true;
+var accepted = submit({confirm: 'Sure?'});
+var plain = submit({});
+process.stdout.write(JSON.stringify({Asked: asked, Refused: refused, Accepted: accepted, Plain: plain}));`, &got)
+	if len(got.Asked) != 2 || got.Asked[0] != "Sure?" || !got.Refused || got.Accepted || got.Plain {
+		t.Errorf("confirm on submit: %+v", got)
+	}
+}
+
+// Server-rendered tables opt in to column sort with data-table-sort (#571).
+func TestTableSortBinding(t *testing.T) {
+	for _, page := range []string{"part_bom", "part_lots"} {
+		requireTemplate(t, "templates/parts/"+page+".html", `data-table-sort`, `<th`)
+	}
+	var got int
+	runStaticJS(t, partsJSPrelude, []string{"static/table-sort.js"}, `
+var sorted = [];
+sortTable = function (th) { sorted.push(th); };
+click('table[data-table-sort] th.sortable', {});
+click('th.sortable', {});
+process.stdout.write(JSON.stringify(sorted.length));`, &got)
+	if got != 1 {
+		t.Errorf("sortTable calls = %d, want 1", got)
+	}
+}
+
+// Remove-line buttons opt in by data-remove-row (#571).
+func TestRemoveRowBinding(t *testing.T) {
+	for _, page := range []string{"part_create_rfqs", "part_bom_edit"} {
+		requireTemplate(t, "templates/parts/"+page+".html", "data-remove-row", `src="/static/parts/remove_row.js?v={{.AppVersion}}"`)
+	}
+	var got int
+	runStaticJS(t, partsJSPrelude, []string{"static/parts/remove_row.js"}, `
+var removed = 0;
+var row = {remove: function () { removed++; }};
+click('[data-remove-row]', {closest: function (s) { return s === 'tr' ? row : null; }});
+click('[data-other]', {});
+process.stdout.write(JSON.stringify(removed));`, &got)
+	if got != 1 {
+		t.Errorf("rows removed = %d, want 1", got)
+	}
+}
+
+// bomEditDOM fakes the BOM editor's table, form, paste box and row template.
+const bomEditDOM = `
+var added = [], appended = [];
+function cell() { return {value: '', focus: function () {}}; }
+var tbody = fakeEl('bom-tbody', {
+  querySelectorAll: function () { return [{value: '2'}, {value: '7'}]; },
+  appendChild: function (row) { added.push(row); this.lastElementChild = row; },
+});
+fakeEl('new-row-tpl', {content: {cloneNode: function () {
+  var names = [{name: 'new_pl[IDX][PLItem]'}], inputs = {};
+  return {names: names, inputs: inputs, querySelectorAll: function () { return names; },
+    querySelector: function (s) { return inputs[s] || (inputs[s] = cell()); }};
+}}});
+var root = fakeEl(null, {dataset: {partId: '9', nextIndex: '2'}});
+document.querySelector = function (s) { return s === '[data-bom-edit]' ? root : null; };
+var row = fakeEl(null), form = {appendChild: function (el) { appended.push(el); }};
+document.createElement = function () { return {}; };
+function button(dataset) {
+  return fakeEl(null, {dataset: dataset, closest: function (s) { return s === 'tr' ? row : s === 'form' ? form : null; }});
+}
+`
+
+// The BOM editor script reads its values from data-* attributes (#571).
+func TestBOMEditScript(t *testing.T) {
+	requireTemplate(t, "templates/parts/part_bom_edit.html", `data-bom-edit data-part-id="{{.Part.ID}}" data-next-index="{{len .BOMItems}}"`,
+		`data-bom-add-row`, `data-bom-delete="{{.ID}}"`, `data-bom-paste="toggle"`, `data-bom-paste="preview"`, `data-bom-paste="cancel"`,
+		`data-bom-spinner="Running…"`, `data-bom-spinner="Calculating…"`, `src="/static/parts/bom_edit.js?v={{.AppVersion}}"`)
+	requireTemplate(t, "templates/parts/part_bom_paste_preview.html", `data-bom-paste="confirm"`, `data-bom-paste="cancel"`)
+	var got struct {
+		Name, Item, Deleted, DeleteName, Box, Text, Spinner string
+		Removed, Disabled                                   bool
+	}
+	runStaticJS(t, partsJSPrelude+bomEditDOM, []string{"static/parts/bom_edit.js"}, `
+click('[data-bom-add-row]', button({}));
+var del = button({bomDelete: '41'});
+click('[data-bom-delete]', del);
+var box = fakeEl('bom-paste-box'), text = fakeEl('bom-paste-textarea', {value: 'PN\t1'});
+fakeEl('bom-paste-preview'); fakeEl('bom-paste-error');
+click('[data-bom-paste]', button({bomPaste: 'toggle'}));
+click('[data-bom-paste]', button({bomPaste: 'cancel'}));
+var btn = {};
+var f = ev({dataset: {bomSpinner: 'Running…'}, querySelector: function () { return btn; }});
+fire('submit', f);
+var n = added[0] || {names: [{}], inputs: {}};
+process.stdout.write(JSON.stringify({Name: n.names[0].name, Item: String((n.inputs['[name$="[PLItem]"]'] || {}).value),
+  Deleted: (appended[0] || {}).value, DeleteName: (appended[0] || {}).name, Removed: row.classList.contains('line-removed'),
+  Disabled: del.disabled, Box: box.style.display, Text: text.value, Spinner: btn.innerHTML}));`, &got)
+
+	if got.Name != "new_pl[2][PLItem]" || got.Item != "8" {
+		t.Errorf("add row: name %q item %q", got.Name, got.Item)
+	}
+	if got.Deleted != "41" || got.DeleteName != "delete_pl[]" || !got.Removed || !got.Disabled {
+		t.Errorf("delete row: %+v", got)
+	}
+	if got.Box != "none" || got.Text != "" {
+		t.Errorf("paste cancel: box %q text %q", got.Box, got.Text)
+	}
+	if !strings.Contains(got.Spinner, "spinner-border") || !strings.Contains(got.Spinner, "Running…") {
+		t.Errorf("spinner: %q", got.Spinner)
+	}
+}
+
+// pageData returns the decoded <script type="application/json" id="page-data"> block of out.
+func pageData(t *testing.T, out string) map[string]any {
+	t.Helper()
+	m := regexp.MustCompile(`(?s)<script type="application/json" id="page-data">(.*?)</script>`).FindAllStringSubmatch(out, -1)
+	if len(m) != 1 {
+		t.Fatalf("page-data blocks = %d, want 1", len(m))
+	}
+	var v map[string]any
+	if err := json.Unmarshal([]byte(m[0][1]), &v); err != nil {
+		t.Fatalf("page-data %q: %v", m[0][1], err)
+	}
+	return v
+}
+
+// attachmentsDOM fakes the attachments page's root, page-data and Add form.
+const attachmentsDOM = `
+var root = fakeEl(null, {dataset: {partId: '9', csrfToken: 'tok9'}});
+document.querySelector = function (s) { return s === '[data-part-attachments]' ? root : null; };
+fakeEl('page-data', {textContent: '{"categories":["Photo","A \\"<&\\" B"]}'});
+function node(tag) { return {tag: tag, style: {}, kids: [], appendChild: function (c) { this.kids.push(c); }}; }
+document.createElement = node;
+var upload = fakeEl('upload_file', {files: [{name: 'a.png'}, {name: 'b.png'}], dataset: {attBrowse: 'add'}});
+var list = fakeEl('browse-multi-list', node('div'));
+var file = fakeEl('FILFileName'), note = fakeEl('browse-note'), clear = fakeEl('browse-clear'), row = fakeEl('category-row');
+var cat = fakeEl('add_category', {value: 'Photo'}), btn = fakeEl('paste-clipboard-btn', {disabled: true});
+`
+
+// The attachments script takes the part id and token from data-*, categories from page-data (#571).
+func TestAttachmentsScript(t *testing.T) {
+	var got struct {
+		PartID, Token, FileName, Row, Cleared string
+		PasteEnabled, Prevented               bool
+		Selects                               int
+		Options                               []string
+	}
+	runStaticJS(t, partsJSPrelude+attachmentsDOM, []string{"static/parts/attachments.js"}, `
+updatePasteButtonState('add');
+fire('change', ev({closest: function (s) { return s === '[data-att-browse]' ? upload : null; }}));
+var rows = list.kids.slice(1);
+var out = {PartID: String(globalThis.PASTE_ATTACHMENT_PART_ID), Token: globalThis.PASTE_ATTACHMENT_CSRF_TOKEN,
+  PasteEnabled: !btn.disabled, Selects: rows.length, FileName: file.value, Row: row.style.display,
+  Options: rows.length ? rows[0].kids[1].kids.map(function (o) { return o.value; }) : []};
+var e = click('[data-att-clear]', {dataset: {attClear: 'add'}});
+out.Prevented = e.defaultPrevented; out.Cleared = file.value + '|' + row.style.display;
+process.stdout.write(JSON.stringify(out));`, &got)
+
+	if got.PartID != "9" || got.Token != "tok9" || !got.PasteEnabled {
+		t.Errorf("globals/paste button: %+v", got)
+	}
+	if got.Selects != 2 || got.FileName != "2 files selected" || got.Row != "none" ||
+		strings.Join(got.Options, "|") != `|Photo|A "<&" B` {
+		t.Errorf("multi-file selection: %+v", got)
+	}
+	if !got.Prevented || got.Cleared != "|" {
+		t.Errorf("clear: %+v", got)
+	}
+}
+
+// The attachments page declares its hooks and valid page-data, with and without categories (#571).
+func TestAttachmentsPageHooks(t *testing.T) {
+	for name, cats := range map[string]template.JS{"categories": `["Photo","A \u003c\u0026\" B"]`, "none": `null`} {
+		out := executeKeyed(t, "layout:parts/part_attachments.html", "layout", coreLayoutFakeData(map[string]any{
+			"ActiveTab": "parts", "ActiveDetailTab": "attachments", "CSRFToken": `a"<b`, "Part": parts.Part{ID: 3005},
+			"AttachmentCategoriesJSON": cats, "UserLoc": time.UTC, "TypeOptions": []string{}}))
+		requireContains(t, name, out, `data-part-attachments data-part-id="3005" data-csrf-token="a&#34;&lt;b"`, `data-att-browse="add"`,
+			`data-att-clear="add"`, `src="/static/parts/attachments.js?v=`)
+		if _, ok := pageData(t, out)["categories"]; !ok {
+			t.Errorf("%s: page-data has no categories", name)
+		}
+		if strings.Index(out, "parts/attachments.js") > strings.Index(out, "parts/paste_attachment.js") {
+			t.Errorf("%s: attachments.js must load before paste_attachment.js", name)
+		}
+	}
+	requireTemplate(t, "templates/parts/part_attachments.html", `data-att-browse="edit"`, `data-att-clear="edit"`)
+}
+
+// Forms with a required supplier typeahead opt in by data-require-supplier (#571).
+func TestRequireSupplier(t *testing.T) {
+	var got struct {
+		Empty, Filled, Plain, Invalid, Focused bool
+	}
+	runStaticJS(t, partsJSPrelude, []string{"static/parts/require_supplier.js"}, `
+var id = fakeEl('sid'), name = fakeEl(null, {dataset: {typeaheadId: 'sid'}, focused: false, focus: function () { this.focused = true; }});
+function submit(input) {
+  var e = ev({dataset: {}, querySelector: function (s) { return s === '[data-require-supplier]' ? input : null; }});
+  fire('submit', e); return e.defaultPrevented;
+}
+var out = {Empty: submit(name), Invalid: name.classList.contains('is-invalid'), Focused: name.focused};
+id.value = '1001'; out.Filled = submit(name); out.Plain = submit(null);
+process.stdout.write(JSON.stringify(out));`, &got)
+	if !got.Empty || !got.Invalid || !got.Focused || got.Filled || got.Plain {
+		t.Errorf("require supplier: %+v", got)
+	}
+}
+
+// The sourcing page loads its DigiKey script and requires a supplier on both forms (#571).
+func TestSourcingPageHooks(t *testing.T) {
+	src := readTemplate(t, "templates/parts/part_sourcing.html")
+	if n := strings.Count(src, "data-require-supplier"); n != 2 {
+		t.Errorf("data-require-supplier count = %d, want 2", n)
+	}
+	requireContains(t, "part_sourcing.html", src, `src="/static/parts/require_supplier.js?v={{.AppVersion}}"`,
+		`src="/static/parts/sourcing.js?v={{.AppVersion}}"`)
+	requireContains(t, "sourcing.js", readStaticOrEmpty(t, "static/parts/sourcing.js"), "/api/digikey/lookup", "'edit-digikey-'")
+}
+
+// The price forms default the date and clear the other price through data-* hooks (#571).
+func TestPriceFormScript(t *testing.T) {
+	for _, page := range []string{"part_pricing", "part_pricing_form"} {
+		requireTemplate(t, "templates/parts/"+page+".html", "data-default-today", "data-require-supplier",
+			`src="/static/parts/require_supplier.js?v={{.AppVersion}}"`, `src="/static/parts/price_form.js?v={{.AppVersion}}"`)
+	}
+	requireTemplate(t, "templates/parts/part_pricing_form.html", `data-price-exclusive="price_pack"`, `data-price-exclusive="price_ea"`)
+	var got struct {
+		Empty, Kept, Pack string
+	}
+	runStaticJS(t, partsJSPrelude+`
+var empty = {value: ''}, kept = {value: '2020-01-02'};
+document.querySelectorAll = function (s) { return s === '[data-default-today]' ? [empty, kept] : []; };
+`, []string{"static/parts/price_form.js"}, `
+fire('DOMContentLoaded');
+var pack = fakeEl('price_pack', {value: '5'});
+var ea = {dataset: {priceExclusive: 'price_pack'}};
+fire('input', ev({closest: function (s) { return s === '[data-price-exclusive]' ? ea : null; }}));
+process.stdout.write(JSON.stringify({Empty: empty.value, Kept: kept.value, Pack: pack.value}));`, &got)
+	if !regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`).MatchString(got.Empty) || got.Kept != "2020-01-02" || got.Pack != "" {
+		t.Errorf("price form: %+v", got)
+	}
+}
+
+// The build page script marks short components from the build quantity (#571).
+func TestBuildScript(t *testing.T) {
+	requireTemplate(t, "templates/parts/part_build.html", "data-build-form", `src="/static/parts/build.js?v={{.AppVersion}}"`)
+	var got struct {
+		Required, Cleared string
+		Short, After      bool
+	}
+	runStaticJS(t, partsJSPrelude+`
+var req = {textContent: ''}, onHand = fakeEl(null), input;
+var tr = {getAttribute: function (a) { return a === 'data-qty-per' ? '2' : '5'; },
+  querySelector: function (s) { return s === '.build-required' ? req : onHand; }};
+var qty = fakeEl('build-qty', {value: '3', addEventListener: function (type, fn) { input = fn; }});
+document.querySelectorAll = function (s) { return s === '#build-components tbody tr' ? [tr] : []; };
+`, []string{"static/parts/build.js"}, `
+fire('DOMContentLoaded');
+if (input) input();
+var out = {Required: req.textContent, Short: onHand.classList.contains('text-danger')};
+qty.value = ''; if (input) input();
+out.Cleared = req.textContent; out.After = onHand.classList.contains('text-danger');
+process.stdout.write(JSON.stringify(out));`, &got)
+	if got.Required != "6.00" || !got.Short || got.Cleared != "—" || got.After {
+		t.Errorf("build: %+v", got)
+	}
+}
+
+// Build Cost copy and the New Part number hint load from static files (#571).
+func TestBuildCostAndNextNumberScripts(t *testing.T) {
+	requireTemplate(t, "templates/parts/part_build_cost.html", "data-build-cost-copy", `src="/static/parts/build_cost.js?v={{.AppVersion}}"`)
+	requireTemplate(t, "templates/parts/part_edit.html", "data-next-number", `src="/static/parts/next_number.js?v={{.AppVersion}}"`)
+	var got struct {
+		Args, Hint, URL string
+	}
+	runStaticJS(t, partsJSPrelude+`
+var args = '', url = '', hint = {textContent: ''};
+globalThis.copyTableTSV = function (table, btn, header) { args = table + '|' + btn + '|' + header.length; };
+document.querySelector = function (s) { return s === '[data-build-cost-copy]' ? {id: 'copy-build-cost'} : s === '[data-next-number]' ? hint : null; };
+globalThis.fetch = function (u) { url = u; return Promise.resolve({json: function () { return Promise.resolve({suggestion: '1234'}); }}); };
+`, []string{"static/parts/build_cost.js", "static/parts/next_number.js"}, `
+fire('DOMContentLoaded');
+await flush();
+process.stdout.write(JSON.stringify({Args: args, Hint: hint.textContent, URL: url}));`, &got)
+	if got.Args != "build-cost-table|copy-build-cost|7" || got.URL != "/api/parts/next-number" || got.Hint != "Next available base number: 1234" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// The price history chart reads its points from page-data (#571).
+func TestPriceHistoryReadsPageData(t *testing.T) {
+	for _, page := range []string{"part_price_history", "part_detail"} {
+		requireTemplate(t, "templates/parts/"+page+".html", `<script type="application/json" id="page-data">{"priceHistory": {{.PriceDataJSON}}}</script>`,
+			"data-price-history", `src="/static/parts/price_history.js?v={{.AppVersion}}"`)
+	}
+	data := coreLayoutFakeData(map[string]any{"ActiveTab": "parts", "ActiveDetailTab": "price-history", "Part": parts.Part{ID: 3005},
+		"HasData": true, "PriceDataJSON": template.JS(`[{"date":"2026-01-02","supplier":"A \u003c\u0026\" B","cost":1}]`)})
+	got := pageData(t, executeKeyed(t, "layout:parts/part_price_history.html", "layout", data))
+	if pts, _ := got["priceHistory"].([]any); len(pts) != 1 || pts[0].(map[string]any)["supplier"] != `A <&" B` {
+		t.Errorf("priceHistory = %v", got["priceHistory"])
+	}
+
+	var drawn []string
+	runStaticJS(t, partsJSPrelude+`
+var chart = {innerHTML: 'old'};
+document.querySelectorAll = function (s) { return s === '[data-price-history]' ? [chart] : []; };
+fakeEl('page-data', {textContent: '{"priceHistory":[]}'});
+`, []string{"static/parts/price_history.js"}, `
+fire('DOMContentLoaded');
+process.stdout.write(JSON.stringify([chart.innerHTML]));`, &drawn)
+	if len(drawn) != 1 || drawn[0] != "" {
+		t.Errorf("chart not rendered from page-data: %q", drawn)
+	}
+}

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.173] - 2026-12-21
+### Changed
+- The parts pages' scripts and inline event handlers moved out of the templates into static files, with a lint test that keeps `templates/parts` free of them; delete confirmations use a shared `data-confirm` ([#571](https://github.com/Jolls/arx/issues/571))
+
 ## [0.8.172] - 2026-12-21
 ### Changed
 - Three single-purpose supplier reads are one `GetSupplierBasic` query ([#583](https://github.com/Jolls/arx/issues/583))

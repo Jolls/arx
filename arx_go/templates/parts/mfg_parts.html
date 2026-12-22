@@ -30,7 +30,7 @@
                     </td>
                     <td style="text-align:center;">
                         <form method="post" action="/part/{{$.Part.ID}}/mfg-parts/{{.ID}}/delete"
-                              style="margin:0;" onsubmit="return confirm('Remove this manufacturer part?')">
+                              style="margin:0;" data-confirm="Remove this manufacturer part?">
                             <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                             <button type="submit" class="btn btn-secondary"
                                     style="padding:2px 8px; font-size:0.8em; color:#c00;">Delete</button>

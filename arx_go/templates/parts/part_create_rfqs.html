@@ -49,7 +49,7 @@
                         <input type="hidden" name="pid" value="{{.Part.ID}}">
                         <input type="number" name="qty" class="form-control form-control-sm" min="0" step="any" value="{{printf "%.5g" .Qty}}">
                     </td>
-                    <td class="text-center"><button type="button" class="btn btn-secondary btn-sm" onclick="this.closest('tr').remove()" title="Remove line">&times;</button></td>
+                    <td class="text-center"><button type="button" class="btn btn-secondary btn-sm" data-remove-row title="Remove line">&times;</button></td>
                 </tr>
                 {{end}}
             </tbody>
@@ -70,6 +70,7 @@
     <a href="/part/{{.Part.ID}}/bom" class="btn btn-secondary">Back to BOM</a>
     {{end}}
 </div>
+<script src="/static/parts/remove_row.js?v={{.AppVersion}}"></script>
 {{end}}
 
 {{define "rfq_unsupplied"}}

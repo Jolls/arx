@@ -33,7 +33,7 @@
 <p class="text-danger">Every pasted row must match an existing part number before importing. Fix or remove the error rows above and preview again.</p>
 {{end}}
 <div class="d-flex gap-2 mb-3">
-    <button type="button" class="btn btn-primary" id="bom-paste-confirm-btn" {{if .HasError}}disabled{{end}} onclick="confirmBOMPasteImport()">Confirm Import</button>
-    <button type="button" class="btn btn-secondary" onclick="cancelBOMPaste()">Cancel</button>
+    <button type="button" class="btn btn-primary" id="bom-paste-confirm-btn" {{if .HasError}}disabled{{end}} data-bom-paste="confirm">Confirm Import</button>
+    <button type="button" class="btn btn-secondary" data-bom-paste="cancel">Cancel</button>
 </div>
 {{end}}

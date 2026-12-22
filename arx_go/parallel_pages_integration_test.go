@@ -326,7 +326,7 @@ func TestIntegration_PartSummary_RenderedData(t *testing.T) {
 	}{
 		{"3005", []string{"<strong>Total units:</strong><span>2</span>", "SN-3005-001"}},
 		{"3007", []string{"<strong>Total lots:</strong><span>2</span>"}},
-		{"3002", []string{"window.PRICE_HISTORY_DASH"}},
+		{"3002", []string{`id="page-data">{"priceHistory": [`}},
 		{fullID, []string{`data-popout-url="/popout/part/` + fullID + `/thumb"`}},
 	} {
 		p := parallelPage{fn: pagePart3005.fn, target: "/part/" + c.id + "/summary", values: map[string]string{"id": c.id}}
