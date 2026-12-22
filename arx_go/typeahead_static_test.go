@@ -190,15 +190,23 @@ func TestTypeaheadJSContract(t *testing.T) {
 	}
 }
 
+// readPageSource reads a template or a static script.
+func readPageSource(t *testing.T, path string) string {
+	if strings.HasPrefix(path, "static/") {
+		return readStatic(t, path)
+	}
+	return readTemplate(t, path)
+}
+
 // Page-owned follow-ups after a selection stay on their page, hooked to the shared module.
 func TestPageOwnedHooksPresent(t *testing.T) {
 	hooks := map[string][]string{
 		"templates/pos/po_edit.html":         {"typeahead:select", "refreshContacts", "/api/supplier-part", "recalcTotal()"},
-		"templates/parts/part_bom_edit.html": {"typeahead:select", `[name$="[PLQty]"]`},
+		"static/parts/bom_edit.js":           {"typeahead:select", `[name$="[PLQty]"]`},
 		"templates/records/record_new.html":  {"Typeahead.setItems", "typeahead:select"},
 	}
 	for path, wants := range hooks {
-		src := readTemplate(t, path)
+		src := readPageSource(t, path)
 		for _, w := range wants {
 			if !strings.Contains(src, w) {
 				t.Errorf("%s: missing %s", path, w)

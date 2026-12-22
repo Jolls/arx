@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // requireTemplate fails for each want missing from the template source at path.
 func requireTemplate(t *testing.T, path string, want ...string) {
@@ -130,5 +133,67 @@ click('[data-other]', {});
 process.stdout.write(JSON.stringify(removed));`, &got)
 	if got != 1 {
 		t.Errorf("rows removed = %d, want 1", got)
+	}
+}
+
+// bomEditDOM fakes the BOM editor's table, form, paste box and row template.
+const bomEditDOM = `
+var added = [], appended = [];
+function cell() { return {value: '', focus: function () {}}; }
+var tbody = fakeEl('bom-tbody', {
+  querySelectorAll: function () { return [{value: '2'}, {value: '7'}]; },
+  appendChild: function (row) { added.push(row); this.lastElementChild = row; },
+});
+fakeEl('new-row-tpl', {content: {cloneNode: function () {
+  var names = [{name: 'new_pl[IDX][PLItem]'}], inputs = {};
+  return {names: names, inputs: inputs, querySelectorAll: function () { return names; },
+    querySelector: function (s) { return inputs[s] || (inputs[s] = cell()); }};
+}}});
+var root = fakeEl(null, {dataset: {partId: '9', nextIndex: '2'}});
+document.querySelector = function (s) { return s === '[data-bom-edit]' ? root : null; };
+var row = fakeEl(null), form = {appendChild: function (el) { appended.push(el); }};
+document.createElement = function () { return {}; };
+function button(dataset) {
+  return fakeEl(null, {dataset: dataset, closest: function (s) { return s === 'tr' ? row : s === 'form' ? form : null; }});
+}
+`
+
+// The BOM editor script reads its values from data-* attributes (#571).
+func TestBOMEditScript(t *testing.T) {
+	requireTemplate(t, "templates/parts/part_bom_edit.html", `data-bom-edit data-part-id="{{.Part.ID}}" data-next-index="{{len .BOMItems}}"`,
+		`data-bom-add-row`, `data-bom-delete="{{.ID}}"`, `data-bom-paste="toggle"`, `data-bom-paste="preview"`, `data-bom-paste="cancel"`,
+		`data-bom-spinner="Running…"`, `data-bom-spinner="Calculating…"`, `src="/static/parts/bom_edit.js?v={{.AppVersion}}"`)
+	requireTemplate(t, "templates/parts/part_bom_paste_preview.html", `data-bom-paste="confirm"`, `data-bom-paste="cancel"`)
+	var got struct {
+		Name, Item, Deleted, DeleteName, Box, Text, Spinner string
+		Removed, Disabled                                   bool
+	}
+	runStaticJS(t, partsJSPrelude+bomEditDOM, []string{"static/parts/bom_edit.js"}, `
+click('[data-bom-add-row]', button({}));
+var del = button({bomDelete: '41'});
+click('[data-bom-delete]', del);
+var box = fakeEl('bom-paste-box'), text = fakeEl('bom-paste-textarea', {value: 'PN\t1'});
+fakeEl('bom-paste-preview'); fakeEl('bom-paste-error');
+click('[data-bom-paste]', button({bomPaste: 'toggle'}));
+click('[data-bom-paste]', button({bomPaste: 'cancel'}));
+var btn = {};
+var f = ev({dataset: {bomSpinner: 'Running…'}, querySelector: function () { return btn; }});
+fire('submit', f);
+var n = added[0] || {names: [{}], inputs: {}};
+process.stdout.write(JSON.stringify({Name: n.names[0].name, Item: String((n.inputs['[name$="[PLItem]"]'] || {}).value),
+  Deleted: (appended[0] || {}).value, DeleteName: (appended[0] || {}).name, Removed: row.classList.contains('line-removed'),
+  Disabled: del.disabled, Box: box.style.display, Text: text.value, Spinner: btn.innerHTML}));`, &got)
+
+	if got.Name != "new_pl[2][PLItem]" || got.Item != "8" {
+		t.Errorf("add row: name %q item %q", got.Name, got.Item)
+	}
+	if got.Deleted != "41" || got.DeleteName != "delete_pl[]" || !got.Removed || !got.Disabled {
+		t.Errorf("delete row: %+v", got)
+	}
+	if got.Box != "none" || got.Text != "" {
+		t.Errorf("paste cancel: box %q text %q", got.Box, got.Text)
+	}
+	if !strings.Contains(got.Spinner, "spinner-border") || !strings.Contains(got.Spinner, "Running…") {
+		t.Errorf("spinner: %q", got.Spinner)
 	}
 }

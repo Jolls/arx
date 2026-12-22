@@ -1,6 +1,6 @@
 {{define "content"}}
 {{template "part_breadcrumb" .}}
-<div class="content">
+<div class="content" data-bom-edit data-part-id="{{.Part.ID}}" data-next-index="{{len .BOMItems}}">
     {{template "part_detail_tabs" .}}
 
     <form method="post" action="/part/{{.Part.ID}}/bom">
@@ -34,7 +34,7 @@
                                    class="form-control form-control-sm" style="text-align:right;"></td>
                         <td style="text-align:center;">
                             <button type="button" class="btn btn-sm btn-outline-danger px-1 py-0 lh-1"
-                                    onclick="removeExistingRow(this,'{{.ID}}')" title="Remove">&#215;</button>
+                                    data-bom-delete="{{.ID}}" title="Remove">&#215;</button>
                         </td>
                     </tr>
                     {{end}}
@@ -43,16 +43,16 @@
         </div>
 
         <div style="margin-bottom:16px;">
-            <button type="button" class="btn btn-secondary" onclick="addNewRow()" style="font-size:0.9em;">+ Add Row</button>
-            <button type="button" class="btn btn-outline-secondary" onclick="togglePasteBox()" style="font-size:0.9em;">Paste BOM rows</button>
+            <button type="button" class="btn btn-secondary" data-bom-add-row style="font-size:0.9em;">+ Add Row</button>
+            <button type="button" class="btn btn-outline-secondary" data-bom-paste="toggle" style="font-size:0.9em;">Paste BOM rows</button>
         </div>
 
         <div id="bom-paste-box" class="mb-3" style="display:none;">
             <label for="bom-paste-textarea" class="form-label">Paste part number + qty rows copied from Excel (tab-separated):</label>
             <textarea id="bom-paste-textarea" class="form-control" rows="6" placeholder="Part Number&#9;Qty"></textarea>
             <div class="mt-2 d-flex gap-2">
-                <button type="button" class="btn btn-primary btn-sm" onclick="previewBOMPaste()">Preview</button>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="cancelBOMPaste()">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" data-bom-paste="preview">Preview</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-bom-paste="cancel">Cancel</button>
             </div>
             <div id="bom-paste-error" class="text-danger mt-2" style="display:none;"></div>
         </div>
@@ -72,7 +72,7 @@
         {{else}}
         <div class="detail-row"><strong>Last Rollup:</strong> <span class="muted">Never run</span></div>
         {{end}}
-        <form method="POST" action="/part/{{.Part.ID}}/rollup-cost" style="margin-top:0.5rem;" onsubmit="runRollup(this)">
+        <form method="POST" action="/part/{{.Part.ID}}/rollup-cost" style="margin-top:0.5rem;" data-bom-spinner="Running…">
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <button type="submit" class="btn btn-secondary">Run Rollup</button>
         </form>
@@ -81,7 +81,7 @@
 
     <div class="detail-section" style="margin-top:1.5rem;">
         <h3>Cost to Build</h3>
-        <form method="GET" action="/part/{{.Part.ID}}/build-cost" class="d-flex align-items-center gap-2" style="margin-top:0.5rem;" onsubmit="runBuildCost(this)">
+        <form method="GET" action="/part/{{.Part.ID}}/build-cost" class="d-flex align-items-center gap-2" style="margin-top:0.5rem;" data-bom-spinner="Calculating…">
             <label for="build-qty" class="mb-0">Qty:</label>
             <input type="number" step="any" min="0" id="build-qty" name="qty" value="1" class="form-control form-control-sm" style="width:100px;">
             <button type="submit" class="btn btn-secondary">Calculate</button>
@@ -110,128 +110,5 @@
 </template>
 
 <script src="/static/parts/remove_row.js?v={{.AppVersion}}"></script>
-<script>
-let newRowIdx = {{len .BOMItems}};
-
-function addNewRow() {
-    const tpl = document.getElementById('new-row-tpl');
-    const tbody = document.getElementById('bom-tbody');
-    const clone = tpl.content.cloneNode(true);
-    const idx = newRowIdx++;
-    clone.querySelectorAll('[name]').forEach(el => { el.name = el.name.replace('IDX', idx); });
-    const existingItems = [...tbody.querySelectorAll('[name$="[PLItem]"]')]
-        .map(el => parseInt(el.value) || 0);
-    const nextItem = existingItems.length ? Math.max(...existingItems) + 1 : 1;
-    tbody.appendChild(clone);
-    const row = tbody.lastElementChild;
-    row.querySelector('[name$="[PLItem]"]').value = nextItem;
-    row.querySelector('.bom-pn-input').focus();
-}
-
-function removeExistingRow(btn, plid) {
-    const row = btn.closest('tr');
-    const form = btn.closest('form');
-    const hidden = document.createElement('input');
-    hidden.type = 'hidden'; hidden.name = 'delete_pl[]'; hidden.value = plid;
-    form.appendChild(hidden);
-    row.classList.add('line-removed');
-    btn.disabled = true;
-}
-
-function togglePasteBox() {
-    const box = document.getElementById('bom-paste-box');
-    box.style.display = box.style.display === 'none' ? '' : 'none';
-}
-
-function cancelBOMPaste() {
-    document.getElementById('bom-paste-box').style.display = 'none';
-    document.getElementById('bom-paste-textarea').value = '';
-    document.getElementById('bom-paste-preview').innerHTML = '';
-    document.getElementById('bom-paste-error').style.display = 'none';
-}
-
-function previewBOMPaste() {
-    const errEl = document.getElementById('bom-paste-error');
-    errEl.style.display = 'none';
-    const text = document.getElementById('bom-paste-textarea').value;
-    const csrfToken = document.querySelector('form input[name="csrf_token"]').value;
-    fetch('/part/{{.Part.ID}}/bom/preview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ csrf_token: csrfToken, paste_text: text })
-    })
-        .then(r => {
-            if (!r.ok) { throw new Error('Preview failed (' + r.status + ')'); }
-            return r.text();
-        })
-        .then(html => { document.getElementById('bom-paste-preview').innerHTML = html; })
-        .catch(err => { errEl.textContent = err.message; errEl.style.display = ''; });
-}
-
-function confirmBOMPasteImport() {
-    const tbody = document.getElementById('bom-paste-preview-tbody');
-    if (!tbody) return;
-    const bomTbody = document.getElementById('bom-tbody');
-    const existingItems = [...bomTbody.querySelectorAll('[name$="[PLItem]"]')]
-        .map(el => parseInt(el.value) || 0);
-    let nextItem = existingItems.length ? Math.max(...existingItems) + 1 : 1;
-
-    tbody.querySelectorAll('tr').forEach(tr => {
-        const status = tr.dataset.status;
-        if (status === 'error' || status === 'noop') return;
-        if (status === 'update') {
-            const row = bomTbody.querySelector('tr[data-plid="' + tr.dataset.plid + '"]');
-            if (row) { row.querySelector('[name$="[PLQty]"]').value = tr.dataset.qty; }
-            return;
-        }
-        if (status === 'new') {
-            const tpl = document.getElementById('new-row-tpl');
-            const clone = tpl.content.cloneNode(true);
-            const idx = newRowIdx++;
-            clone.querySelectorAll('[name]').forEach(el => { el.name = el.name.replace('IDX', idx); });
-            bomTbody.appendChild(clone);
-            const row = bomTbody.lastElementChild;
-            row.querySelector('[name$="[PLItem]"]').value = nextItem++;
-            row.querySelector('[name$="[PLPartNumber]"]').value = tr.dataset.partNumber;
-            row.querySelector('[name$="[PLPNID]"]').value = tr.dataset.pnid;
-            row.querySelector('[name$="[PLQty]"]').value = tr.dataset.qty;
-            const descInput = row.querySelector('.bom-desc-input');
-            if (descInput) { descInput.value = tr.dataset.description || ''; }
-        }
-    });
-
-    cancelBOMPaste();
-    document.querySelector('form[action$="/bom"]').requestSubmit();
-}
-
-function runRollup(form) {
-    showSpinner(form, 'Running…');
-}
-
-function runBuildCost(form) {
-    showSpinner(form, 'Calculating…');
-}
-
-function showSpinner(form, label) {
-    const btn = form.querySelector('button[type="submit"]');
-    if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span> ' + label;
-    }
-}
-
-// After a row's part is picked (typeahead:select), fill the row and move on to Qty.
-document.addEventListener('DOMContentLoaded', () => {
-    document.getElementById('bom-tbody').addEventListener('typeahead:select', e => {
-        const row = e.target.closest('tr'), p = e.detail.item;
-        const pnInput = row.querySelector('.bom-pn-input');
-        const descInput = row.querySelector('.bom-desc-input');
-        const pnidInput = row.querySelector('[name$="[PLPNID]"]');
-        if (pnInput) pnInput.value = p.part_number;
-        if (descInput) descInput.value = p.description || '';
-        if (pnidInput) pnidInput.value = p.pnid;
-        row.querySelector('[name$="[PLQty]"]')?.focus();
-    });
-});
-</script>
+<script src="/static/parts/bom_edit.js?v={{.AppVersion}}"></script>
 {{end}}
