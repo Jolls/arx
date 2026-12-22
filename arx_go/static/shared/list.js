@@ -659,7 +659,11 @@ function loadListRows() {
             });
             table.querySelectorAll('thead tr:first-child th').forEach((th, i) => {
                 th.classList.add('sortable');
-                th.addEventListener('click', () => sortByCol(defaultIndex(th, i)));
+                th.addEventListener('click', e => {
+                    // A header checkbox (records "select all") isn't a sort click: the re-render would
+                    // untick it before its change event fires (#603).
+                    if (!e.target.closest('input')) sortByCol(defaultIndex(th, i));
+                });
             });
             // The URL carries the view, so a shared link reproduces the sender's exact view.
             restoreFilterStateFromURL();
