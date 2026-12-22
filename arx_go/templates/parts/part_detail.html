@@ -153,7 +153,7 @@
                 </div>
                 <div class="card-body">
                     {{if .HasPriceData}}
-                    <div id="dash-price-chart" class="position-relative"></div>
+                    <div id="dash-price-chart" class="position-relative" data-price-history></div>
                     {{else}}<p class="text-muted mb-0">No price history yet.</p>{{end}}
                 </div>
             </div>
@@ -306,16 +306,8 @@
     </div>
 
     {{if .HasPriceData}}
-    <script>window.PRICE_HISTORY_DASH = {{.PriceDataJSON}};</script>
+    <script type="application/json" id="page-data">{"priceHistory": {{.PriceDataJSON}}}</script>
     <script src="/static/parts/price_history.js?v={{.AppVersion}}"></script>
-    <script>
-      document.addEventListener('DOMContentLoaded', function () {
-        var el = document.getElementById('dash-price-chart');
-        if (el && window.PRICE_HISTORY_DASH && window.renderPriceHistory) {
-          window.renderPriceHistory(el, window.PRICE_HISTORY_DASH);
-        }
-      });
-    </script>
     {{end}}
 
     {{end}}{{/* end if .Error */}}

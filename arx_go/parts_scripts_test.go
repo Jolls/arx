@@ -379,3 +379,29 @@ process.stdout.write(JSON.stringify({Args: args, Hint: hint.textContent, URL: ur
 		t.Errorf("got %+v", got)
 	}
 }
+
+// The price history chart reads its points from page-data (#571).
+func TestPriceHistoryReadsPageData(t *testing.T) {
+	for _, page := range []string{"part_price_history", "part_detail"} {
+		requireTemplate(t, "templates/parts/"+page+".html", `<script type="application/json" id="page-data">{"priceHistory": {{.PriceDataJSON}}}</script>`,
+			"data-price-history", `src="/static/parts/price_history.js?v={{.AppVersion}}"`)
+	}
+	data := coreLayoutFakeData(map[string]any{"ActiveTab": "parts", "ActiveDetailTab": "price-history", "Part": parts.Part{ID: 3005},
+		"HasData": true, "PriceDataJSON": template.JS(`[{"date":"2026-01-02","supplier":"A \u003c\u0026\" B","cost":1}]`)})
+	got := pageData(t, executeKeyed(t, "layout:parts/part_price_history.html", "layout", data))
+	if pts, _ := got["priceHistory"].([]any); len(pts) != 1 || pts[0].(map[string]any)["supplier"] != `A <&" B` {
+		t.Errorf("priceHistory = %v", got["priceHistory"])
+	}
+
+	var drawn []string
+	runStaticJS(t, partsJSPrelude+`
+var chart = {innerHTML: 'old'};
+document.querySelectorAll = function (s) { return s === '[data-price-history]' ? [chart] : []; };
+fakeEl('page-data', {textContent: '{"priceHistory":[]}'});
+`, []string{"static/parts/price_history.js"}, `
+fire('DOMContentLoaded');
+process.stdout.write(JSON.stringify([chart.innerHTML]));`, &drawn)
+	if len(drawn) != 1 || drawn[0] != "" {
+		t.Errorf("chart not rendered from page-data: %q", drawn)
+	}
+}
