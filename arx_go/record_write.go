@@ -356,7 +356,7 @@ func (h *Handler) SaveResults(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if err := h.buildAtTest(r, tx, invSvc, &record, trackingMode, &save); err != nil {
+		if err := h.buildAtTest(r, invSvc, &record, trackingMode, &save); err != nil {
 			return err
 		}
 
@@ -543,7 +543,7 @@ func (h *Handler) recordSaveArgs(r *http.Request, svc *records.Service, inv *inv
 // #867: a serial/lot_serial record IS the one unit under test, so it always builds
 // qty=1. A lot/none record has no single unit (Q8: whole-lot/batch testing
 // enumerates no individual units) — it builds a user-entered qty instead.
-func (h *Handler) buildAtTest(r *http.Request, tx *txLogger, inv *inventory.Service, record *records.Record, trackingMode string, save *records.RecordSave) error {
+func (h *Handler) buildAtTest(r *http.Request, inv *inventory.Service, record *records.Record, trackingMode string, save *records.RecordSave) error {
 	if fv(r, "build_panel") != "1" {
 		return nil
 	}
@@ -570,22 +570,25 @@ func (h *Handler) buildAtTest(r *http.Request, tx *txLogger, inv *inventory.Serv
 		qty = parsedQty
 	}
 	outputLotTracked := parts.TracksLots(trackingMode)
-	lines, lerr := h.loadBuildLines(r.Context(), inv, record.PartID)
+	lines, lerr := inv.ListBuildLines(r.Context(), record.PartID)
 	if lerr != nil {
 		return serverErr("could not load BOM", lerr)
 	}
 	if len(lines) == 0 {
 		return badRequest("This part has no BOM, so there is nothing to build.")
 	}
-	lotPicks, pickErr := h.collectLotPicks(r, lines)
-	if pickErr != "" {
-		return badRequest(pickErr)
+	issues, err := h.buildIssues(r, lines)
+	if err != nil {
+		return err
 	}
 	buildDate := h.userNow(r)
 	if save.RecordDate != nil {
 		buildDate = *save.RecordDate
 	}
-	bID, outLot, berr := h.performBuild(r, tx, record.PartID, outputLotTracked, qty, buildDate, "", lines, lotPicks)
+	bID, outLot, berr := inv.PerformBuild(r.Context(), inventory.BuildInput{
+		PartID: record.PartID, LotTracked: outputLotTracked, Qty: qty, Date: buildDate,
+		Username: h.actorName(r), Issues: issues,
+	})
 	if berr != nil {
 		return serverErr("could not build", berr)
 	}

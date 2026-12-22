@@ -103,21 +103,18 @@ func seedPartDetail(t *testing.T, h *Handler) (full, bare, primaryAtt int, clean
 
 func intPtr(v int) *int { return &v }
 
-// partEditFields keeps only the fields fetchPartFull fills for the edit form.
+// partEditFields keeps only the fields GetPart fills for the edit form.
 func partEditFields(p parts.Part) parts.Part {
 	return parts.Part{ID: p.ID, PartNumber: p.PartNumber, Revision: p.Revision, Description: p.Description,
 		Detail: p.Detail, Category: p.Category, HasBOM: p.HasBOM, ReleaseStatus: p.ReleaseStatus,
 		IsActive: p.IsActive, RequestedBy: p.RequestedBy, Notes: p.Notes, UnitID: p.UnitID,
 		CurrentCost: p.CurrentCost, ReorderMin: p.ReorderMin, TrackingMode: p.TrackingMode,
-		UserField1: p.UserField1, UserField2: p.UserField2,
-		UserField3: p.UserField3, UserField4: p.UserField4, UserField5: p.UserField5,
-		UserField6: p.UserField6, UserField7: p.UserField7, UserField8: p.UserField8,
-		UserField9: p.UserField9, UserField10: p.UserField10}
+		UserFields: p.UserFields}
 }
 
-// TestIntegration_FetchPartFull_Fields pins the edit-form fields: blank text
+// TestIntegration_GetPart_Fields pins the edit-form fields: blank text
 // reads blank, NULL is_active reads inactive, NULL cost reads 0.
-func TestIntegration_FetchPartFull_Fields(t *testing.T) {
+func TestIntegration_GetPart_Fields(t *testing.T) {
 	h := liveHandler(t)
 	full, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
@@ -127,22 +124,21 @@ func TestIntegration_FetchPartFull_Fields(t *testing.T) {
 		full: {ID: full, Revision: "C", Description: "full desc", Detail: "full detail", Category: "BUY",
 			HasBOM: true, ReleaseStatus: "A", IsActive: true, RequestedBy: "JJ", Notes: "full notes",
 			UnitID: intPtr(3), CurrentCost: d(1.25), ReorderMin: dp(4), TrackingMode: "lot",
-			UserField1: "u1", UserField2: "u2", UserField3: "u3", UserField4: "u4", UserField5: "u5",
-			UserField6: "u6", UserField7: "u7", UserField8: "u8", UserField9: "u9", UserField10: "u10"},
+			UserFields: [10]string{"u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9", "u10"}},
 		bare: {ID: bare, ReleaseStatus: "U", TrackingMode: "none"},
 	}
 	for id, w := range want {
-		p, err := h.fetchPartFull(ctx, id)
+		p, err := h.parts().GetPart(ctx, id)
 		if err != nil {
-			t.Fatalf("fetchPartFull %d: %v", id, err)
+			t.Fatalf("GetPart %d: %v", id, err)
 		}
 		w.PartNumber = p.PartNumber
 		if got := partEditFields(p); !deepEqualDec(got, w) {
-			t.Errorf("fetchPartFull %d:\n got %+v\nwant %+v", id, got, w)
+			t.Errorf("GetPart %d:\n got %+v\nwant %+v", id, got, w)
 		}
 	}
-	if _, err := h.fetchPartFull(ctx, 0); err == nil {
-		t.Error("fetchPartFull(0): want an error")
+	if _, err := h.parts().GetPart(ctx, 0); err == nil {
+		t.Error("GetPart(0): want an error")
 	}
 }
 
@@ -268,4 +264,51 @@ func TestIntegration_PartCreateUpdate_Columns(t *testing.T) {
 	want["release_status"], want["is_active"], want["tracking_mode"] = "U", true, "none"
 	want["created_date"] = "2020-01-01"
 	check("update", id, want)
+}
+
+// TestIntegration_PartService_NormalizesWrites: the parts service itself stores a valid status and
+// tracking mode and derives is_active from the status, whatever the caller passes (#579, B1#10).
+func TestIntegration_PartService_NormalizesWrites(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	check := func(t *testing.T, step string, id int, status, tracking string, active bool) {
+		t.Helper()
+		var gotStatus, gotTracking string
+		var gotActive bool
+		wScan(t, h, `SELECT release_status, tracking_mode, is_active FROM part WHERE id=$1`, []any{id}, &gotStatus, &gotTracking, &gotActive)
+		if gotStatus != status || gotTracking != tracking || gotActive != active {
+			t.Errorf("%s: status %q, tracking %q, active %v; want %q, %q, %v", step, gotStatus, gotTracking, gotActive, status, tracking, active)
+		}
+	}
+
+	for _, c := range []struct {
+		name             string
+		in               parts.Part
+		status, tracking string
+		active           bool
+	}{
+		{"junk", parts.Part{ReleaseStatus: "X", TrackingMode: "bogus", IsActive: false}, "U", "none", true},
+		{"deprecated", parts.Part{ReleaseStatus: "D", TrackingMode: "lot", IsActive: true}, "D", "lot", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := c.in
+			in.PartNumber = smokeUniq("ITEST-PSN")
+			id, err := h.parts().CreatePart(ctx, in, h.userNow(getReq("/")))
+			if err != nil {
+				t.Errorf("CreatePart: %v", err)
+			} else {
+				defer smokeExec(ctx, h, "DELETE FROM part WHERE id=$1", id)
+				check(t, "create", id, c.status, c.tracking, c.active)
+			}
+
+			in.ID = seedPartRow(t, h, ctx, standardPart(smokeUniq("ITEST-PSN")))
+			defer smokeExec(ctx, h, "DELETE FROM part WHERE id=$1", in.ID)
+			in.PartNumber = smokeUniq("ITEST-PSN")
+			if err := h.parts().UpdatePart(ctx, in, h.userNow(getReq("/"))); err != nil {
+				t.Errorf("UpdatePart: %v", err)
+				return
+			}
+			check(t, "update", in.ID, c.status, c.tracking, c.active)
+		})
+	}
 }

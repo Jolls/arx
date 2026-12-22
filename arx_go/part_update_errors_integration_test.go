@@ -34,6 +34,19 @@ func TestIntegration_PartUpdate_EmptyPartNumber_ExistingPart(t *testing.T) {
 	onePage(t, "empty part number", body)
 }
 
+// The error re-render keeps what the user submitted.
+func TestIntegration_PartUpdate_EmptyPartNumber_KeepsSubmittedValues(t *testing.T) {
+	h := liveHandler(t)
+	id, del := seedPart(t, h, context.Background(), "BUY")
+	defer del()
+
+	rec := httptest.NewRecorder()
+	h.PartUpdate(rec, withID(postForm("/part/x", url.Values{"part_number": {""}, "release_status": {"D"},
+		"tracking_mode": {"serial"}, "user_field_1": {"uf-first"}, "user_field_10": {"uf-last"}}), id))
+	wantBody(t, "submitted values", rec.Body.String(), `<option value="D" selected>`, `<option value="serial" selected>`,
+		`value="uf-first"`, `value="uf-last"`)
+}
+
 // A zero-row UPDATE is not an error, so a missing id with a part number redirects to
 // details (which then shows not-found). Pinned, not changed by #506.
 func TestIntegration_PartUpdate_MissingPart_NonEmptyNumber_Redirects(t *testing.T) {

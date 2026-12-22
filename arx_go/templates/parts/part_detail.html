@@ -25,7 +25,7 @@
                     <div class="detail-row"><strong>Detail:</strong><span>{{.Part.Detail}}</span></div>
                     <div class="detail-row"><strong>Unit:</strong><span>{{orDash .Part.UnitAbbr}}</span></div>
                     <div class="detail-row"><strong>Requested By:</strong><span>{{.Part.RequestedBy}}</span></div>
-                    {{range .Part.UserFields}}
+                    {{range .Part.FilledUserFields}}
                     <div class="detail-row"><strong>{{.Label}}:</strong><span>{{.Value}}</span></div>
                     {{end}}
                 </div>

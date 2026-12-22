@@ -149,7 +149,7 @@ func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := h.fetchPartFull(r.Context(), id)
+	p, err := h.parts().GetPart(r.Context(), id)
 	if errors.Is(err, sql.ErrNoRows) {
 		h.renderError(w, r, "Part not found")
 		return
@@ -352,7 +352,7 @@ func (h *Handler) PartDuplicate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	src, err := h.fetchPartFull(r.Context(), id)
+	src, err := h.parts().GetPart(r.Context(), id)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving part: "+err.Error())
 		return
@@ -423,7 +423,7 @@ func (h *Handler) PartDetails(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	full, err := h.fetchPartFull(r.Context(), p.ID)
+	full, err := h.parts().GetPart(r.Context(), p.ID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving part: "+err.Error())
 		return
@@ -442,13 +442,13 @@ func (h *Handler) PartEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// fetch full part for form values
-	full, err := h.fetchPartFull(r.Context(), p.ID)
+	full, err := h.parts().GetPart(r.Context(), p.ID)
 	if err != nil {
 		h.renderError(w, r, "Error retrieving part: "+err.Error())
 		return
 	}
 	h.applyCategoryTabs(r.Context(), &full) // resolve tabs for the part_detail_tabs partial
-	// fetchPartFull doesn't select this (#56); carry it over from the
+	// GetPart doesn't select this (#56); carry it over from the
 	// fetchPartBasic-backed p above rather than a third query.
 	full.ThumbnailURL = p.ThumbnailURL
 	units, _ := h.parts().ListUOMs(r.Context())
@@ -499,47 +499,17 @@ func (h *Handler) renderPartEditError(w http.ResponseWriter, r *http.Request, ms
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
-// activeFromStatus derives is_active from the release_status field: a Deprecated
-// ("D") part is inactive, everything else is active. Release status is the single
-// source of truth for a part's active state (#532).
-func activeFromStatus(r *http.Request) bool { return fv(r, "release_status") != "D" }
-
-// releaseStatusOrUnderReview coerces a release_status to "U" (Under Review) unless it
-// is one of the valid codes A/D. A part with no explicit (or an out-of-range) status is
-// Under Review — never implicitly active/released. Applied on write (so the DB never
-// receives a blank or a value the CK_part_number_release_status CHECK would reject) and
-// on read (so legacy/old-binary blank rows present as Under Review everywhere) (#542).
-func releaseStatusOrUnderReview(s string) string {
-	if s == "A" || s == "D" {
-		return s
-	}
-	return "U"
-}
-
-// trackingModeFromForm reads the tracking_mode form value, defaulting to "none"
-// and clamping to the four valid values so the CK_part_number_tracking_mode CHECK
-// can never be violated by an unexpected submission (#745).
-func trackingModeFromForm(r *http.Request) string {
-	switch fv(r, "tracking_mode") {
-	case "lot", "serial", "lot_serial":
-		return fv(r, "tracking_mode")
-	default:
-		return "none"
-	}
-}
-
 // partFromForm rebuilds a Part struct from POST form values (for re-displaying on error).
 func partFromForm(r *http.Request) parts.Part {
 	p := parts.Part{
 		PartNumber: fv(r, "part_number"), Revision: fv(r, "revision"),
 		Description: fv(r, "description"), Detail: fv(r, "detail"), Category: fv(r, "category"),
-		ReleaseStatus: releaseStatusOrUnderReview(fv(r, "release_status")), IsActive: activeFromStatus(r),
+		ReleaseStatus: fv(r, "release_status"),
 		RequestedBy: fv(r, "PNReqBy"), Notes: fv(r, "PNNotes"),
-		UserField1: fv(r, "user_field_1"), UserField2: fv(r, "user_field_2"), UserField3: fv(r, "user_field_3"),
-		UserField4: fv(r, "user_field_4"), UserField5: fv(r, "user_field_5"), UserField6: fv(r, "user_field_6"),
-		UserField7: fv(r, "user_field_7"), UserField8: fv(r, "user_field_8"), UserField9: fv(r, "user_field_9"),
-		UserField10:  fv(r, "user_field_10"),
-		TrackingMode: trackingModeFromForm(r),
+		TrackingMode: fv(r, "tracking_mode"),
+	}
+	for i := range p.UserFields {
+		p.UserFields[i] = fv(r, fmt.Sprintf("user_field_%d", i+1))
 	}
 	if v := fv(r, "current_cost"); v != "" {
 		if c, err := parseDecimal(v); err == nil {
@@ -557,16 +527,6 @@ func partFromForm(r *http.Request) parts.Part {
 		}
 	}
 	return p
-}
-
-// fetchPartFull fetches the whole part row: the detail page and the edit form.
-func (h *Handler) fetchPartFull(ctx context.Context, id int) (parts.Part, error) {
-	p, err := h.parts().GetPart(ctx, id)
-	if err != nil {
-		return parts.Part{}, err
-	}
-	p.ReleaseStatus = releaseStatusOrUnderReview(p.ReleaseStatus)
-	return p, nil
 }
 
 // ── Detail-tab handlers ────────────────────────────────────────────────────────

@@ -655,7 +655,7 @@ func TestPurchasingPagesRender(t *testing.T) {
 }
 
 // TestPartPagesRender executes the part pages with the internal/parts types the handlers pass
-// (#523): the Part type and its template methods (Show*, IsLotTracked, UserFields*), the
+// (#523): the Part type and its template methods (Show*, IsLotTracked, *UserFields*), the
 // embedded CategoryTabs, BOMItem, WhereUsed, PartPrice and Attachment, so a renamed field or a
 // moved method fails here rather than at render time.
 func TestPartPagesRender(t *testing.T) {
@@ -663,7 +663,7 @@ func TestPartPagesRender(t *testing.T) {
 	sup, attID := 1001, 9101
 	cats := parts.DefaultCategories()
 	p := parts.Part{ID: 3005, PartNumber: "ASM-1001", Revision: "B", Description: "Drone", Category: "ASM", HasBOM: true,
-		ReleaseStatus: "A", IsActive: true, TrackingMode: "lot_serial", UserField1: "UF-ONE", ModifiedDate: &day,
+		ReleaseStatus: "A", IsActive: true, TrackingMode: "lot_serial", UserFields: [10]string{"UF-ONE"}, ModifiedDate: &day,
 		StockOnHand: d(3), Tabs: parts.TabsForCategory(cats, "ASM"),
 		PrimaryAtt: &parts.Attachment{ID: attID, FileName: "https://example.com/d.pdf", Category: "Drawing"}}
 	price := parts.PartPrice{ID: 7, SupplierID: sup, SupplierName: "Acme Supply", PriceEA: dp(2.5), PackSize: dp(10), IsActive: true, EffectiveDate: &day}
@@ -674,7 +674,7 @@ func TestPartPagesRender(t *testing.T) {
 	}{
 		{"part_detail.html", map[string]any{"ActiveDetailTab": "summary", "PrimaryAtt": p.PrimaryAtt,
 			"TopAtts": []parts.Attachment{{ID: 9102, FileName: "https://example.com/spec.pdf", Category: "Spec"}}},
-			[]string{"ASM-1001", `href="/part/3005/bom"`, `href="/part/3005/lots"`, `href="/part/3005/units"`, `href="/part/3005/pricing"`, "https://example.com/spec.pdf"}},
+			[]string{"ASM-1001", `href="/part/3005/bom"`, `href="/part/3005/lots"`, `href="/part/3005/units"`, `href="/part/3005/pricing"`, "User 1:", "UF-ONE", "https://example.com/spec.pdf"}},
 		{"part_details.html", map[string]any{"ActiveDetailTab": "details"},
 			[]string{"Drone", "UF-ONE"}},
 		{"part_edit.html", map[string]any{"ActiveDetailTab": "edit", "Categories": cats},

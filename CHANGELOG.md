@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.169] - 2026-12-21
+### Changed
+- Building a part runs in the inventory service (`PerformBuild`), shared by the Build tab and the record editor; what a build writes is unchanged ([#579](https://github.com/Jolls/arx/issues/579))
+- The parts service checks release status and tracking mode and derives the active flag on every save, instead of the form handler ([#579](https://github.com/Jolls/arx/issues/579))
+- Part user fields are one `UserFields` array instead of ten separate fields ([#581](https://github.com/Jolls/arx/issues/581))
+
 ## [0.8.168] - 2026-12-21
 ### Changed
 - CLAUDE.md names Sonnet 5.6 at medium effort as the default and the minimum for Claude sessions and agents, including `/evaluate-issue`

@@ -167,16 +167,7 @@ type Part struct {
 	PriceID             *int
 	PriceEa             decimal.Decimal
 	PriceSupplierName   string
-	UserField1          string
-	UserField2          string
-	UserField3          string
-	UserField4          string
-	UserField5          string
-	UserField6          string
-	UserField7          string
-	UserField8          string
-	UserField9          string
-	UserField10         string
+	UserFields          [10]string // user_field_1..10
 	// Not columns: Tabs is the category's detail-tab visibility (ApplyCategoryTabs in arx_go);
 	// ThumbnailURL is the resolved URL of the active Thumbnail attachment, "" when none (#56);
 	// PrimaryAtt is the primary attachment when set and it belongs to this part (#514).
@@ -586,9 +577,8 @@ func (s *Service) GetPart(ctx context.Context, id int) (Part, error) {
 		ReorderMin: r.ReorderMin, TrackingMode: r.TrackingMode,
 		DefaultSupplierID: r.DefaultSupplierID, DefaultSupplierName: r.DefaultSupplierName, PriceID: r.PriceID,
 		PriceEa: r.PriceEa, PriceSupplierName: r.PriceSupplierName,
-		UserField1: r.UserField1, UserField2: r.UserField2, UserField3: r.UserField3, UserField4: r.UserField4,
-		UserField5: r.UserField5, UserField6: r.UserField6, UserField7: r.UserField7, UserField8: r.UserField8,
-		UserField9: r.UserField9, UserField10: r.UserField10}, nil
+		UserFields: [10]string{r.UserField1, r.UserField2, r.UserField3, r.UserField4, r.UserField5,
+			r.UserField6, r.UserField7, r.UserField8, r.UserField9, r.UserField10}}, nil
 }
 
 // GetPartRevision returns the part's revision ("" when unset); sql.ErrNoRows when no part has the id.
@@ -596,26 +586,60 @@ func (s *Service) GetPartRevision(ctx context.Context, id int) (string, error) {
 	return s.q.GetPartRevision(ctx, id)
 }
 
-// CreatePart inserts p, dated now, and returns its id.
+// statusOrUnderReview coerces a release_status to "U" (Under Review) unless it is one of the valid
+// codes A/D. A part with no explicit (or an out-of-range) status is Under Review — never implicitly
+// active/released, and never a value the CK_part_number_release_status CHECK would reject (#542).
+func statusOrUnderReview(s string) string {
+	if s == "A" || s == "D" {
+		return s
+	}
+	return "U"
+}
+
+// trackingModeOrNone clamps a tracking_mode to the four valid values, defaulting to "none", so the
+// CK_part_number_tracking_mode CHECK can never be violated by an unexpected submission (#745).
+func trackingModeOrNone(s string) string {
+	switch s {
+	case "lot", "serial", "lot_serial":
+		return s
+	default:
+		return "none"
+	}
+}
+
+// normalized returns p with a valid ReleaseStatus and TrackingMode, and IsActive derived from the
+// status: a Deprecated ("D") part is inactive, everything else is active. Release status is the
+// single source of truth for a part's active state (#532).
+func (p Part) normalized() Part {
+	p.ReleaseStatus = statusOrUnderReview(p.ReleaseStatus)
+	p.IsActive = p.ReleaseStatus != "D"
+	p.TrackingMode = trackingModeOrNone(p.TrackingMode)
+	return p
+}
+
+// CreatePart inserts p (see normalized; p.IsActive is ignored), dated now, and returns its id.
 func (s *Service) CreatePart(ctx context.Context, p Part, now time.Time) (int, error) {
+	p = p.normalized()
 	return s.q.CreatePart(ctx, dbq.CreatePartParams{PartNumber: p.PartNumber, Revision: p.Revision,
 		Description: p.Description, Detail: p.Detail, Category: p.Category, ReleaseStatus: p.ReleaseStatus,
 		IsActive: p.IsActive, RequestedBy: p.RequestedBy, Notes: p.Notes, Now: now, UomID: p.UnitID,
 		CurrentCost: p.CurrentCost, ReorderMin: p.ReorderMin,
-		UserField1: p.UserField1, UserField2: p.UserField2, UserField3: p.UserField3, UserField4: p.UserField4,
-		UserField5: p.UserField5, UserField6: p.UserField6, UserField7: p.UserField7, UserField8: p.UserField8,
-		UserField9: p.UserField9, UserField10: p.UserField10, TrackingMode: p.TrackingMode})
+		UserField1: p.UserFields[0], UserField2: p.UserFields[1], UserField3: p.UserFields[2], UserField4: p.UserFields[3],
+		UserField5: p.UserFields[4], UserField6: p.UserFields[5], UserField7: p.UserFields[6], UserField8: p.UserFields[7],
+		UserField9: p.UserFields[8], UserField10: p.UserFields[9], TrackingMode: p.TrackingMode})
 }
 
-// UpdatePart overwrites part p.ID's editable fields and sets its modified date to now.
+// UpdatePart overwrites part p.ID's editable fields (see normalized; p.IsActive is ignored) and
+// sets its modified date to now.
 func (s *Service) UpdatePart(ctx context.Context, p Part, now time.Time) error {
+	p = p.normalized()
 	return s.q.UpdatePart(ctx, dbq.UpdatePartParams{PartNumber: p.PartNumber, Revision: p.Revision,
 		Description: p.Description, Detail: p.Detail, Category: p.Category, ReleaseStatus: p.ReleaseStatus,
 		IsActive: p.IsActive, RequestedBy: p.RequestedBy, Notes: p.Notes, Now: now, UomID: p.UnitID,
 		CurrentCost: p.CurrentCost, ReorderMin: p.ReorderMin,
-		UserField1: p.UserField1, UserField2: p.UserField2, UserField3: p.UserField3, UserField4: p.UserField4,
-		UserField5: p.UserField5, UserField6: p.UserField6, UserField7: p.UserField7, UserField8: p.UserField8,
-		UserField9: p.UserField9, UserField10: p.UserField10, TrackingMode: p.TrackingMode, ID: p.ID})
+		UserField1: p.UserFields[0], UserField2: p.UserFields[1], UserField3: p.UserFields[2], UserField4: p.UserFields[3],
+		UserField5: p.UserFields[4], UserField6: p.UserFields[5], UserField7: p.UserFields[6], UserField8: p.UserFields[7],
+		UserField9: p.UserFields[8], UserField10: p.UserFields[9], TrackingMode: p.TrackingMode, ID: p.ID})
 }
 
 // ListBOMLines returns parentID's BOM lines by line number.
