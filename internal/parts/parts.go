@@ -596,8 +596,40 @@ func (s *Service) GetPartRevision(ctx context.Context, id int) (string, error) {
 	return s.q.GetPartRevision(ctx, id)
 }
 
-// CreatePart inserts p, dated now, and returns its id.
+// statusOrUnderReview coerces a release_status to "U" (Under Review) unless it is one of the valid
+// codes A/D. A part with no explicit (or an out-of-range) status is Under Review — never implicitly
+// active/released, and never a value the CK_part_number_release_status CHECK would reject (#542).
+func statusOrUnderReview(s string) string {
+	if s == "A" || s == "D" {
+		return s
+	}
+	return "U"
+}
+
+// trackingModeOrNone clamps a tracking_mode to the four valid values, defaulting to "none", so the
+// CK_part_number_tracking_mode CHECK can never be violated by an unexpected submission (#745).
+func trackingModeOrNone(s string) string {
+	switch s {
+	case "lot", "serial", "lot_serial":
+		return s
+	default:
+		return "none"
+	}
+}
+
+// normalized returns p with a valid ReleaseStatus and TrackingMode, and IsActive derived from the
+// status: a Deprecated ("D") part is inactive, everything else is active. Release status is the
+// single source of truth for a part's active state (#532).
+func (p Part) normalized() Part {
+	p.ReleaseStatus = statusOrUnderReview(p.ReleaseStatus)
+	p.IsActive = p.ReleaseStatus != "D"
+	p.TrackingMode = trackingModeOrNone(p.TrackingMode)
+	return p
+}
+
+// CreatePart inserts p (see normalized; p.IsActive is ignored), dated now, and returns its id.
 func (s *Service) CreatePart(ctx context.Context, p Part, now time.Time) (int, error) {
+	p = p.normalized()
 	return s.q.CreatePart(ctx, dbq.CreatePartParams{PartNumber: p.PartNumber, Revision: p.Revision,
 		Description: p.Description, Detail: p.Detail, Category: p.Category, ReleaseStatus: p.ReleaseStatus,
 		IsActive: p.IsActive, RequestedBy: p.RequestedBy, Notes: p.Notes, Now: now, UomID: p.UnitID,
@@ -607,8 +639,10 @@ func (s *Service) CreatePart(ctx context.Context, p Part, now time.Time) (int, e
 		UserField9: p.UserField9, UserField10: p.UserField10, TrackingMode: p.TrackingMode})
 }
 
-// UpdatePart overwrites part p.ID's editable fields and sets its modified date to now.
+// UpdatePart overwrites part p.ID's editable fields (see normalized; p.IsActive is ignored) and
+// sets its modified date to now.
 func (s *Service) UpdatePart(ctx context.Context, p Part, now time.Time) error {
+	p = p.normalized()
 	return s.q.UpdatePart(ctx, dbq.UpdatePartParams{PartNumber: p.PartNumber, Revision: p.Revision,
 		Description: p.Description, Detail: p.Detail, Category: p.Category, ReleaseStatus: p.ReleaseStatus,
 		IsActive: p.IsActive, RequestedBy: p.RequestedBy, Notes: p.Notes, Now: now, UomID: p.UnitID,

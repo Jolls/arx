@@ -185,14 +185,14 @@ func TestIntegration_PartDetails_ResolvesSupplierAndPrice(t *testing.T) {
 		"Precision Machining Co - $7.5000 (ID ")
 }
 
-func TestIntegration_FetchPartFull_SupplierPrice(t *testing.T) {
+func TestIntegration_GetPart_SupplierPrice(t *testing.T) {
 	h := liveHandler(t)
 	full, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
 	defer seedSupplierPrice(t, h, full)()
 	ctx := context.Background()
 
-	p, err := h.fetchPartFull(ctx, full)
+	p, err := h.parts().GetPart(ctx, full)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestIntegration_FetchPartFull_SupplierPrice(t *testing.T) {
 		p.PriceID == nil || !p.PriceEa.Equal(d(7.5)) || p.PriceSupplierName != "Precision Machining Co" {
 		t.Errorf("full: got supplier %v %q price %v %v %q", p.DefaultSupplierID, p.DefaultSupplierName, p.PriceID, p.PriceEa, p.PriceSupplierName)
 	}
-	b, err := h.fetchPartFull(ctx, bare)
+	b, err := h.parts().GetPart(ctx, bare)
 	if err != nil {
 		t.Fatal(err)
 	}

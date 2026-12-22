@@ -103,7 +103,7 @@ func seedPartDetail(t *testing.T, h *Handler) (full, bare, primaryAtt int, clean
 
 func intPtr(v int) *int { return &v }
 
-// partEditFields keeps only the fields fetchPartFull fills for the edit form.
+// partEditFields keeps only the fields GetPart fills for the edit form.
 func partEditFields(p parts.Part) parts.Part {
 	return parts.Part{ID: p.ID, PartNumber: p.PartNumber, Revision: p.Revision, Description: p.Description,
 		Detail: p.Detail, Category: p.Category, HasBOM: p.HasBOM, ReleaseStatus: p.ReleaseStatus,
@@ -115,9 +115,9 @@ func partEditFields(p parts.Part) parts.Part {
 		UserField9: p.UserField9, UserField10: p.UserField10}
 }
 
-// TestIntegration_FetchPartFull_Fields pins the edit-form fields: blank text
+// TestIntegration_GetPart_Fields pins the edit-form fields: blank text
 // reads blank, NULL is_active reads inactive, NULL cost reads 0.
-func TestIntegration_FetchPartFull_Fields(t *testing.T) {
+func TestIntegration_GetPart_Fields(t *testing.T) {
 	h := liveHandler(t)
 	full, bare, _, cleanup := seedPartDetail(t, h)
 	defer cleanup()
@@ -132,17 +132,17 @@ func TestIntegration_FetchPartFull_Fields(t *testing.T) {
 		bare: {ID: bare, ReleaseStatus: "U", TrackingMode: "none"},
 	}
 	for id, w := range want {
-		p, err := h.fetchPartFull(ctx, id)
+		p, err := h.parts().GetPart(ctx, id)
 		if err != nil {
-			t.Fatalf("fetchPartFull %d: %v", id, err)
+			t.Fatalf("GetPart %d: %v", id, err)
 		}
 		w.PartNumber = p.PartNumber
 		if got := partEditFields(p); !deepEqualDec(got, w) {
-			t.Errorf("fetchPartFull %d:\n got %+v\nwant %+v", id, got, w)
+			t.Errorf("GetPart %d:\n got %+v\nwant %+v", id, got, w)
 		}
 	}
-	if _, err := h.fetchPartFull(ctx, 0); err == nil {
-		t.Error("fetchPartFull(0): want an error")
+	if _, err := h.parts().GetPart(ctx, 0); err == nil {
+		t.Error("GetPart(0): want an error")
 	}
 }
 
@@ -268,4 +268,51 @@ func TestIntegration_PartCreateUpdate_Columns(t *testing.T) {
 	want["release_status"], want["is_active"], want["tracking_mode"] = "U", true, "none"
 	want["created_date"] = "2020-01-01"
 	check("update", id, want)
+}
+
+// TestIntegration_PartService_NormalizesWrites: the parts service itself stores a valid status and
+// tracking mode and derives is_active from the status, whatever the caller passes (#579, B1#10).
+func TestIntegration_PartService_NormalizesWrites(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	check := func(t *testing.T, step string, id int, status, tracking string, active bool) {
+		t.Helper()
+		var gotStatus, gotTracking string
+		var gotActive bool
+		wScan(t, h, `SELECT release_status, tracking_mode, is_active FROM part WHERE id=$1`, []any{id}, &gotStatus, &gotTracking, &gotActive)
+		if gotStatus != status || gotTracking != tracking || gotActive != active {
+			t.Errorf("%s: status %q, tracking %q, active %v; want %q, %q, %v", step, gotStatus, gotTracking, gotActive, status, tracking, active)
+		}
+	}
+
+	for _, c := range []struct {
+		name             string
+		in               parts.Part
+		status, tracking string
+		active           bool
+	}{
+		{"junk", parts.Part{ReleaseStatus: "X", TrackingMode: "bogus", IsActive: false}, "U", "none", true},
+		{"deprecated", parts.Part{ReleaseStatus: "D", TrackingMode: "lot", IsActive: true}, "D", "lot", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := c.in
+			in.PartNumber = smokeUniq("ITEST-PSN")
+			id, err := h.parts().CreatePart(ctx, in, h.userNow(getReq("/")))
+			if err != nil {
+				t.Errorf("CreatePart: %v", err)
+			} else {
+				defer smokeExec(ctx, h, "DELETE FROM part WHERE id=$1", id)
+				check(t, "create", id, c.status, c.tracking, c.active)
+			}
+
+			in.ID = seedPartRow(t, h, ctx, standardPart(smokeUniq("ITEST-PSN")))
+			defer smokeExec(ctx, h, "DELETE FROM part WHERE id=$1", in.ID)
+			in.PartNumber = smokeUniq("ITEST-PSN")
+			if err := h.parts().UpdatePart(ctx, in, h.userNow(getReq("/"))); err != nil {
+				t.Errorf("UpdatePart: %v", err)
+				return
+			}
+			check(t, "update", in.ID, c.status, c.tracking, c.active)
+		})
+	}
 }

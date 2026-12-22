@@ -98,3 +98,41 @@ func TestUserFields(t *testing.T) {
 		}
 	})
 }
+
+func TestStatusOrUnderReview(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"A", "A"},
+		{"D", "D"},
+		{"U", "U"},
+		{"", "U"},       // blank coalesces to Under Review
+		{"X", "U"},      // out-of-range value the CHECK would reject
+		{"a", "U"},      // lowercase is not a valid code
+		{"active", "U"}, // legacy junk
+	}
+	for _, c := range cases {
+		if got := statusOrUnderReview(c.in); got != c.want {
+			t.Errorf("statusOrUnderReview(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestTrackingModeOrNone(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"none", "none"},
+		{"lot", "lot"},
+		{"serial", "serial"},
+		{"lot_serial", "lot_serial"},
+		{"", "none"},
+		{"bogus", "none"},
+		{"LOT", "none"}, // case matters, as in the CHECK
+	}
+	for _, c := range cases {
+		if got := trackingModeOrNone(c.in); got != c.want {
+			t.Errorf("trackingModeOrNone(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
