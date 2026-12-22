@@ -62,11 +62,6 @@ func (s *Service) GetSupplierCode(ctx context.Context, id int) (string, error) {
 	return s.q.GetSupplierCode(ctx, id)
 }
 
-// GetSupplierName returns the supplier's name; sql.ErrNoRows when no company has the id.
-func (s *Service) GetSupplierName(ctx context.Context, id int) (string, error) {
-	return s.q.GetSupplierName(ctx, id)
-}
-
 // GetSupplierContactDefault returns the supplier's name and default contact id (nil when
 // unset); sql.ErrNoRows when no company has the id.
 func (s *Service) GetSupplierContactDefault(ctx context.Context, id int) (name string, defaultContact *int, err error) {

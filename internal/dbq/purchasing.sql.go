@@ -634,17 +634,6 @@ func (q *Queries) GetSupplierContactDefault(ctx context.Context, id int) (GetSup
 	return i, err
 }
 
-const getSupplierName = `-- name: GetSupplierName :one
-SELECT name FROM company WHERE id = $1
-`
-
-func (q *Queries) GetSupplierName(ctx context.Context, id int) (string, error) {
-	row := q.db.QueryRowContext(ctx, getSupplierName, id)
-	var name string
-	err := row.Scan(&name)
-	return name, err
-}
-
 const getSupplierPOSummary = `-- name: GetSupplierPOSummary :one
 SELECT (COUNT(*) FILTER (WHERE status IN ('open', 'sent', 'partially_received')))::int AS open_count,
        COALESCE(SUM(total_cost) FILTER (WHERE status IN ('open', 'sent', 'partially_received')), 0)::numeric AS open_value,

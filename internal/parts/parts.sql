@@ -123,16 +123,25 @@ INSERT INTO mfg_part (part_id, mfg_id, mfg_part_number, is_active)
 VALUES (sqlc.arg(part_id), sqlc.arg(mfg_id), sqlc.arg(mfg_part_number), TRUE)
 ON CONFLICT (part_id, mfg_id, mfg_part_number) WHERE is_active DO NOTHING;
 
--- ListBOMComponents is one BOM level below a parent: each component's part data and whether it
--- has its own BOM (the RFQ planner, #99).
--- name: ListBOMComponents :many
-SELECT pn.id, pl.qty, pn.part_number, pn.description,
+-- ListBOMGraph is every BOM line reachable from root_id, with each component's part data, whether
+-- it has its own BOM and its default supplier's name (the RFQ planner, #99). UNION expands each
+-- part once, so a cyclic BOM terminates; the planner reports the cycle.
+-- name: ListBOMGraph :many
+WITH RECURSIVE tree(part_id) AS (
+    SELECT sqlc.arg(root_id)::int
+    UNION
+    SELECT b.component_part_id FROM bom b JOIN tree t ON b.parent_part_id = t.part_id
+)
+SELECT pl.parent_part_id, pn.id, pl.qty, pn.part_number, pn.description,
        pn.revision, COALESCE(pn.category, '') AS category,
        pn.stock_on_hand, pn.reorder_min, pn.default_supplier_id,
+       COALESCE(dc.name, '') AS default_supplier_name,
        EXISTS(SELECT 1 FROM bom c WHERE c.parent_part_id = pn.id) AS has_bom
 FROM bom pl
 JOIN part pn ON pl.component_part_id = pn.id
-WHERE pl.parent_part_id = $1;
+LEFT JOIN company dc ON dc.id = pn.default_supplier_id
+WHERE pl.parent_part_id IN (SELECT part_id FROM tree)
+ORDER BY pl.parent_part_id, pl.line_number, pl.id;
 
 -- name: ListPartNumbers :many
 SELECT part_number FROM part;
