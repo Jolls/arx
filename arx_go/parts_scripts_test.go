@@ -309,3 +309,27 @@ func TestSourcingPageHooks(t *testing.T) {
 		`src="/static/parts/sourcing.js?v={{.AppVersion}}"`)
 	requireContains(t, "sourcing.js", readStaticOrEmpty(t, "static/parts/sourcing.js"), "/api/digikey/lookup", "'edit-digikey-'")
 }
+
+// The price forms default the date and clear the other price through data-* hooks (#571).
+func TestPriceFormScript(t *testing.T) {
+	for _, page := range []string{"part_pricing", "part_pricing_form"} {
+		requireTemplate(t, "templates/parts/"+page+".html", "data-default-today", "data-require-supplier",
+			`src="/static/parts/require_supplier.js?v={{.AppVersion}}"`, `src="/static/parts/price_form.js?v={{.AppVersion}}"`)
+	}
+	requireTemplate(t, "templates/parts/part_pricing_form.html", `data-price-exclusive="price_pack"`, `data-price-exclusive="price_ea"`)
+	var got struct {
+		Empty, Kept, Pack string
+	}
+	runStaticJS(t, partsJSPrelude+`
+var empty = {value: ''}, kept = {value: '2020-01-02'};
+document.querySelectorAll = function (s) { return s === '[data-default-today]' ? [empty, kept] : []; };
+`, []string{"static/parts/price_form.js"}, `
+fire('DOMContentLoaded');
+var pack = fakeEl('price_pack', {value: '5'});
+var ea = {dataset: {priceExclusive: 'price_pack'}};
+fire('input', ev({closest: function (s) { return s === '[data-price-exclusive]' ? ea : null; }}));
+process.stdout.write(JSON.stringify({Empty: empty.value, Kept: kept.value, Pack: pack.value}));`, &got)
+	if !regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`).MatchString(got.Empty) || got.Kept != "2020-01-02" || got.Pack != "" {
+		t.Errorf("price form: %+v", got)
+	}
+}

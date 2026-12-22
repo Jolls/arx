@@ -93,7 +93,7 @@
                     <label for="add_price_supplier_name" class="form-label">Supplier * {{template "search_help_btn"}}</label>
                     <div style="position:relative; flex:1;">
                         <input type="text" id="add_price_supplier_name" class="form-control"
-                               data-typeahead="supplier" data-typeahead-id="add_price_supplier_id"
+                               data-typeahead="supplier" data-typeahead-id="add_price_supplier_id" data-require-supplier
                                placeholder="Required — type to search…" autocomplete="off">
                         <input type="hidden" id="add_price_supplier_id" name="supplier_id">
                     </div>
@@ -114,7 +114,7 @@
                 </div>
                 <div class="detail-row">
                     <label for="effective_date" class="form-label">Effective Date</label>
-                    <input type="date" id="effective_date" name="effective_date" class="form-control">
+                    <input type="date" id="effective_date" name="effective_date" data-default-today class="form-control">
                 </div>
                 <div class="form-actions">
                     <button type="submit" class="btn btn-primary">Add Price</button>
@@ -124,21 +124,6 @@
     </details>
 </div>
 
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-    const dateEl = document.getElementById('effective_date');
-    const d = new Date();
-    dateEl.value = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-
-    document.getElementById('add-price-form').addEventListener('submit', function(e) {
-        const nameEl = document.getElementById('add_price_supplier_name');
-        const idEl = document.getElementById('add_price_supplier_id');
-        if (!idEl.value) {
-            e.preventDefault();
-            nameEl.classList.add('is-invalid');
-            nameEl.focus();
-        }
-    });
-});
-</script>
+<script src="/static/parts/require_supplier.js?v={{.AppVersion}}"></script>
+<script src="/static/parts/price_form.js?v={{.AppVersion}}"></script>
 {{end}}
