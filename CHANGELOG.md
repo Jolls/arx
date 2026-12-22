@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.179] - 2026-12-22
+### Fixed
+- Restoring a draft on the record edit page updates the P/F badges and query pickers, and keeps manual overrides of default results ([#611](https://github.com/Jolls/arx/issues/611))
+- Pasting or uploading a file on an attach step updates its P/F badge right away ([#611](https://github.com/Jolls/arx/issues/611))
+
 ## [0.8.178] - 2026-12-22
 ### Fixed
 - The records list's "select all" box selects every filtered record instead of sorting the table ([#603](https://github.com/Jolls/arx/issues/603))

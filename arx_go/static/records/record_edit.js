@@ -69,10 +69,6 @@ function restoreDraft(draft) {
     const attachCell = el.parentElement && el.parentElement.querySelector('[data-attach-cell]');
     if (attachCell) applyPastedResultImage(attachCell, val);
   });
-  // Re-trigger P/F evaluation on inputs that have pf data attrs
-  document.querySelectorAll('#edit-form input[data-pf-target]').forEach(el => {
-    el.dispatchEvent(new Event('input'));
-  });
 }
 
 // On load: check for saved draft. Coming back from "Build this unit" (?built=1) the
@@ -110,6 +106,7 @@ if (_savedRaw) {
 
       document.getElementById('draft-restore').addEventListener('click', function() {
         restoreDraft(draft);
+        document.dispatchEvent(new Event('draft:restored')); // app.js refreshes badges, pickers and defaults (#611)
         banner.remove();
       });
       document.getElementById('draft-discard').addEventListener('click', function() {
