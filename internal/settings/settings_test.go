@@ -2,13 +2,48 @@ package settings
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"arx/internal/dbq"
 )
+
+// recordingDB keeps the text of every query and fails it.
+type recordingDB struct {
+	dbq.DBTX
+	queries []string
+}
+
+func (d *recordingDB) QueryContext(_ context.Context, query string, _ ...any) (*sql.Rows, error) {
+	d.queries = append(d.queries, query)
+	return nil, errors.New("recorded")
+}
+
+// A driver may hand back a varchar as []byte; %v would render it as "[100 105 ...]" (#104).
+func TestCellTextNormalizesBytes(t *testing.T) {
+	for want, v := range map[string]any{"company_logo": []byte("company_logo"), "text": "text", "42": 42} {
+		if got := cellText(v); got != want {
+			t.Errorf("cellText(%v) = %q, want %q", v, got, want)
+		}
+	}
+}
+
+// app_config's credential rows are filtered by the query itself, matching any casing of the
+// prefix and treating its underscore literally (#104, #119).
+func TestQueryTableFiltersAppConfigSecrets(t *testing.T) {
+	db := &recordingDB{}
+	_, _ = New(db).QueryTable(context.Background(), BackupAppConfig)
+	want := "SELECT * FROM app_config WHERE NOT starts_with(lower(setting_key), 'secret_')"
+	if len(db.queries) != 1 || db.queries[0] != want {
+		t.Errorf("queries = %q, want %q", db.queries, want)
+	}
+}
 
 // Every table in the reference DDL must be in the backup (#267), or a restore silently loses it;
 // users and app_config are exported separately and schema_migrations is the migration ledger.

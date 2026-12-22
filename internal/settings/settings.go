@@ -1,12 +1,16 @@
 // Package settings is the Settings-page data layer (#190, #247): dropdown options, the attachment
-// category list and the backup table read.
+// category list and the backup export.
 package settings
 
 import (
+	"archive/zip"
 	"context"
 	"database/sql"
+	"encoding/csv"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"arx/internal/dbq"
 )
@@ -37,6 +41,10 @@ const (
 	BackupUsers     = "users"
 	BackupAppConfig = "app_config"
 )
+
+// SecretKeyPrefix marks an app_config key as a shop-wide credential. Any key starting with it, in
+// any casing, is left out of the backup (#119); name new credential keys with it.
+const SecretKeyPrefix = "secret_"
 
 type Service struct {
 	q  *dbq.Queries
@@ -96,12 +104,112 @@ func (s *Service) ReplaceAttachmentCategories(ctx context.Context, cats []string
 	return nil
 }
 
-// QueryTable reads every row of one backup table. sqlc cannot take a table name, so this is the one
-// raw statement here; the name is checked against BackupTables (plus users / app_config) first, so
-// nothing caller-supplied ever reaches the SQL text.
+// QueryTable reads every row of one backup table, except app_config's credential rows: a backup is
+// a copy of shop data, not a credential store, and those values are re-enterable in Settings (#104).
+// sqlc cannot take a table name, so this is the one raw statement here; the name is checked against
+// BackupTables (plus users / app_config) first, so nothing caller-supplied ever reaches the SQL text.
 func (s *Service) QueryTable(ctx context.Context, table string) (*sql.Rows, error) {
 	if table != BackupUsers && table != BackupAppConfig && !slices.Contains(BackupTables, table) {
 		return nil, fmt.Errorf("settings: %q is not a backup table", table)
 	}
-	return s.db.QueryContext(ctx, "SELECT * FROM "+table)
+	query := "SELECT * FROM " + table
+	if table == BackupAppConfig {
+		query += " WHERE NOT starts_with(lower(setting_key), '" + SecretKeyPrefix + "')"
+	}
+	return s.db.QueryContext(ctx, query)
+}
+
+// WriteBackup writes one CSV per table to zw: BackupTables, then users without password_hash, then
+// app_config. Each table is read on its own, so the export is not one snapshot. A table that fails
+// does not stop the others; the returned error joins every failure.
+func (s *Service) WriteBackup(ctx context.Context, zw *zip.Writer) error {
+	var errs []error
+	write := func(table string, excludeCols ...string) {
+		if err := s.writeTableCSV(ctx, zw, table, excludeCols...); err != nil {
+			errs = append(errs, fmt.Errorf("error exporting %s: %w", table, err))
+		}
+	}
+	for _, table := range BackupTables {
+		write(table)
+	}
+	write(BackupUsers, "password_hash")
+	write(BackupAppConfig)
+	return errors.Join(errs...)
+}
+
+// cellText renders a scanned column value. []byte is handled explicitly: a driver that returns a
+// varchar as bytes would otherwise render via %v as "[100 105 ...]" (#104).
+func cellText(v any) string {
+	if b, ok := v.([]byte); ok {
+		return string(b)
+	}
+	return fmt.Sprintf("%v", v)
+}
+
+func (s *Service) writeTableCSV(ctx context.Context, zw *zip.Writer, table string, excludeCols ...string) error {
+	rows, err := s.QueryTable(ctx, table)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	cols, err := rows.Columns()
+	if err != nil {
+		return err
+	}
+
+	// Match exclusions case-insensitively: Postgres folds unquoted mixed-case
+	// columns to lowercase, so rows.Columns() casing can differ from the exclude
+	// keys (e.g. password_hash) by engine. Normalizing both keeps the exclusion
+	// robust regardless of which engine's casing convention is in play.
+	excluded := make(map[string]bool, len(excludeCols))
+	for _, c := range excludeCols {
+		excluded[strings.ToLower(c)] = true
+	}
+
+	// Build index map of columns to include.
+	include := make([]int, 0, len(cols))
+	filteredCols := make([]string, 0, len(cols))
+	for i, c := range cols {
+		if !excluded[strings.ToLower(c)] {
+			include = append(include, i)
+			filteredCols = append(filteredCols, c)
+		}
+	}
+
+	fw, err := zw.Create(table + ".csv")
+	if err != nil {
+		return err
+	}
+
+	cw := csv.NewWriter(fw)
+	if err := cw.Write(filteredCols); err != nil {
+		return err
+	}
+
+	vals := make([]any, len(cols))
+	ptrs := make([]any, len(cols))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+
+	for rows.Next() {
+		if err := rows.Scan(ptrs...); err != nil {
+			return err
+		}
+		row := make([]string, len(include))
+		for j, i := range include {
+			if vals[i] == nil {
+				row[j] = ""
+			} else {
+				row[j] = cellText(vals[i])
+			}
+		}
+		if err := cw.Write(row); err != nil {
+			return err
+		}
+	}
+
+	cw.Flush()
+	return cw.Error()
 }
