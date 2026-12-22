@@ -107,7 +107,7 @@
                     </td>
                     <td class="text-center">
                         <form method="post" action="/part/{{$.Part.ID}}/suppliers/{{.ID}}/delete"
-                              class="m-0" onsubmit="return confirm('Remove this supplier link?')">
+                              class="m-0" data-confirm="Remove this supplier link?">
                             <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                             <button type="submit" class="btn btn-secondary text-danger"
                                     style="padding:2px 8px; font-size:0.8em;">Delete</button>

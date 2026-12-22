@@ -69,3 +69,32 @@ process.stdout.write(JSON.stringify(calls));`, &got)
 		t.Errorf("openNewPartModal calls = %d, want 1", got)
 	}
 }
+
+// Forms that confirm before submitting opt in by data-confirm (#571).
+func TestConfirmSubmit(t *testing.T) {
+	for path, want := range map[string]string{
+		"templates/parts/mfg_parts.html":     `data-confirm="Remove this manufacturer part?"`,
+		"templates/parts/part_pricing.html":  `data-confirm="Permanently delete this price?"`,
+		"templates/parts/part_sourcing.html": `data-confirm="Remove this supplier link?"`,
+		"templates/shared/layout.html":       `src="/static/shared/confirm.js?v={{.AppVersion}}"`,
+	} {
+		requireTemplate(t, path, want)
+	}
+	var got struct {
+		Asked             []string
+		Refused, Accepted bool
+		Plain             bool
+	}
+	runStaticJS(t, partsJSPrelude, []string{"static/shared/confirm.js"}, `
+var asked = [], answer = false;
+globalThis.confirm = function (m) { asked.push(m); return answer; };
+function submit(dataset) { var e = ev({dataset: dataset}); fire('submit', e); return e.defaultPrevented; }
+var refused = submit({confirm: 'Sure?'});
+answer = true;
+var accepted = submit({confirm: 'Sure?'});
+var plain = submit({});
+process.stdout.write(JSON.stringify({Asked: asked, Refused: refused, Accepted: accepted, Plain: plain}));`, &got)
+	if len(got.Asked) != 2 || got.Asked[0] != "Sure?" || !got.Refused || got.Accepted || got.Plain {
+		t.Errorf("confirm on submit: %+v", got)
+	}
+}
