@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.172] - 2026-12-21
+### Changed
+- Three single-purpose supplier reads are one `GetSupplierBasic` query ([#583](https://github.com/Jolls/arx/issues/583))
+- `company_attachment.supplier_id` is an enforced, indexed foreign key. The migration is not breaking; it stops and lists the ids if orphan rows exist ([#583](https://github.com/Jolls/arx/issues/583))
+- `SQL/SCHEMA.md` lists the grandfathered naming exceptions and the naming rule for new constraints ([#583](https://github.com/Jolls/arx/issues/583))
+
 ## [0.8.171] - 2026-12-21
 ### Changed
 - The DB wrappers log and time statements through one `loggedDB` type; debug output is unchanged ([#581](https://github.com/Jolls/arx/issues/581))
