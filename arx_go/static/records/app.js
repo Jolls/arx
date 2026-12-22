@@ -216,9 +216,8 @@ document.addEventListener('change', function (e) { updatePF(e.target) })
   // Preserves any currently-selected value across reloads.
   function loadNamedQuery(wrap, resolvedSpec) {
     var inputName  = wrap.dataset.inputName
-    // On reload, keep whatever value the user has already selected.
-    var existingHidden = wrap.querySelector('input[type="hidden"]')
-    var currentVal = existingHidden ? existingHidden.value : (wrap.dataset.currentVal || '')
+    var load = wrap.pickerLoad = (wrap.pickerLoad || 0) + 1 // drops a response that arrives after a newer load
+    function valueInput() { return wrap.querySelector('[name="' + inputName + '"]') }
 
     fetch('/api/named-query?spec=' + encodeURIComponent(resolvedSpec))
       .then(function (r) {
@@ -226,6 +225,10 @@ document.addEventListener('change', function (e) { updatePF(e.target) })
         return r.json()
       })
       .then(function (data) {
+        if (load !== wrap.pickerLoad) return
+        // On reload, keep whatever value the user has already selected, also while the fetch ran.
+        var existing = valueInput()
+        var currentVal = existing ? existing.value : (wrap.dataset.currentVal || '')
         var rows   = data.rows || []
         var inList = rows.some(function (r) { return r.value === currentVal })
 
@@ -412,10 +415,13 @@ document.addEventListener('change', function (e) { updatePF(e.target) })
         scheduleResolve()
       })
       .catch(function (err) {
+        if (load !== wrap.pickerLoad) return
         var msg = document.createElement('span')
         msg.className = 'text-danger small'
         msg.textContent = String(err && err.message ? err.message : err)
+        var existing = valueInput() // stays in the form, so saving doesn't skip the step (#611)
         wrap.innerHTML = ''
+        if (existing) wrap.appendChild(existing)
         wrap.appendChild(msg)
       })
   }
@@ -438,6 +444,20 @@ document.addEventListener('change', function (e) { updatePF(e.target) })
   }
   document.addEventListener('input', onResultChange)
   document.addEventListener('change', onResultChange)
+  // The user restored a saved draft (record_edit.js): bring everything derived from the values up to date (#611).
+  document.addEventListener('draft:restored', function () {
+    seq++ // drop a response to the values from before the restore
+    // As on page load, a restored value that differs from its default is a manual override.
+    document.querySelectorAll('#edit-form input[data-formula]').forEach(function (input) {
+      delete input.dataset.seen
+      delete input.dataset.override
+    })
+    document.querySelectorAll('[data-pf-target]').forEach(updatePF)
+    document.querySelectorAll('[data-query-spec]').forEach(function (wrap) {
+      loadNamedQuery(wrap, wrap.dataset.querySpec)
+    })
+    scheduleResolve()
+  })
   // Double-click a locked default to override it; double-click an overridden one to revert (#133).
   document.addEventListener('dblclick', function (e) {
     var input = e.target
