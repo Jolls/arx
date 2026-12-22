@@ -173,6 +173,62 @@ process.stdout.write(JSON.stringify(out));`, &got)
 	}
 }
 
+// loadInOrder is JS that runs static files one at a time, as a page's script tags do. runStaticJS joins its files
+// into one script, which hoists a later file's functions above an earlier file's code.
+func loadInOrder(t *testing.T, files ...string) string {
+	t.Helper()
+	var srcs []string
+	for _, f := range files {
+		srcs = append(srcs, readStatic(t, f))
+	}
+	b, err := json.Marshal(srcs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b) + ".forEach(function (src) { require('vm').runInThisContext(src); });\n"
+}
+
+// Clicking the header's select-all box selects every filtered row and doesn't sort the table (#603). The click
+// reaches the header's sort listener before the box's change event, as in a browser.
+func TestSelectAllHeaderClick(t *testing.T) {
+	var got struct {
+		Checked, SortedByBox, SortedByName bool
+		Count                              int
+	}
+	runStaticJS(t, recordsJSPrelude+`
+globalThis.fetch = function () { return Promise.resolve({ok: true, json: function () { return Promise.resolve([{id: 7001, sn: 'a'}, {id: 7010, sn: 'b'}]); }}); };
+globalThis.escHtml = String;
+console.log = function () {}; // list.js logs timings to stdout
+globalThis.location = {pathname: '/', search: '', hash: ''};
+var boxes = [];
+var tbody = {querySelectorAll: function () { return []; },
+  set innerHTML(h) { boxes = (h.match(/value="\d+"/g) || []).map(function (v) { return {value: v.slice(7, -1), checked: false}; }); }};
+var ths = [liveEl(null), liveEl(null)];
+var table = liveEl('records-table', {dataset: {rowsUrl: '/api/forms/6001/records/rows'}, querySelector: function () { return tbody; },
+  querySelectorAll: function (s) { return s === '.row-select' ? boxes : ths; }});
+liveEl('status-filter', {value: 'wip'});
+var all = fakeEl('select-all', {id: 'select-all', checked: false, closest: function (s) { return s === 'input' ? all : null; }}), count = fakeEl(null);
+document.querySelector = function (s) {
+  return s === '[data-record-select]' || s === 'table[data-rows-url]' ? table : s === 'tr.filter-row' ? {} : null;
+};
+document.querySelectorAll = function (s) { return s === '.selected-count' ? [count] : []; };
+`, nil, loadInOrder(t, "static/records/bulk_lock.js", "static/shared/list.js", "static/shared/columns.js")+`
+loadListRows(); await flush();
+all.checked = true;
+ths[0].emit('click', {target: all});
+var out = {SortedByBox: sortCol !== null};
+table.emit('change', {target: all});
+out.Checked = all.checked && boxes.length === 2 && boxes.every(function (b) { return b.checked; });
+out.Count = Number(count.textContent);
+ths[1].emit('click', {target: {closest: function () { return null; }}});
+out.SortedByName = sortCol === 1;
+process.stdout.write(JSON.stringify(out));`, &got)
+
+	if !got.Checked || got.Count != 2 || got.SortedByBox || !got.SortedByName {
+		t.Errorf("select all: %+v", got)
+	}
+}
+
 // recordEditDOM fakes the edit form, the build panel and localStorage holding a saved draft.
 const recordEditDOM = `
 var store = {'arx-record-draft-7001': '{"_saved":"2026-01-02T03:04:05Z","result_6101":"9"}'}, intervals = [], banner = null, removed = 0;
@@ -237,9 +293,89 @@ process.stdout.write(JSON.stringify(out));`, &got)
 		Banner      bool
 	}
 	runStaticJS(t, recordsJSPrelude+`globalThis.location = {search: '?built=1'};`+recordEditDOM, []string{"static/records/record_edit.js"}, `
+fire('DOMContentLoaded');
 process.stdout.write(JSON.stringify({Value: result.value, Note: indicator.textContent, Banner: !!banner}));`, &auto)
 	if auto.Value != "9" || auto.Note != "Restored your in-progress results" || auto.Banner {
 		t.Errorf("?built=1: %+v", auto)
+	}
+}
+
+// attachStepDOM puts an attach step ahead of result_6101 in the saved draft (#604, #606).
+const attachStepDOM = `
+var preview = fakeEl(null, {addEventListener: function () {}, querySelector: function () { return null; }});
+var pdfHref = {setAttribute: function () {}}, pdf = fakeEl(null, {querySelector: function () { return pdfHref; }});
+preview.classList.add('d-none'); pdf.classList.add('d-none');
+var cell = {dataset: {resultInput: 'result_6100', partNumber: 'PN'}, querySelector: function (s) {
+  return s === '[data-attach-preview]' ? preview : s === '[data-attach-pdf-link]' ? pdf : null; }};
+var attach = field('result_6100', '');
+attach.parentElement = {querySelector: function () { return cell; }};
+var picker = {dataset: {currentVal: ''}}, baseQuery = document.querySelector;
+document.querySelector = function (s) {
+  return s === '#edit-form [name="result_6100"]' ? attach : s === '[data-query-spec][data-input-name="result_6101"]' ? picker : baseQuery(s);
+};
+function setDraft(file) { store['arx-record-draft-7001'] = JSON.stringify({_saved: '2026-01-02T03:04:05Z', result_6100: file, result_6101: '9'}); }
+`
+
+// recordEditFiles are the edit page's scripts in page order; img-hover.js comes later, from the layout.
+var recordEditFiles = []string{"static/records/record_edit.js", "static/shared/clipboard_paste.js",
+	"static/records/paste_result_image.js", "static/shared/img-hover.js"}
+
+// The ?built=1 restore fills the fields after an attach step and keeps the draft; only an unreadable draft is
+// dropped (#604).
+func TestRecordEditAutoRestoreWithAttachStep(t *testing.T) {
+	pageScripts := loadInOrder(t, recordEditFiles...) + "fire('DOMContentLoaded');"
+	var got struct {
+		Attach, Result     string
+		Picker             string // app.js builds a query step's picker from this
+		Kept, PreviewShown bool
+	}
+	runStaticJS(t, recordsJSPrelude+`globalThis.location = {search: '?built=1'};`+recordEditDOM+attachStepDOM, nil, `
+setDraft('a.png');
+`+pageScripts+`
+process.stdout.write(JSON.stringify({Attach: attach.value, Result: result.value, Picker: picker.dataset.currentVal, Kept: !!store['arx-record-draft-7001'], PreviewShown: visible(preview)}));`, &got)
+	if got.Attach != "a.png" || got.Result != "9" || got.Picker != "9" || !got.Kept || !got.PreviewShown {
+		t.Errorf("restore: %+v", got)
+	}
+
+	var dropped bool
+	runStaticJS(t, recordsJSPrelude+`globalThis.location = {search: '?built=1'};`+recordEditDOM+attachStepDOM, nil, `
+store['arx-record-draft-7001'] = '{bad';
+`+pageScripts+`
+process.stdout.write(JSON.stringify(!store['arx-record-draft-7001']));`, &dropped)
+	if !dropped {
+		t.Error("unreadable draft kept")
+	}
+}
+
+// Autosave leaves the stored draft alone until Restore or Discard is clicked (#605).
+func TestRecordEditAutosaveWaitsForBanner(t *testing.T) {
+	var got struct {
+		Waiting, After, Note string
+	}
+	runStaticJS(t, recordsJSPrelude+`globalThis.location = {search: ''};`+recordEditDOM+`
+form.insertAdjacentElement = function (p, b) { els[b.id] = b; b.remove = function () { delete els[b.id]; }; };
+`, []string{"static/records/record_edit.js"}, `
+intervals[0].fn();
+var out = {Waiting: JSON.parse(store['arx-record-draft-7001']).result_6101, Note: indicator.textContent};
+discard.emit('click', {}); intervals[0].fn();
+out.After = JSON.parse(store['arx-record-draft-7001']).result_6101;
+process.stdout.write(JSON.stringify(out));`, &got)
+	if got.Waiting != "9" || got.After != "5" || !strings.Contains(got.Note, "Autosave paused") {
+		t.Errorf("autosave: %+v", got)
+	}
+}
+
+// An attach step restored empty shows neither link; a file shows the one for its type (#606).
+func TestRestoredAttachLinks(t *testing.T) {
+	var got []string
+	runStaticJS(t, recordsJSPrelude+recordEditDOM+attachStepDOM, recordEditFiles[1:], `
+var out = ['', 'a.png', 'a.pdf', ''].map(function (f) {
+  applyPastedResultImage(cell, f);
+  return [visible(preview) && 'image', visible(pdf) && 'pdf'].filter(Boolean).join('+');
+});
+process.stdout.write(JSON.stringify(out));`, &got)
+	if strings.Join(got, "|") != "|image|pdf|" {
+		t.Errorf("links: %q", got)
 	}
 }
 
