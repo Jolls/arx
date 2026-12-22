@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.182] - 2026-12-22
+### Removed
+- The one-off `cmd/backfill_attachment_hash` command, now that every ArxProd attachment has a hash ([#505](https://github.com/Jolls/arx/issues/505))
+
 ## [0.8.181] - 2026-12-22
 ### Fixed
 - New steps in the form definition editor can be given the P/F type `comment` ([#607](https://github.com/Jolls/arx/issues/607))
