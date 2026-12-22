@@ -1,8 +1,14 @@
 package main
 
 import (
+	"encoding/json"
+	"html/template"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"arx/internal/parts"
 )
 
 // requireTemplate fails for each want missing from the template source at path.
@@ -196,4 +202,80 @@ process.stdout.write(JSON.stringify({Name: n.names[0].name, Item: String((n.inpu
 	if !strings.Contains(got.Spinner, "spinner-border") || !strings.Contains(got.Spinner, "Running…") {
 		t.Errorf("spinner: %q", got.Spinner)
 	}
+}
+
+// pageData returns the decoded <script type="application/json" id="page-data"> block of out.
+func pageData(t *testing.T, out string) map[string]any {
+	t.Helper()
+	m := regexp.MustCompile(`(?s)<script type="application/json" id="page-data">(.*?)</script>`).FindAllStringSubmatch(out, -1)
+	if len(m) != 1 {
+		t.Fatalf("page-data blocks = %d, want 1", len(m))
+	}
+	var v map[string]any
+	if err := json.Unmarshal([]byte(m[0][1]), &v); err != nil {
+		t.Fatalf("page-data %q: %v", m[0][1], err)
+	}
+	return v
+}
+
+// attachmentsDOM fakes the attachments page's root, page-data and Add form.
+const attachmentsDOM = `
+var root = fakeEl(null, {dataset: {partId: '9', csrfToken: 'tok9'}});
+document.querySelector = function (s) { return s === '[data-part-attachments]' ? root : null; };
+fakeEl('page-data', {textContent: '{"categories":["Photo","A \\"<&\\" B"]}'});
+function node(tag) { return {tag: tag, style: {}, kids: [], appendChild: function (c) { this.kids.push(c); }}; }
+document.createElement = node;
+var upload = fakeEl('upload_file', {files: [{name: 'a.png'}, {name: 'b.png'}], dataset: {attBrowse: 'add'}});
+var list = fakeEl('browse-multi-list', node('div'));
+var file = fakeEl('FILFileName'), note = fakeEl('browse-note'), clear = fakeEl('browse-clear'), row = fakeEl('category-row');
+var cat = fakeEl('add_category', {value: 'Photo'}), btn = fakeEl('paste-clipboard-btn', {disabled: true});
+`
+
+// The attachments script takes the part id and token from data-*, categories from page-data (#571).
+func TestAttachmentsScript(t *testing.T) {
+	var got struct {
+		PartID, Token, FileName, Row, Cleared string
+		PasteEnabled, Prevented               bool
+		Selects                               int
+		Options                               []string
+	}
+	runStaticJS(t, partsJSPrelude+attachmentsDOM, []string{"static/parts/attachments.js"}, `
+updatePasteButtonState('add');
+fire('change', ev({closest: function (s) { return s === '[data-att-browse]' ? upload : null; }}));
+var rows = list.kids.slice(1);
+var out = {PartID: String(globalThis.PASTE_ATTACHMENT_PART_ID), Token: globalThis.PASTE_ATTACHMENT_CSRF_TOKEN,
+  PasteEnabled: !btn.disabled, Selects: rows.length, FileName: file.value, Row: row.style.display,
+  Options: rows.length ? rows[0].kids[1].kids.map(function (o) { return o.value; }) : []};
+var e = click('[data-att-clear]', {dataset: {attClear: 'add'}});
+out.Prevented = e.defaultPrevented; out.Cleared = file.value + '|' + row.style.display;
+process.stdout.write(JSON.stringify(out));`, &got)
+
+	if got.PartID != "9" || got.Token != "tok9" || !got.PasteEnabled {
+		t.Errorf("globals/paste button: %+v", got)
+	}
+	if got.Selects != 2 || got.FileName != "2 files selected" || got.Row != "none" ||
+		strings.Join(got.Options, "|") != `|Photo|A "<&" B` {
+		t.Errorf("multi-file selection: %+v", got)
+	}
+	if !got.Prevented || got.Cleared != "|" {
+		t.Errorf("clear: %+v", got)
+	}
+}
+
+// The attachments page declares its hooks and valid page-data, with and without categories (#571).
+func TestAttachmentsPageHooks(t *testing.T) {
+	for name, cats := range map[string]template.JS{"categories": `["Photo","A \u003c\u0026\" B"]`, "none": `null`} {
+		out := executeKeyed(t, "layout:parts/part_attachments.html", "layout", coreLayoutFakeData(map[string]any{
+			"ActiveTab": "parts", "ActiveDetailTab": "attachments", "CSRFToken": `a"<b`, "Part": parts.Part{ID: 3005},
+			"AttachmentCategoriesJSON": cats, "UserLoc": time.UTC, "TypeOptions": []string{}}))
+		requireContains(t, name, out, `data-part-attachments data-part-id="3005" data-csrf-token="a&#34;&lt;b"`, `data-att-browse="add"`,
+			`data-att-clear="add"`, `src="/static/parts/attachments.js?v=`)
+		if _, ok := pageData(t, out)["categories"]; !ok {
+			t.Errorf("%s: page-data has no categories", name)
+		}
+		if strings.Index(out, "parts/attachments.js") > strings.Index(out, "parts/paste_attachment.js") {
+			t.Errorf("%s: attachments.js must load before paste_attachment.js", name)
+		}
+	}
+	requireTemplate(t, "templates/parts/part_attachments.html", `data-att-browse="edit"`, `data-att-clear="edit"`)
 }
