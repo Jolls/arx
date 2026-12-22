@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.176] - 2026-12-21
+### Changed
+- The vendor edit page's script moved out of the template into `static/suppliers`, a What's New page script that never ran is removed, and the lint test now covers `templates/settings` and `templates/suppliers` ([#571](https://github.com/Jolls/arx/issues/571))
+
 ## [0.8.175] - 2026-12-21
 ### Changed
 - The test record pages' scripts and inline event handlers moved out of the templates into `static/records`, and the lint test now covers `templates/records` ([#571](https://github.com/Jolls/arx/issues/571))
