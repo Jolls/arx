@@ -202,7 +202,7 @@
         {{if .POItems}}
         {{if $canReceive}}<form method="POST" action="/po/{{.PO.Number}}/receive">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">{{end}}
-        <div class="table-wrapper mt-2">
+        <div class="table-responsive mt-2">
             <table id="po-line-items-table" class="table table-bordered table-hover table-sm">
                 <thead class="table-dark">
                     <tr>
@@ -289,7 +289,7 @@
     {{if .Receipts}}
     <div class="detail-section">
         <h3>Receipts</h3>
-        <div class="table-wrapper mt-2">
+        <div class="table-responsive mt-2">
             <table class="table table-bordered table-sm">
                 <thead class="table-dark">
                     <tr>
@@ -330,7 +330,7 @@
     {{if .History}}
     <div class="detail-section">
         <h3>PO History</h3>
-        <div class="table-wrapper mt-2">
+        <div class="table-responsive mt-2">
             <table class="table table-sm table-bordered table-hover">
                 <thead class="table-dark">
                     <tr><th style="width:160px;">When</th><th style="width:240px;">Event</th><th style="width:180px;">By</th><th>Note</th></tr>

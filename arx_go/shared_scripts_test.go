@@ -65,25 +65,30 @@ process.stdout.write(JSON.stringify({Stopped: stopped, Tooltips: tooltips, Popov
 
 // The What's New banner shows until its version is dismissed (#571).
 func TestWhatsNewScript(t *testing.T) {
-	for _, c := range []struct{ version, seen, shown string }{
-		{"1.2.3", "null", "flex important"},
-		{"1.2.3", "'1.2.2'", "flex important"},
-		{"1.2.3", "'1.2.3'", ""},
-		{"", "null", ""},
+	for _, c := range []struct {
+		version, seen string
+		shown         bool
+	}{
+		{"1.2.3", "null", true},
+		{"1.2.3", "'1.2.2'", true},
+		{"1.2.3", "'1.2.3'", false},
+		{"", "null", false},
 	} {
-		var got struct{ Shown, Stored, Hidden string }
+		var got struct {
+			Shown, Hidden bool
+			Stored        string
+		}
 		runStaticJS(t, pasteJSPrelude+`
 var store = {whats_new_seen: `+c.seen+`};
 globalThis.localStorage = {getItem: function (k) { return store[k]; }, setItem: function (k, v) { store[k] = v; }};
-var display = '';
-fakeEl('whats-new-banner', {dataset: {whatsNew: '`+c.version+`'},
-  style: {setProperty: function (p, v, pr) { display = v + ' ' + pr; }}});
+var banner = fakeEl('whats-new-banner', {dataset: {whatsNew: '`+c.version+`'}});
+banner.classList.add('d-none');
 `, []string{"static/shared/whats-new.js"}, `
-var shown = display;
+var shown = visible(banner);
 fire('click', {target: {closest: function () { return null; }}});
 fire('click', {target: {closest: function (s) { return s === '[data-whats-new-dismiss]' ? {} : null; }}});
-process.stdout.write(JSON.stringify({Shown: shown, Stored: String(store.whats_new_seen), Hidden: display}));`, &got)
-		if got.Shown != c.shown || got.Stored != c.version || got.Hidden != "none important" {
+process.stdout.write(JSON.stringify({Shown: shown, Stored: String(store.whats_new_seen), Hidden: !visible(banner)}));`, &got)
+		if got.Shown != c.shown || got.Stored != c.version || !got.Hidden {
 			t.Errorf("version %q seen %s: %+v", c.version, c.seen, got)
 		}
 	}

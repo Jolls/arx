@@ -35,7 +35,7 @@
     {{/* ── Ancestry (consumed into this lot) ──────────────────── */}}
     <h6>Source lots <span class="text-muted small fw-normal">(components consumed into this lot, traced back to raw vendor lots)</span></h6>
     {{if .Ancestors}}
-    <div class="table-wrapper mb-4">
+    <div class="table-responsive mb-4">
         <table class="table table-bordered table-sm">
             <thead class="table-light">
                 <tr>
@@ -74,7 +74,7 @@
     {{/* ── Descendants (this lot consumed into) ───────────────── */}}
     <h6>Downstream lots <span class="text-muted small fw-normal">(assemblies this lot was consumed into)</span></h6>
     {{if .Descendants}}
-    <div class="table-wrapper">
+    <div class="table-responsive">
         <table class="table table-bordered table-sm">
             <thead class="table-light">
                 <tr>
@@ -112,7 +112,7 @@
     {{/* ── Units in this lot ──────────────────────────────────── */}}
     <h6 class="mt-4">Units <span class="text-muted small fw-normal">(serialized units that live in this lot)</span></h6>
     {{if .Units}}
-    <div class="table-wrapper">
+    <div class="table-responsive">
         <table class="table table-bordered table-sm">
             <thead class="table-light">
                 <tr>
@@ -138,7 +138,7 @@
 
     {{/* ── Test records ────────────────────────────────────────── */}}
     <h6 class="mt-4">Test records</h6>
-    <div class="table-wrapper">
+    <div class="table-responsive">
         <table class="table table-bordered table-hover table-sm" id="lot-records-table" data-rows-url="/api/part/{{.Part.ID}}/lots/{{.Lot.ID}}/records/rows">
             <thead>
                 <tr class="table-dark">

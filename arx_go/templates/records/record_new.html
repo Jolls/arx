@@ -25,7 +25,7 @@
 
   <div class="mb-3">
     <label class="form-label fw-semibold" for="serial_number">Serial Number</label>
-    <input type="text" class="form-control font-mono" id="serial_number"
+    <input type="text" class="form-control font-monospace" id="serial_number"
            name="serial_number" value="{{.NextSN}}" required autocomplete="off" data-typeahead="local"
            data-prefix="{{.Form.SerialPrefix}}" data-pad="{{.Form.SerialPad}}">
     <input type="hidden" name="suggested_serial_number" value="{{.NextSN}}">

@@ -19,7 +19,7 @@ function fetchJSON(url) {
 }
 
 // Dropdown menus (e.g. row-action kebabs) default to Popper's 'absolute'
-// strategy, which is clipped by any scrollable ancestor — .table-wrapper's
+// strategy, which is clipped by any scrollable ancestor — .table-responsive's
 // overflow-x:auto clips rows near the bottom of a table. 'fixed' strategy
 // positions relative to the viewport instead, escaping that clipping.
 function useFixedDropdownStrategy(root = document) {

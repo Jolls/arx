@@ -7,7 +7,7 @@
 
     {{/* ── MPN list ──────────────────────────────────────────── */}}
     {{if .MfgParts}}
-    <div class="table-wrapper">
+    <div class="table-responsive">
         <table class="table table-bordered table-hover table-sm">
             <thead class="table-dark">
                 <tr>
@@ -22,7 +22,7 @@
                 {{range .MfgParts}}
                 <tr>
                     <td><a href="/supplier/{{.MfgID}}">{{.MfgName}}</a></td>
-                    <td style="font-family:monospace;">{{.MfgPartNumber}}</td>
+                    <td class="font-monospace">{{.MfgPartNumber}}</td>
                     <td>{{.Description}}</td>
                     <td style="text-align:center;">
                         <a href="/part/{{$.Part.ID}}/mfg-parts/{{.ID}}/edit#edit-form"

@@ -31,7 +31,7 @@
 {{if and (isLocalFile .) (isImage (fileBaseName .))}}
     <span class="img-hover-wrap" data-src="{{localFileURL .}}">
         {{template "attachment_anchor" dict "File" . "Scope" "part"}}
-        <span class="img-hover-preview"><img alt="preview"></span>
+        <span class="img-hover-preview hover-preview-box"><img alt="preview"></span>
     </span>
 {{else}}
     {{template "attachment_anchor" dict "File" . "Scope" "part" "TextClass" "font-monospace"}}

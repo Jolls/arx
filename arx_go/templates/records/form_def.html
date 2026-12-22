@@ -147,13 +147,13 @@
       <td data-col="col-type" class="text-muted small">{{.Type}}</td>
       <td data-col="col-param" data-field="parameter">{{.Parameter}}{{if .Archived}} <span class="badge bg-secondary">archived</span>{{end}}</td>
       <td data-col="col-spec">{{.Specification}}</td>
-      <td data-col="col-nom" class="font-mono" data-field="spec_nom">{{.SpecNom}}</td>
-      <td data-col="col-min" class="font-mono" data-field="spec_min">{{.SpecMin}}</td>
-      <td data-col="col-max" class="font-mono" data-field="spec_max">{{.SpecMax}}</td>
+      <td data-col="col-nom" class="font-monospace" data-field="spec_nom">{{.SpecNom}}</td>
+      <td data-col="col-min" class="font-monospace" data-field="spec_min">{{.SpecMin}}</td>
+      <td data-col="col-max" class="font-monospace" data-field="spec_max">{{.SpecMax}}</td>
       <td data-col="col-units" data-field="spec_units">{{.SpecUnits}}</td>
       <td data-col="col-pftype" data-field="pf_type">{{.PFType}}</td>
-      <td data-col="col-default" class="font-mono" data-field="default_result">{{.DefaultResult}}</td>
-      <td data-col="col-hide" class="text-center">{{if .HideFormula}}{{if eq .HideFormula "HIDE"}}<i class="bi bi-eye-slash text-muted"></i>{{else}}<span class="font-mono small text-muted" title="hide: {{.HideFormula}}">{{.HideFormula}}</span>{{end}}{{end}}</td>
+      <td data-col="col-default" class="font-monospace" data-field="default_result">{{.DefaultResult}}</td>
+      <td data-col="col-hide" class="text-center">{{if .HideFormula}}{{if eq .HideFormula "HIDE"}}<i class="bi bi-eye-slash text-muted"></i>{{else}}<span class="font-monospace small text-muted" title="hide: {{.HideFormula}}">{{.HideFormula}}</span>{{end}}{{end}}</td>
       <td data-col="col-cat" class="small text-muted">{{.Category}}</td>
       <td data-col="col-sheet" class="small text-muted">{{.SheetName}}</td>
       <td data-col="col-instr" class="small text-muted">{{.InstrumentTypes}}</td>

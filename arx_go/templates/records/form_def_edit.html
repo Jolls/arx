@@ -141,7 +141,7 @@
     <div class="col">
       <label class="form-label fw-semibold" for="serial_prefix">Serial Prefix</label>
       <input type="hidden" name="original_serial_prefix" value="{{.Form.SerialPrefix}}">
-      <input type="text" class="form-control form-control-sm font-mono" id="serial_prefix"
+      <input type="text" class="form-control form-control-sm font-monospace" id="serial_prefix"
              name="serial_prefix" value="{{.Form.SerialPrefix}}" maxlength="50" placeholder="e.g. SK-">
       <div class="form-text">Start of the suggested serial number. Empty = bare number.</div>
     </div>
@@ -166,7 +166,7 @@
       <span class="fw-semibold">Preview step <span data-preview-id></span></span>
       <input type="number" class="form-control form-control-sm" style="max-width:10rem" data-preview-record
              placeholder="Newest record" title="Sample record # (blank = this form's newest record)">
-      <input type="text" class="form-control form-control-sm font-mono" style="max-width:22rem" data-preview-values
+      <input type="text" class="form-control form-control-sm font-monospace" style="max-width:22rem" data-preview-values
              placeholder="Sample results, e.g. 15=4.9, 16=OK" title="Override results by step ID">
       <button type="button" class="btn btn-sm btn-secondary" data-preview-refresh><i class="bi bi-arrow-clockwise"></i> Refresh</button>
       <button type="button" class="btn-close ms-auto" data-preview-close aria-label="Close"></button>
@@ -223,7 +223,7 @@
           </td>
           <td>
             <input type="hidden" name="original_hide_{{.ID}}" value="{{.HideFormula}}">
-            <input type="text" class="form-control form-control-sm font-mono" name="hide_{{.ID}}"
+            <input type="text" class="form-control form-control-sm font-monospace" name="hide_{{.ID}}"
                    value="{{.HideFormula}}" data-original="{{.HideFormula}}">
           </td>
           <td colspan="5"></td>
@@ -266,9 +266,9 @@
           </td>
           <td><input type="text" class="form-control form-control-sm" name="parameter_{{.ID}}" value="{{.Parameter}}" data-original="{{.Parameter}}"></td>
           <td><input type="text" class="form-control form-control-sm" name="specification_{{.ID}}" value="{{.Specification}}" data-original="{{.Specification}}"></td>
-          <td><input type="text" class="form-control form-control-sm font-mono" name="spec_nom_{{.ID}}" value="{{.SpecNom}}" data-original="{{.SpecNom}}"></td>
-          <td><input type="text" class="form-control form-control-sm font-mono" name="spec_min_{{.ID}}" value="{{.SpecMin}}" data-original="{{.SpecMin}}"></td>
-          <td><input type="text" class="form-control form-control-sm font-mono" name="spec_max_{{.ID}}" value="{{.SpecMax}}" data-original="{{.SpecMax}}"></td>
+          <td><input type="text" class="form-control form-control-sm font-monospace" name="spec_nom_{{.ID}}" value="{{.SpecNom}}" data-original="{{.SpecNom}}"></td>
+          <td><input type="text" class="form-control form-control-sm font-monospace" name="spec_min_{{.ID}}" value="{{.SpecMin}}" data-original="{{.SpecMin}}"></td>
+          <td><input type="text" class="form-control form-control-sm font-monospace" name="spec_max_{{.ID}}" value="{{.SpecMax}}" data-original="{{.SpecMax}}"></td>
           <td><input type="text" class="form-control form-control-sm" name="spec_units_{{.ID}}" value="{{.SpecUnits}}" data-original="{{.SpecUnits}}"></td>
           <td>
             <select class="form-select form-select-sm" name="pf_type_{{.ID}}"
@@ -280,15 +280,15 @@
               <option value="attach"{{if eq .PFType "attach"}} selected{{end}}>attach</option>
             </select>
           </td>
-          <td><input type="text" class="form-control form-control-sm font-mono" name="default_result_{{.ID}}" value="{{.DefaultResult}}" data-original="{{.DefaultResult}}"></td>
+          <td><input type="text" class="form-control form-control-sm font-monospace" name="default_result_{{.ID}}" value="{{.DefaultResult}}" data-original="{{.DefaultResult}}"></td>
           <td>
-            <input type="text" class="form-control form-control-sm font-mono" name="hide_{{.ID}}"
+            <input type="text" class="form-control form-control-sm font-monospace" name="hide_{{.ID}}"
                    value="{{.HideFormula}}" data-original="{{.HideFormula}}">
           </td>
           <td><input type="text" class="form-control form-control-sm" name="category_{{.ID}}" value="{{.Category}}" data-original="{{.Category}}"></td>
           <td><input type="text" class="form-control form-control-sm" name="sheet_name_{{.ID}}" value="{{.SheetName}}" data-original="{{.SheetName}}"></td>
           <td><input type="text" class="form-control form-control-sm" name="instrument_types_{{.ID}}" value="{{.InstrumentTypes}}" data-original="{{.InstrumentTypes}}"></td>
-          <td><input type="text" class="form-control form-control-sm font-mono" name="format_{{.ID}}" value="{{.Format}}" data-original="{{.Format}}" placeholder="e.g. 0.00"></td>
+          <td><input type="text" class="form-control form-control-sm font-monospace" name="format_{{.ID}}" value="{{.Format}}" data-original="{{.Format}}" placeholder="e.g. 0.00"></td>
           <td><input type="text" class="form-control form-control-sm" name="comment_{{.ID}}" value="{{.StepComment}}" data-original="{{.StepComment}}"></td>
           <td class="text-center">
             {{if .Archived}}
@@ -332,9 +332,9 @@
     </td>
     <td><input type="text" class="form-control form-control-sm" name="new_row[IDX][parameter]" placeholder="Parameter"></td>
     <td><input type="text" class="form-control form-control-sm" name="new_row[IDX][specification]"></td>
-    <td><input type="text" class="form-control form-control-sm font-mono" name="new_row[IDX][spec_nom]"></td>
-    <td><input type="text" class="form-control form-control-sm font-mono" name="new_row[IDX][spec_min]"></td>
-    <td><input type="text" class="form-control form-control-sm font-mono" name="new_row[IDX][spec_max]"></td>
+    <td><input type="text" class="form-control form-control-sm font-monospace" name="new_row[IDX][spec_nom]"></td>
+    <td><input type="text" class="form-control form-control-sm font-monospace" name="new_row[IDX][spec_min]"></td>
+    <td><input type="text" class="form-control form-control-sm font-monospace" name="new_row[IDX][spec_max]"></td>
     <td><input type="text" class="form-control form-control-sm" name="new_row[IDX][spec_units]"></td>
     <td>
       <select class="form-select form-select-sm" name="new_row[IDX][pf_type]">
@@ -344,12 +344,12 @@
         <option value="attach">attach</option>
       </select>
     </td>
-    <td><input type="text" class="form-control form-control-sm font-mono" name="new_row[IDX][default_result]"></td>
-    <td><input type="text" class="form-control form-control-sm font-mono" name="new_row[IDX][hide]"></td>
+    <td><input type="text" class="form-control form-control-sm font-monospace" name="new_row[IDX][default_result]"></td>
+    <td><input type="text" class="form-control form-control-sm font-monospace" name="new_row[IDX][hide]"></td>
     <td><input type="text" class="form-control form-control-sm" name="new_row[IDX][category]"></td>
     <td><input type="text" class="form-control form-control-sm" name="new_row[IDX][sheet_name]"></td>
     <td><input type="text" class="form-control form-control-sm" name="new_row[IDX][instrument_types]"></td>
-    <td><input type="text" class="form-control form-control-sm font-mono" name="new_row[IDX][format]" placeholder="e.g. 0.00"></td>
+    <td><input type="text" class="form-control form-control-sm font-monospace" name="new_row[IDX][format]" placeholder="e.g. 0.00"></td>
     <td><input type="text" class="form-control form-control-sm" name="new_row[IDX][comment]"></td>
     <td class="text-center text-muted small">&mdash;</td>
   </tr>

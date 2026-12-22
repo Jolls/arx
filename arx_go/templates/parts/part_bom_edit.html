@@ -6,7 +6,7 @@
     <form method="post" action="/part/{{.Part.ID}}/bom">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 
-        <div class="table-wrapper" style="overflow-x:auto; margin-bottom:12px;">
+        <div class="table-responsive mb-3">
             <table class="table table-bordered table-hover table-sm" style="min-width:560px;">
                 <thead class="table-dark">
                     <tr>

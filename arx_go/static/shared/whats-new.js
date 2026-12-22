@@ -3,13 +3,13 @@
     var el = document.getElementById("whats-new-banner");
     var v = el ? el.dataset.whatsNew : "";
     if (v && localStorage.getItem("whats_new_seen") !== v) {
-        el.style.setProperty("display", "flex", "important");
+        el.classList.remove("d-none");
     }
 })();
 function dismissWhatsNew(v) {
     localStorage.setItem("whats_new_seen", v);
     var el = document.getElementById("whats-new-banner");
-    if (el) el.style.setProperty("display", "none", "important");
+    if (el) el.classList.add("d-none");
 }
 document.addEventListener('click', function(e) {
     if (e.target.closest('[data-whats-new-dismiss]')) dismissWhatsNew(document.getElementById('whats-new-banner').dataset.whatsNew);

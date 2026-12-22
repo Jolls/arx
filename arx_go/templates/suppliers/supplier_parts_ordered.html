@@ -3,7 +3,7 @@
 <div class="content">
     {{template "supplier_detail_tabs" .}}
 
-    <div class="table-wrapper">
+    <div class="table-responsive">
         <table class="table table-bordered table-hover table-sm" id="supplier-parts-ordered-table" data-rows-url="/api/supplier/{{.Supplier.ID}}/po-lines/rows" data-empty-message="No purchase order lines found for this vendor.">
             <colgroup>
                 <col><col><col><col><col><col><col><col><col><col>

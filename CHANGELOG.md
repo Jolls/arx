@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.180] - 2026-12-22
+### Changed
+- Bootstrap's `font-monospace`, `table-responsive` and `d-none` replace the app's own copies of those classes, and every list filter has the same look and a screen-reader label ([#582](https://github.com/Jolls/arx/issues/582))
+- The sign-out button, user link and "What's new" banner use Bootstrap classes instead of inline styles ([#582](https://github.com/Jolls/arx/issues/582))
+
 ## [0.8.179] - 2026-12-22
 ### Fixed
 - Restoring a draft on the record edit page updates the P/F badges and query pickers, and keeps manual overrides of default results ([#611](https://github.com/Jolls/arx/issues/611))

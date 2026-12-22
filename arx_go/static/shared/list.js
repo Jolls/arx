@@ -354,7 +354,7 @@ const ROW_BUILDER_PATTERNS = [
                 <td data-col="col-pn">${pn}</td>
                 <td data-col="col-record-date" class="text-nowrap">${escHtml(r.date)}</td>
                 <td data-col="col-result-date" class="text-nowrap small text-muted">${escHtml(r.resultDate)}</td>
-                <td data-col="col-result" class="text-center font-mono">${escHtml(r.result)}</td>
+                <td data-col="col-result" class="text-center font-monospace">${escHtml(r.result)}</td>
                 <td data-col="col-pf" class="text-center">${pf}</td>
                 <td data-col="col-comment">${escHtml(r.comment)}</td>
             </tr>`;
@@ -472,7 +472,7 @@ function initDateFilters() {
     // The date-filter dropdown toggle is created above, after the shared
     // DOMContentLoaded listener that applies Popper's 'fixed' strategy to
     // dropdowns already in the DOM — apply it here too so this toggle isn't
-    // clipped by .table-wrapper's computed overflow-y (#52).
+    // clipped by .table-responsive's computed overflow-y (#52).
     useFixedDropdownStrategy();
 }
 
@@ -719,16 +719,4 @@ document.addEventListener('DOMContentLoaded', () => {
             i.addEventListener('input', () => applyFilters(true));
         });
     document.getElementById('show-inactive')?.addEventListener('change', () => applyFilters(true));
-});
-
-// #258: list-table filter inputs have no visible label, so name each one after
-// its column header for screen readers.
-document.addEventListener('DOMContentLoaded', () => {
-    document.querySelectorAll('tr.filter-row > th > input, tr.filter-row > th > select').forEach(el => {
-        if (el.hasAttribute('aria-label')) return;
-        const th = el.parentElement;
-        const head = th.closest('thead')?.rows[0]?.cells[th.cellIndex];
-        const name = head ? head.textContent.trim().replace(/\s+/g, ' ') : '';
-        el.setAttribute('aria-label', name ? 'Filter ' + name : 'Filter');
-    });
 });

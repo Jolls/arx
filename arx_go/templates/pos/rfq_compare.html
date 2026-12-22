@@ -8,7 +8,7 @@
     {{/* ── Editable comparison grid ───────────────────────────── */}}
     <form method="POST" action="/rfq/{{.Group}}/compare">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-        <div class="table-wrapper" style="overflow-x:auto;">
+        <div class="table-responsive">
             <table class="table table-bordered table-sm align-middle">
                 <thead class="table-dark">
                     <tr>

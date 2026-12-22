@@ -19,11 +19,10 @@
             {{if .CurrentUser}}<form method="get" action="/find" role="search" class="d-none d-sm-flex m-0">
                 <input type="search" name="q" class="form-control form-control-sm" style="width:10rem;" placeholder="Find..." aria-label="Find lot, unit, build, part, PO, company, contact, MPN, supplier PN or PO vendor PN" title="Exact match (not case-sensitive) on: lot number, serial number, part number, PO number, company name, contact name, MPN, supplier PN, or vendor PN on a PO line with no linked part. A number also matches a lot, unit or build ID. No partial matches or wildcards." autocomplete="off">
             </form>
-            <a href="/settings#preferences" class="header-muted d-none d-sm-inline" style="font-size:0.8em; margin-right:4px; text-decoration:none;" title="My Preferences">{{.CurrentUser.DisplayName}}</a>
-            <form method="post" action="/logout" style="display:inline; margin:0;">
+            <a href="/settings#preferences" class="header-muted text-decoration-none me-1 d-none d-sm-inline" title="My Preferences">{{.CurrentUser.DisplayName}}</a>
+            <form method="post" action="/logout" class="d-inline m-0">
                 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-                <button type="submit" class="header-muted" style="background:none; border:none;
-                        font-size:0.78em; cursor:pointer; padding:2px 6px; text-decoration:underline;">Sign out</button>
+                <button type="submit" class="btn btn-link px-1 py-0 header-muted">Sign out</button>
             </form>{{end}}
             <button type="button" class="header-theme-toggle" data-theme-toggle title="Theme: Auto" aria-label="Theme: Auto"><i class="bi bi-circle-half"></i></button>
             <a href="/settings" class="header-settings-link{{if eq .ActiveTab "settings"}} active{{end}}" title="Settings"><i class="bi bi-gear-fill"></i></a>
@@ -46,7 +45,7 @@
         <i class="bi bi-exclamation-triangle-fill me-1"></i>Schema mismatch: {{.SchemaMismatch}} — DB may need migration.
     </div>
     {{end}}
-    <div id="whats-new-banner" class="alert alert-info rounded-0 mb-0 py-2 px-4 d-flex justify-content-between align-items-center" style="display:none !important;" role="alert" data-whats-new="{{.AppVersion}}">
+    <div id="whats-new-banner" class="alert alert-info rounded-0 mb-0 py-2 px-4 d-flex justify-content-between align-items-center d-none" role="alert" data-whats-new="{{.AppVersion}}">
         <span><i class="bi bi-stars me-1"></i>What&#39;s new in Arx &mdash; <a href="/whats-new" class="alert-link">See release notes</a></span>
         <button type="button" class="btn-close btn-sm" data-whats-new-dismiss aria-label="Dismiss"></button>
     </div>
@@ -89,10 +88,10 @@
 {{define "filter_row"}}<tr class="filter-row">
 {{- range .Cols}}
 <th data-col="{{.Key}}"{{if eq .Kind "date"}} data-filter-type="date"{{end}}>
-{{- if eq .Kind "text"}}<input type="text"{{if .Aria}} class="form-control form-control-sm" placeholder="Filter" autocomplete="off" aria-label="{{.Aria}}"{{else}} placeholder=""{{end}}>
+{{- if eq .Kind "text"}}<input type="text" class="form-control form-control-sm" placeholder="Filter" autocomplete="off" aria-label="{{.Aria}}">
 {{- else if eq .Kind "datalist"}}<input type="text" list="{{.ListID}}" class="form-control form-control-sm" placeholder="All" autocomplete="off" aria-label="{{.Aria}}"><datalist id="{{.ListID}}">{{range $.Dyn}}<option value="{{.}}"></option>{{end}}</datalist>
-{{- else if eq .Kind "select"}}<select{{if .ID}} id="{{.ID}}"{{end}} class="form-select form-select-sm"{{if .Aria}} aria-label="{{.Aria}}"{{end}}>{{range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-{{- else if eq .Kind "dynselect"}}<select class="form-select form-select-sm"><option value="">All</option>{{range $.Dyn}}<option value="{{.Code}}">{{.Code}} — {{.Label}}</option>{{end}}</select>
+{{- else if eq .Kind "select"}}<select{{if .ID}} id="{{.ID}}"{{end}} class="form-select form-select-sm" aria-label="{{.Aria}}">{{range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+{{- else if eq .Kind "dynselect"}}<select class="form-select form-select-sm" aria-label="{{.Aria}}"><option value="">All</option>{{range $.Dyn}}<option value="{{.Code}}">{{.Code}} — {{.Label}}</option>{{end}}</select>
 {{- end}}</th>
 {{- end}}</tr>{{end}}
 

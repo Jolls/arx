@@ -4,7 +4,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <h4>
     {{if .Record.PartID}}<a href="/part/{{.Record.PartID}}">{{.Record.SubjectPartNumber}}</a>{{else}}{{.Record.SubjectPartNumber}}{{end}}
-    &mdash; SN: {{if and .Record.UnitID .Record.PartID}}{{/* New tab: this page holds an in-progress test session. */}}<a href="/part/{{.Record.PartID}}/units/{{.Record.UnitID}}" target="_blank" class="font-mono">{{.Record.SerialNumber}}</a>{{else}}<span class="font-mono">{{.Record.SerialNumber}}</span>{{end}}
+    &mdash; SN: {{if and .Record.UnitID .Record.PartID}}{{/* New tab: this page holds an in-progress test session. */}}<a href="/part/{{.Record.PartID}}/units/{{.Record.UnitID}}" target="_blank" class="font-monospace">{{.Record.SerialNumber}}</a>{{else}}<span class="font-monospace">{{.Record.SerialNumber}}</span>{{end}}
   </h4>
   <div class="d-flex flex-wrap gap-2">
     <a href="/records/{{.Record.ID}}" class="btn btn-sm btn-outline-secondary">Cancel</a>
@@ -152,7 +152,7 @@
         </div>
         {{end}}
         {{if .Trace.Components}}
-        <div class="table-wrapper">
+        <div class="table-responsive">
           <table class="table table-bordered table-sm mb-0">
             <thead class="table-light">
               <tr>
@@ -240,7 +240,7 @@
               <a href="{{if $cur}}{{imageURL $.Form.PartNumber $cur}}{{end}}" target="_blank" data-attach-link>
                 <i class="bi bi-image"></i> View
               </a>
-              <span class="img-hover-preview"><img alt="preview"></span>
+              <span class="img-hover-preview hover-preview-box"><img alt="preview"></span>
             </span>
             <span class="{{if or (not $cur) (not (isPDF $cur))}}d-none{{end}}" data-attach-pdf-link>
               <a href="{{if $cur}}{{imageURL $.Form.PartNumber $cur}}{{end}}" target="_blank" data-attach-pdf-href>
@@ -269,7 +269,7 @@
                data-spec-max="{{.Step.SpecMax}}"
                data-pf-type="{{.Step.PFType}}"
                data-pf-target="pf-{{$sid}}">
-            <input type="text" class="form-control form-control-sm font-mono"
+            <input type="text" class="form-control form-control-sm font-monospace"
                    name="result_{{$sid}}" value="{{$cur}}" placeholder="{{.Step.Format}}"
                    data-spec-min="{{.Step.SpecMin}}"
                    data-spec-max="{{.Step.SpecMax}}"
@@ -277,7 +277,7 @@
                    data-pf-target="pf-{{$sid}}">
           </div>
           {{else}}
-          <input type="text" class="form-control form-control-sm font-mono"
+          <input type="text" class="form-control form-control-sm font-monospace"
                  name="result_{{$sid}}" value="{{if .HasDefault}}{{if .Result}}{{.Result.Result}}{{end}}{{else}}{{$cur}}{{end}}"
                  placeholder="{{.Step.Format}}"
                  {{if .HasDefault}}data-formula{{end}}

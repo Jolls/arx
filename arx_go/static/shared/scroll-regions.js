@@ -4,7 +4,7 @@
 // (WCAG 2.1.1). Only boxes that actually scroll get a tab stop and a name, so
 // tables that fit add no empty tab stops.
 function markScrollingTables() {
-    document.querySelectorAll('.table-wrapper, .table-responsive-sm').forEach(box => {
+    document.querySelectorAll('.table-responsive, .table-responsive-sm').forEach(box => {
         const scrolls = getComputedStyle(box).overflowX === 'auto' && box.scrollWidth > box.clientWidth;
         if (scrolls && !box.hasAttribute('tabindex')) {
             const heading = box.closest('.card')?.querySelector('.card-header');
@@ -24,7 +24,7 @@ function markScrollingTables() {
 // settings tab being shown, rows loading, desktop column resize.
 document.addEventListener('DOMContentLoaded', () => {
     const observer = new ResizeObserver(markScrollingTables);
-    document.querySelectorAll('.table-wrapper, .table-responsive-sm').forEach(box => {
+    document.querySelectorAll('.table-responsive, .table-responsive-sm').forEach(box => {
         observer.observe(box);
         const table = box.querySelector('table');
         if (table) observer.observe(table);
