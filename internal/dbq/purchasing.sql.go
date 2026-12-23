@@ -237,39 +237,6 @@ func (q *Queries) CreatePOApprovalEvent(ctx context.Context, arg CreatePOApprova
 	return err
 }
 
-const createPOLine = `-- name: CreatePOLine :exec
-INSERT INTO po_line (po_id, line_number, part_number_snapshot, revision_snapshot, description, qty, unit_cost, vendor_part_number, part_id)
-VALUES ($1, $2, $3::text, $4::text, $5::text,
-        $6::numeric, $7::numeric, $8::text, $9::int)
-`
-
-type CreatePOLineParams struct {
-	PoID             int
-	LineNumber       int
-	PartNumber       string
-	Revision         string
-	Description      string
-	Qty              decimal.Decimal
-	UnitCost         decimal.Decimal
-	VendorPartNumber string
-	PartID           *int
-}
-
-func (q *Queries) CreatePOLine(ctx context.Context, arg CreatePOLineParams) error {
-	_, err := q.db.ExecContext(ctx, createPOLine,
-		arg.PoID,
-		arg.LineNumber,
-		arg.PartNumber,
-		arg.Revision,
-		arg.Description,
-		arg.Qty,
-		arg.UnitCost,
-		arg.VendorPartNumber,
-		arg.PartID,
-	)
-	return err
-}
-
 const createPOStatusEvent = `-- name: CreatePOStatusEvent :exec
 INSERT INTO purchase_order_history (po_id, event_type, from_status, to_status, note, changed_by)
 VALUES ($1, 'status', $2::text, $3::text, $4::text, $5)
@@ -343,17 +310,19 @@ func (q *Queries) DeclineRFQQuote(ctx context.Context, id int) (int64, error) {
 	return result.RowsAffected()
 }
 
-const deletePOLine = `-- name: DeletePOLine :exec
-DELETE FROM po_line WHERE id = $1 AND po_id = $2
+const deletePOLines = `-- name: DeletePOLines :exec
+DELETE FROM po_line WHERE po_id = $1
+  AND id IN (SELECT jsonb_array_elements_text($2::text::jsonb)::int)
 `
 
-type DeletePOLineParams struct {
-	ID   int
+type DeletePOLinesParams struct {
 	PoID int
+	Ids  string
 }
 
-func (q *Queries) DeletePOLine(ctx context.Context, arg DeletePOLineParams) error {
-	_, err := q.db.ExecContext(ctx, deletePOLine, arg.ID, arg.PoID)
+// ids is a JSON array of numbers.
+func (q *Queries) DeletePOLines(ctx context.Context, arg DeletePOLinesParams) error {
+	_, err := q.db.ExecContext(ctx, deletePOLines, arg.PoID, arg.Ids)
 	return err
 }
 
@@ -505,17 +474,6 @@ func (q *Queries) GetPOSupplierID(ctx context.Context, number string) (int, erro
 	return supplier_id, err
 }
 
-const getPartRevision = `-- name: GetPartRevision :one
-SELECT revision::text AS revision FROM part WHERE id = $1
-`
-
-func (q *Queries) GetPartRevision(ctx context.Context, id int) (string, error) {
-	row := q.db.QueryRowContext(ctx, getPartRevision, id)
-	var revision string
-	err := row.Scan(&revision)
-	return revision, err
-}
-
 const getRFQQuote = `-- name: GetRFQQuote :one
 SELECT id, COALESCE(status, '') AS status, rfq_group_id, supplier_id FROM purchase_order WHERE number = $1
 `
@@ -655,6 +613,29 @@ func (q *Queries) GetSupplierPOSummary(ctx context.Context, supplierID int) (Get
 		&i.LastOrdered,
 	)
 	return i, err
+}
+
+const insertPOLines = `-- name: InsertPOLines :exec
+INSERT INTO po_line (po_id, line_number, part_number_snapshot, revision_snapshot, description, qty, unit_cost, vendor_part_number, part_id)
+SELECT $1::int, u.line_number, u.part_number, COALESCE(NULLIF(u.revision, ''), p.revision, ''),
+       u.description, u.qty, u.unit_cost, u.vendor_part_number, u.part_id
+FROM jsonb_to_recordset($2::text::jsonb)
+  AS u(ord int, line_number int, part_number text, revision text, description text, qty numeric, unit_cost numeric,
+       vendor_part_number text, part_id int)
+LEFT JOIN part p ON p.id = u.part_id
+ORDER BY u.ord
+`
+
+type InsertPOLinesParams struct {
+	PoID int
+	Rows string
+}
+
+// A line without a revision gets its part's current one, so a save always captures the snapshot;
+// ” without a part. UpdatePOLines does the same.
+func (q *Queries) InsertPOLines(ctx context.Context, arg InsertPOLinesParams) error {
+	_, err := q.db.ExecContext(ctx, insertPOLines, arg.PoID, arg.Rows)
+	return err
 }
 
 const listOpenRFQLineIDs = `-- name: ListOpenRFQLineIDs :many
@@ -1974,40 +1955,24 @@ func (q *Queries) UpdatePOHeader(ctx context.Context, arg UpdatePOHeaderParams) 
 	return err
 }
 
-const updatePOLine = `-- name: UpdatePOLine :exec
-UPDATE po_line SET line_number = $1, part_number_snapshot = $2::text,
-  revision_snapshot = $3::text, description = $4::text,
-  qty = $5::numeric, unit_cost = $6::numeric,
-  vendor_part_number = $7::text, part_id = $8::int
-WHERE id = $9 AND po_id = $10
+const updatePOLines = `-- name: UpdatePOLines :exec
+UPDATE po_line l SET line_number = u.line_number, part_number_snapshot = u.part_number,
+  revision_snapshot = COALESCE(NULLIF(u.revision, ''), p.revision, ''), description = u.description,
+  qty = u.qty, unit_cost = u.unit_cost, vendor_part_number = u.vendor_part_number, part_id = u.part_id
+FROM jsonb_to_recordset($2::text::jsonb)
+  AS u(id int, line_number int, part_number text, revision text, description text, qty numeric, unit_cost numeric,
+       vendor_part_number text, part_id int)
+LEFT JOIN part p ON p.id = u.part_id
+WHERE l.id = u.id AND l.po_id = $1
 `
 
-type UpdatePOLineParams struct {
-	LineNumber       int
-	PartNumber       string
-	Revision         string
-	Description      string
-	Qty              decimal.Decimal
-	UnitCost         decimal.Decimal
-	VendorPartNumber string
-	PartID           *int
-	ID               int
-	PoID             int
+type UpdatePOLinesParams struct {
+	PoID int
+	Rows string
 }
 
-func (q *Queries) UpdatePOLine(ctx context.Context, arg UpdatePOLineParams) error {
-	_, err := q.db.ExecContext(ctx, updatePOLine,
-		arg.LineNumber,
-		arg.PartNumber,
-		arg.Revision,
-		arg.Description,
-		arg.Qty,
-		arg.UnitCost,
-		arg.VendorPartNumber,
-		arg.PartID,
-		arg.ID,
-		arg.PoID,
-	)
+func (q *Queries) UpdatePOLines(ctx context.Context, arg UpdatePOLinesParams) error {
+	_, err := q.db.ExecContext(ctx, updatePOLines, arg.PoID, arg.Rows)
 	return err
 }
 

@@ -358,26 +358,64 @@ func (s *Service) createPOStatusEvent(ctx context.Context, poID int, from *strin
 	return s.q.CreatePOStatusEvent(ctx, dbq.CreatePOStatusEventParams{PoID: poID, FromStatus: f, ToStatus: to, Note: note, ChangedBy: changedBy})
 }
 
-// CreatePOLine adds l to poID. Only the line number, snapshots, description,
-// qty, unit cost, vendor PN and part id are written.
-func (s *Service) CreatePOLine(ctx context.Context, poID int, l POLine) error {
-	return s.q.CreatePOLine(ctx, dbq.CreatePOLineParams{PoID: poID, LineNumber: l.LineNumber,
-		PartNumber: l.PartNumberSnapshot, Revision: l.RevisionSnapshot, Description: l.Description,
-		Qty: l.Qty, UnitCost: l.UnitCost, VendorPartNumber: l.VendorPartNumber, PartID: l.PartID})
+// InsertPOLines adds lines to poID in order. Only the line number, snapshots, description, qty, unit
+// cost, vendor PN and part id are written; a blank revision becomes the part's current one.
+func (s *Service) InsertPOLines(ctx context.Context, poID int, lines []POLine) error {
+	if len(lines) == 0 {
+		return nil
+	}
+	arg, err := poLinesJSON(lines)
+	if err != nil {
+		return err
+	}
+	return s.q.InsertPOLines(ctx, dbq.InsertPOLinesParams{PoID: poID, Rows: arg})
 }
 
-// UpdatePOLine overwrites line l.ID of poID with the fields CreatePOLine writes;
-// a line on another PO is left alone.
-func (s *Service) UpdatePOLine(ctx context.Context, poID int, l POLine) error {
-	return s.q.UpdatePOLine(ctx, dbq.UpdatePOLineParams{LineNumber: l.LineNumber,
-		PartNumber: l.PartNumberSnapshot, Revision: l.RevisionSnapshot, Description: l.Description,
-		Qty: l.Qty, UnitCost: l.UnitCost, VendorPartNumber: l.VendorPartNumber, PartID: l.PartID,
-		ID: l.ID, PoID: poID})
+// UpdatePOLines overwrites the lines, by ID, with the fields InsertPOLines writes; a line on another
+// PO is left alone.
+func (s *Service) UpdatePOLines(ctx context.Context, poID int, lines []POLine) error {
+	if len(lines) == 0 {
+		return nil
+	}
+	arg, err := poLinesJSON(lines)
+	if err != nil {
+		return err
+	}
+	return s.q.UpdatePOLines(ctx, dbq.UpdatePOLinesParams{Rows: arg, PoID: poID})
 }
 
-// DeletePOLine deletes line id if it belongs to poID.
-func (s *Service) DeletePOLine(ctx context.Context, poID, id int) error {
-	return s.q.DeletePOLine(ctx, dbq.DeletePOLineParams{ID: id, PoID: poID})
+// DeletePOLines deletes the lines that belong to poID.
+func (s *Service) DeletePOLines(ctx context.Context, poID int, ids []int) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	arg, err := db.JSONRows(ids)
+	if err != nil {
+		return err
+	}
+	return s.q.DeletePOLines(ctx, dbq.DeletePOLinesParams{PoID: poID, Ids: arg})
+}
+
+// poLinesJSON is lines as the rows argument of InsertPOLines and UpdatePOLines.
+func poLinesJSON(lines []POLine) (string, error) {
+	type row struct {
+		Ord              int             `json:"ord"`
+		ID               int             `json:"id"`
+		LineNumber       int             `json:"line_number"`
+		PartNumber       string          `json:"part_number"`
+		Revision         string          `json:"revision"`
+		Description      string          `json:"description"`
+		Qty              decimal.Decimal `json:"qty"`
+		UnitCost         decimal.Decimal `json:"unit_cost"`
+		VendorPartNumber string          `json:"vendor_part_number"`
+		PartID           *int            `json:"part_id"`
+	}
+	rows := make([]row, len(lines))
+	for i, l := range lines {
+		rows[i] = row{i, l.ID, l.LineNumber, l.PartNumberSnapshot, l.RevisionSnapshot, l.Description,
+			l.Qty, l.UnitCost, l.VendorPartNumber, l.PartID}
+	}
+	return db.JSONRows(rows)
 }
 
 // SetPOStatus moves PO id from from to to (is_active follows to in SQL) and bumps

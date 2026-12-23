@@ -682,6 +682,38 @@ func (f bomForm) resolve(ctx context.Context, svc *parts.Service) (problem strin
 	return problem, nil
 }
 
+// addedKeys is the new rows' form indexes in the order the rows were added.
+func (f bomForm) addedKeys() []string {
+	return slices.SortedFunc(maps.Keys(f.Added), func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) // numeric order
+	})
+}
+
+// edit is the form as the change to save, once resolve found no problem. A bom id that isn't a number
+// is an error.
+func (f bomForm) edit() (parts.BOMEdit, error) {
+	var e parts.BOMEdit
+	for _, key := range f.Deleted {
+		id, err := strconv.Atoi(key)
+		if err != nil {
+			return e, serverErr("Error deleting BOM row", err)
+		}
+		e.Delete = append(e.Delete, id)
+	}
+	for key, row := range f.Changed {
+		l := row.line()
+		var err error
+		if l.ID, err = strconv.Atoi(key); err != nil {
+			return e, serverErr("Error updating BOM row", err)
+		}
+		e.Update = append(e.Update, l)
+	}
+	for _, key := range f.addedKeys() {
+		e.Add = append(e.Add, f.Added[key].line())
+	}
+	return e, nil
+}
+
 // bomFormRow is one row of the BOM editor.
 type bomFormRow struct {
 	bomRow
@@ -705,9 +737,7 @@ func bomFormRows(edges []parts.BOMEdge, f bomForm) []bomFormRow {
 		rows = append(rows, bomFormRow{bomRow: row, Name: "pl[" + key + "]", ID: e.ID,
 			Deleted: slices.Contains(f.Deleted, key), Invalid: row.partID() == 0})
 	}
-	for _, key := range slices.SortedFunc(maps.Keys(f.Added), func(a, b string) int {
-		return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) // numeric order
-	}) {
+	for _, key := range f.addedKeys() {
 		row := f.Added[key]
 		rows = append(rows, bomFormRow{bomRow: row, Name: fmt.Sprintf("new_pl[%d]", len(rows)), Invalid: row.partID() == 0})
 	}
@@ -796,34 +826,13 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.inTx(r.Context(), func(tx *txLogger) error {
-		svc := parts.New(tx)
-		for _, plidStr := range f.Deleted {
-			plid, err := strconv.Atoi(plidStr)
-			if err == nil {
-				err = svc.DeleteBOMLine(r.Context(), plid, p.ID)
-			}
-			if err != nil {
-				return serverErr("Error deleting BOM row", err)
-			}
-		}
-		for plidStr, row := range f.Changed {
-			l := row.line()
-			var err error
-			if l.ID, err = strconv.Atoi(plidStr); err == nil {
-				err = svc.UpdateBOMLine(r.Context(), p.ID, l)
-			}
-			if err != nil {
-				return serverErr("Error updating BOM row", err)
-			}
-		}
-		for _, row := range f.Added {
-			if err := svc.CreateBOMLine(r.Context(), p.ID, row.line()); err != nil {
-				return serverErr("Error inserting BOM row", err)
-			}
-		}
-		return nil
-	}); err != nil {
+	edit, err := f.edit()
+	if err == nil {
+		err = h.inTx(r.Context(), func(tx *txLogger) error {
+			return stepErr(parts.New(tx).SaveBOM(r.Context(), p.ID, edit))
+		})
+	}
+	if err != nil {
 		h.failPage(w, r, err, "Error saving BOM")
 		return
 	}
@@ -934,18 +943,22 @@ func (h *Handler) PartBOMPastePreview(w http.ResponseWriter, r *http.Request) {
 		existing[l.ComponentPartID] = l
 	}
 
+	pasted := parseBOMPasteText(r.FormValue("paste_text"))
+	numbers := make([]string, len(pasted))
+	for i, line := range pasted {
+		numbers[i] = line.PartNumber
+	}
+	found, err := h.parts().PartsByNumber(r.Context(), numbers)
+	if err != nil {
+		serverError(w, "Error looking up part number", err)
+		return
+	}
+
 	var preview []bomPastePreviewRow
 	hasError := false
-	for _, line := range parseBOMPasteText(r.FormValue("paste_text")) {
+	for _, line := range pasted {
 		row := bomPastePreviewRow{PartNumber: line.PartNumber, RawText: line.RawText}
-
-		var ref parts.PartRef
-		if line.PartNumber != "" {
-			if ref, err = h.parts().GetPartByNumber(r.Context(), line.PartNumber); err != nil && !errors.Is(err, sql.ErrNoRows) {
-				serverError(w, "Error looking up part number", err)
-				return
-			}
-		}
+		ref := found[line.PartNumber] // the zero PartRef when no part has the number
 		pnid := ref.ID
 
 		switch {

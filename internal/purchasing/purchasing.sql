@@ -341,23 +341,32 @@ WHERE number = sqlc.arg(number) AND (status = 'rfq' OR approval_status = 'approv
 INSERT INTO purchase_order_history (po_id, event_type, from_status, to_status, note, changed_by)
 VALUES (sqlc.arg(po_id), 'status', sqlc.narg(from_status)::text, sqlc.arg(to_status)::text, sqlc.narg(note)::text, sqlc.arg(changed_by));
 
--- name: GetPartRevision :one
-SELECT revision::text AS revision FROM part WHERE id = $1;
-
--- name: CreatePOLine :exec
+-- name: InsertPOLines :exec
+-- A line without a revision gets its part's current one, so a save always captures the snapshot;
+-- '' without a part. UpdatePOLines does the same.
 INSERT INTO po_line (po_id, line_number, part_number_snapshot, revision_snapshot, description, qty, unit_cost, vendor_part_number, part_id)
-VALUES (sqlc.arg(po_id), sqlc.arg(line_number), sqlc.arg(part_number)::text, sqlc.arg(revision)::text, sqlc.arg(description)::text,
-        sqlc.arg(qty)::numeric, sqlc.arg(unit_cost)::numeric, sqlc.arg(vendor_part_number)::text, sqlc.narg(part_id)::int);
+SELECT sqlc.arg(po_id)::int, u.line_number, u.part_number, COALESCE(NULLIF(u.revision, ''), p.revision, ''),
+       u.description, u.qty, u.unit_cost, u.vendor_part_number, u.part_id
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb)
+  AS u(ord int, line_number int, part_number text, revision text, description text, qty numeric, unit_cost numeric,
+       vendor_part_number text, part_id int)
+LEFT JOIN part p ON p.id = u.part_id
+ORDER BY u.ord;
 
--- name: UpdatePOLine :exec
-UPDATE po_line SET line_number = sqlc.arg(line_number), part_number_snapshot = sqlc.arg(part_number)::text,
-  revision_snapshot = sqlc.arg(revision)::text, description = sqlc.arg(description)::text,
-  qty = sqlc.arg(qty)::numeric, unit_cost = sqlc.arg(unit_cost)::numeric,
-  vendor_part_number = sqlc.arg(vendor_part_number)::text, part_id = sqlc.narg(part_id)::int
-WHERE id = sqlc.arg(id) AND po_id = sqlc.arg(po_id);
+-- name: UpdatePOLines :exec
+UPDATE po_line l SET line_number = u.line_number, part_number_snapshot = u.part_number,
+  revision_snapshot = COALESCE(NULLIF(u.revision, ''), p.revision, ''), description = u.description,
+  qty = u.qty, unit_cost = u.unit_cost, vendor_part_number = u.vendor_part_number, part_id = u.part_id
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb)
+  AS u(id int, line_number int, part_number text, revision text, description text, qty numeric, unit_cost numeric,
+       vendor_part_number text, part_id int)
+LEFT JOIN part p ON p.id = u.part_id
+WHERE l.id = u.id AND l.po_id = sqlc.arg(po_id);
 
--- name: DeletePOLine :exec
-DELETE FROM po_line WHERE id = sqlc.arg(id) AND po_id = sqlc.arg(po_id);
+-- name: DeletePOLines :exec
+-- ids is a JSON array of numbers.
+DELETE FROM po_line WHERE po_id = sqlc.arg(po_id)
+  AND id IN (SELECT jsonb_array_elements_text(sqlc.arg(ids)::text::jsonb)::int);
 
 -- name: SumPOLines :one
 SELECT COALESCE(SUM(qty * unit_cost), 0)::numeric FROM po_line WHERE po_id = $1;

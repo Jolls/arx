@@ -342,12 +342,10 @@ func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup
 	if err := pur.CreatePOStatusEvent(ctx, poID, nil, "rfq", h.actorName(r)); err != nil {
 		return "", err
 	}
+	poLines := make([]purchasing.POLine, len(lines))
 	for i, l := range lines {
-		partID := l.Part.ID
-		if err := pur.CreatePOLine(ctx, poID, purchasing.POLine{LineNumber: i + 1, PartNumberSnapshot: l.Part.PartNumber,
-			RevisionSnapshot: l.Part.Revision, Description: l.Part.Description, Qty: l.Qty, PartID: &partID}); err != nil {
-			return "", err
-		}
+		poLines[i] = purchasing.POLine{LineNumber: i + 1, PartNumberSnapshot: l.Part.PartNumber,
+			RevisionSnapshot: l.Part.Revision, Description: l.Part.Description, Qty: l.Qty, PartID: &l.Part.ID}
 	}
-	return number, nil
+	return number, pur.InsertPOLines(ctx, poID, poLines)
 }

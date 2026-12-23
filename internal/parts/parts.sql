@@ -316,16 +316,21 @@ FROM app_config ac
 JOIN part p ON p.id::text = ac.setting_value
 WHERE ac.setting_key = sqlc.arg(setting_key);
 
--- name: DeleteBOMLine :exec
-DELETE FROM bom WHERE id = sqlc.arg(id) AND parent_part_id = sqlc.arg(parent_part_id);
+-- name: DeleteBOMLines :exec
+-- ids is a JSON array of numbers.
+DELETE FROM bom WHERE parent_part_id = sqlc.arg(parent_part_id)
+  AND id IN (SELECT jsonb_array_elements_text(sqlc.arg(ids)::text::jsonb)::int);
 
--- name: UpdateBOMLine :exec
-UPDATE bom SET line_number = sqlc.arg(line_number), qty = sqlc.arg(qty), component_part_id = sqlc.arg(component_part_id)
-WHERE id = sqlc.arg(id) AND parent_part_id = sqlc.arg(parent_part_id);
+-- name: UpdateBOMLines :exec
+UPDATE bom b SET line_number = u.line_number, qty = u.qty, component_part_id = u.component_part_id
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb) AS u(id int, line_number int, qty numeric, component_part_id int)
+WHERE b.id = u.id AND b.parent_part_id = sqlc.arg(parent_part_id);
 
--- name: CreateBOMLine :exec
+-- name: InsertBOMLines :exec
 INSERT INTO bom (parent_part_id, component_part_id, line_number, qty)
-VALUES (sqlc.arg(parent_part_id), sqlc.arg(component_part_id), sqlc.arg(line_number), sqlc.arg(qty));
+SELECT sqlc.arg(parent_part_id)::int, u.component_part_id, u.line_number, u.qty
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb) AS u(ord int, line_number int, qty numeric, component_part_id int)
+ORDER BY u.ord;
 
 -- name: CopyBOM :exec
 INSERT INTO bom (parent_part_id, component_part_id, line_number, qty)
