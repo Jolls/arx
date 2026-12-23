@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/csv"
@@ -14,7 +15,9 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -602,6 +605,113 @@ type bomRow struct {
 	Qty    string
 	PNID   string
 	PartPN string
+	Desc   string // display only: shown again when the save is refused
+}
+
+// partID is the picked component's id, 0 when none was picked.
+func (b bomRow) partID() int {
+	id, _ := strconv.Atoi(b.PNID)
+	return id
+}
+
+func (b bomRow) line() parts.BOMLine {
+	item, _ := strconv.Atoi(b.Item)
+	qty, _ := parseDecimal(b.Qty)
+	return parts.BOMLine{LineNumber: item, Qty: qty, ComponentPartID: b.partID()}
+}
+
+// bomForm is a submitted BOM editor: rows by bom id, new rows by form index, and the bom ids to delete.
+type bomForm struct {
+	Changed, Added map[string]bomRow
+	Deleted        []string
+}
+
+// parseBOMForm drops the rows to delete from Changed, and rows left blank from Added (their line number
+// is filled in for the user).
+func parseBOMForm(form url.Values) bomForm {
+	f := bomForm{Changed: extractBOMRows(form, "pl"), Added: extractBOMRows(form, "new_pl"), Deleted: form["delete_pl[]"]}
+	for _, id := range f.Deleted {
+		delete(f.Changed, id)
+	}
+	maps.DeleteFunc(f.Added, func(_ string, row bomRow) bool { return row == bomRow{Item: row.Item} })
+	return f
+}
+
+// resolve sets PNID on the rows whose part number was typed, not picked. It returns what is wrong with
+// the rows it can't resolve, "" when there are none.
+func (f bomForm) resolve(ctx context.Context, svc *parts.Service) (problem string, err error) {
+	var typed []string
+	for _, rows := range []map[string]bomRow{f.Changed, f.Added} {
+		for _, row := range rows {
+			if row.partID() == 0 && row.PartPN != "" {
+				typed = append(typed, row.PartPN)
+			}
+		}
+	}
+	found, err := svc.PartsByNumber(ctx, typed)
+	if err != nil {
+		return "", err
+	}
+	var unknown []string
+	blank := false
+	for _, rows := range []map[string]bomRow{f.Changed, f.Added} {
+		for key, row := range rows {
+			if row.partID() != 0 {
+				continue
+			}
+			if ref, ok := found[row.PartPN]; ok {
+				row.PNID = strconv.Itoa(ref.ID)
+				rows[key] = row
+			} else if row.PartPN != "" {
+				unknown = append(unknown, row.PartPN)
+			} else {
+				blank = true
+			}
+		}
+	}
+	if len(unknown) > 0 {
+		slices.Sort(unknown)
+		problem = "No part has this part number: " + strings.Join(slices.Compact(unknown), ", ") + ". "
+	}
+	if blank {
+		problem += "A row has no part number: enter one or remove the row. "
+	}
+	if problem != "" {
+		problem += "The BOM was not saved."
+	}
+	return problem, nil
+}
+
+// bomFormRow is one row of the BOM editor.
+type bomFormRow struct {
+	bomRow
+	Name    string // form field prefix: "pl[<bom id>]" or "new_pl[<index>]"
+	ID      int    // bom id, 0 for a new row
+	Deleted bool
+	Invalid bool // no part has this part number
+}
+
+// bomFormRows is the saved lines with the submitted changes laid over them, then the new rows in the
+// order they were added.
+func bomFormRows(edges []parts.BOMEdge, f bomForm) []bomFormRow {
+	rows := make([]bomFormRow, 0, len(edges)+len(f.Added))
+	for _, e := range edges {
+		key := strconv.Itoa(e.ID)
+		row, ok := f.Changed[key]
+		if !ok {
+			row = bomRow{Item: strconv.Itoa(e.LineNumber), Qty: e.Qty.String(), PNID: strconv.Itoa(e.ComponentPartID),
+				PartPN: e.PartNumber, Desc: e.Description}
+		}
+		rows = append(rows, bomFormRow{bomRow: row, Name: "pl[" + key + "]", ID: e.ID,
+			Deleted: slices.Contains(f.Deleted, key), Invalid: row.partID() == 0})
+	}
+	for _, key := range slices.SortedFunc(maps.Keys(f.Added), func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) // numeric order
+	}) {
+		row := f.Added[key]
+		rows = append(rows, bomFormRow{bomRow: row, Name: fmt.Sprintf("new_pl[%d]", len(rows)), Invalid: row.partID() == 0})
+	}
+	return rows
 }
 
 func extractBOMRows(form map[string][]string, prefix string) map[string]bomRow {
@@ -631,6 +741,8 @@ func extractBOMRows(form map[string][]string, prefix string) map[string]bomRow {
 			row.PNID = val
 		case "PLPartNumber":
 			row.PartPN = val
+		case "PLDesc":
+			row.Desc = val
 		}
 		rows[id] = row
 	}
@@ -640,6 +752,11 @@ func extractBOMRows(form map[string][]string, prefix string) map[string]bomRow {
 // ── PartBOMEdit — GET /part/{id}/bom/edit ───────────────────────────────────
 
 func (h *Handler) PartBOMEdit(w http.ResponseWriter, r *http.Request) {
+	h.renderBOMEdit(w, r, bomForm{}, "")
+}
+
+// renderBOMEdit shows the BOM editor; a refused save passes its form and the reason.
+func (h *Handler) renderBOMEdit(w http.ResponseWriter, r *http.Request, f bomForm, msg string) {
 	data, p, ok := h.partTab(w, r, "bom", nil)
 	if !ok {
 		return
@@ -649,14 +766,10 @@ func (h *Handler) PartBOMEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, h.userErr("Error retrieving BOM", err))
 		return
 	}
-	items := make([]parts.BOMItem, len(edges))
-	for i, e := range edges {
-		items[i] = parts.BOMItem{ID: e.ID, LineNumber: e.LineNumber, Qty: e.Qty, ComponentPartID: e.ComponentPartID,
-			PartNumber: e.PartNumber, Description: e.Description}
-	}
 	p.LastRollupCost, p.LastRollupAt, _ = h.parts().GetPartRollup(r.Context(), p.ID)
 	data["Part"] = p
-	data["BOMItems"] = items
+	data["BOMRows"] = bomFormRows(edges, f)
+	data["Error"] = msg
 	h.render(w, r, "parts/part_bom_edit.html", data)
 }
 
@@ -672,28 +785,20 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	f := parseBOMForm(r.Form)
+	problem, err := f.resolve(r.Context(), h.parts())
+	if err != nil {
+		h.renderError(w, r, h.userErr("Error looking up part numbers", err))
+		return
+	}
+	if problem != "" {
+		h.renderBOMEdit(w, r, f, problem)
+		return
+	}
+
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
-
 		svc := parts.New(tx)
-		// line resolves a form row to a BOM line; ComponentPartID 0 means the
-		// component didn't resolve (no id and no matching part number).
-		line := func(row bomRow) parts.BOMLine {
-			item, _ := strconv.Atoi(row.Item)
-			qty, _ := parseDecimal(row.Qty)
-			var pnid int
-			if row.PNID != "" {
-				pnid, _ = strconv.Atoi(row.PNID)
-			}
-			if pnid == 0 && row.PartPN != "" {
-				ref, _ := svc.GetPartByNumber(r.Context(), row.PartPN)
-				pnid = ref.ID
-			}
-			return parts.BOMLine{LineNumber: item, Qty: qty, ComponentPartID: pnid}
-		}
-
-		deleteSet := map[string]bool{}
-		for _, plidStr := range r.Form["delete_pl[]"] {
-			deleteSet[plidStr] = true
+		for _, plidStr := range f.Deleted {
 			plid, err := strconv.Atoi(plidStr)
 			if err == nil {
 				err = svc.DeleteBOMLine(r.Context(), plid, p.ID)
@@ -702,15 +807,8 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 				return serverErr("Error deleting BOM row", err)
 			}
 		}
-
-		for plidStr, row := range extractBOMRows(r.Form, "pl") {
-			if deleteSet[plidStr] {
-				continue
-			}
-			l := line(row)
-			if l.ComponentPartID == 0 {
-				continue
-			}
+		for plidStr, row := range f.Changed {
+			l := row.line()
 			var err error
 			if l.ID, err = strconv.Atoi(plidStr); err == nil {
 				err = svc.UpdateBOMLine(r.Context(), p.ID, l)
@@ -719,20 +817,11 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 				return serverErr("Error updating BOM row", err)
 			}
 		}
-
-		for _, row := range extractBOMRows(r.Form, "new_pl") {
-			if row.PartPN == "" && row.PNID == "" {
-				continue
-			}
-			l := line(row)
-			if l.ComponentPartID == 0 {
-				continue
-			}
-			if err := svc.CreateBOMLine(r.Context(), p.ID, l); err != nil {
+		for _, row := range f.Added {
+			if err := svc.CreateBOMLine(r.Context(), p.ID, row.line()); err != nil {
 				return serverErr("Error inserting BOM row", err)
 			}
 		}
-
 		return nil
 	}); err != nil {
 		h.failPage(w, r, err, "Error saving BOM")

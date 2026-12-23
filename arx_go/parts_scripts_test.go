@@ -182,7 +182,7 @@ function button(dataset) {
 
 // The BOM editor script reads its values from data-* attributes (#571).
 func TestBOMEditScript(t *testing.T) {
-	requireTemplate(t, "templates/parts/part_bom_edit.html", `data-bom-edit data-part-id="{{.Part.ID}}" data-next-index="{{len .BOMItems}}"`,
+	requireTemplate(t, "templates/parts/part_bom_edit.html", `data-bom-edit data-part-id="{{.Part.ID}}" data-next-index="{{len .BOMRows}}"`,
 		`data-bom-add-row`, `data-bom-delete="{{.ID}}"`, `data-bom-paste="toggle"`, `data-bom-paste="preview"`, `data-bom-paste="cancel"`,
 		`data-bom-spinner="Running…"`, `data-bom-spinner="Calculating…"`, `src="/static/parts/bom_edit.js?v={{.AppVersion}}"`)
 	requireTemplate(t, "templates/parts/part_bom_paste_preview.html", `data-bom-paste="confirm"`, `data-bom-paste="cancel"`)

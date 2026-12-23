@@ -13,6 +13,7 @@ package parts
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -707,6 +708,26 @@ func (s *Service) GetPartRollup(ctx context.Context, id int) (decimal.Decimal, *
 func (s *Service) GetPartByNumber(ctx context.Context, partNumber string) (PartRef, error) {
 	r, err := s.q.GetPartByNumber(ctx, partNumber)
 	return PartRef(r), err
+}
+
+// PartsByNumber returns the parts that have one of the numbers, by part number.
+func (s *Service) PartsByNumber(ctx context.Context, partNumbers []string) (map[string]PartRef, error) {
+	if len(partNumbers) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(partNumbers)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.q.ListPartsByNumber(ctx, string(b))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]PartRef, len(rows))
+	for _, r := range rows {
+		out[r.PartNumber] = PartRef(r)
+	}
+	return out, nil
 }
 
 // PartByConfigKey returns the part whose id app_config holds under key; sql.ErrNoRows

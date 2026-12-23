@@ -304,6 +304,11 @@ SELECT COALESCE(last_rollup_cost, 0) AS last_rollup_cost, last_rollup_at FROM pa
 -- name: GetPartByNumber :one
 SELECT id, part_number, description FROM part WHERE part_number = $1;
 
+-- name: ListPartsByNumber :many
+-- part_numbers is a JSON array of strings.
+SELECT id, part_number, description FROM part
+WHERE part_number IN (SELECT jsonb_array_elements_text(sqlc.arg(part_numbers)::text::jsonb));
+
 -- name: GetPartByConfigKey :one
 -- The part whose id app_config holds under setting_key (#440).
 SELECT p.id, p.part_number
