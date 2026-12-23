@@ -128,7 +128,7 @@ document.addEventListener('change', function (e) { updatePF(e.target) })
       record: record, values: currentValues(), queries: knownQueries,
       failed_queries: Object.keys(failedQueries), run_queries: runQueries
     })
-    return fetch('/api/steps/resolve?csrf_token=' + encodeURIComponent(PASTE_RESULT_CSRF_TOKEN), {
+    return fetch('/api/steps/resolve', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     })
       .then(function (r) { return r.ok ? r.json() : null })
@@ -658,7 +658,7 @@ document.addEventListener('DOMContentLoaded', function () {
     })
   }
   function post(body) {
-    return fetch('/api/steps/resolve?csrf_token=' + encodeURIComponent(STEP_EDITOR.csrf), {
+    return fetch('/api/steps/resolve', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(t.trim() || r.statusText) })

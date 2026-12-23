@@ -7,7 +7,7 @@
 
     {{if .DuplicateWarning}}
     {{$w := .DuplicateWarning}}
-    {{template "duplicate_warning_alert" dict "Warning" $w "Base" (printf "/supplier/%d" .Supplier.ID) "CSRFToken" .CSRFToken "File" $w.FilePath
+    {{template "duplicate_warning_alert" dict "Warning" $w "Base" (printf "/supplier/%d" .Supplier.ID) "File" $w.FilePath
         "Fields" (dict "file_path" $w.FilePath "notes" $w.Notes "sort_order" $w.SortOrder)}}
     {{end}}
 
@@ -34,7 +34,7 @@
                     </td>
                     <td>{{.Notes}}</td>
                     <td class="text-center">
-                        {{template "attachment_kebab" dict "Base" (printf "/supplier/%d" $.Supplier.ID) "ID" .ID "File" $f "IsPrimary" $isPrimary "PrimaryField" "attachment_id" "CSRFToken" $.CSRFToken}}
+                        {{template "attachment_kebab" dict "Base" (printf "/supplier/%d" $.Supplier.ID) "ID" .ID "File" $f "IsPrimary" $isPrimary "PrimaryField" "attachment_id"}}
                     </td>
                 </tr>
                 {{end}}
@@ -52,7 +52,6 @@
         <h3>Edit Attachment</h3>
         <p class="text-muted font-monospace mb-2" style="font-size:0.9em;">{{displayLink .EditingAtt.FilePath}}</p>
         <form method="post" action="/supplier/{{.Supplier.ID}}/attachments/{{.EditingAtt.ID}}" enctype="multipart/form-data">
-            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <div class="detail-row">
                 <label class="form-label">Replace File / URL</label>
                 <input type="text" name="file_path" class="form-control"
@@ -85,7 +84,6 @@
         <summary class="fw-semibold" style="cursor:pointer; font-size:1em; padding:8px 0;">Add Attachment</summary>
         <div class="detail-section mt-2">
             <form method="post" action="/supplier/{{.Supplier.ID}}/attachments" enctype="multipart/form-data">
-                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
                 <div class="detail-row">
                     <label class="form-label">File / URL</label>
                     <input type="text" name="file_path" class="form-control"

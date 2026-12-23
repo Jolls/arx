@@ -122,7 +122,7 @@ func (h *Handler) SettingsPartNumberingSave(w http.ResponseWriter, r *http.Reque
 	if pn := strings.TrimSpace(r.FormValue("numbering_doc_part_number")); pn != "" {
 		ref, err := h.parts().GetPartByNumber(r.Context(), pn)
 		if errors.Is(err, sql.ErrNoRows) {
-			h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{
+			h.render(w, r, "settings/settings.html", h.settingsData(r, map[string]any{
 				"Error": fmt.Sprintf("Part numbering document: part %q does not exist.", pn),
 			}))
 			return

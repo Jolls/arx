@@ -489,7 +489,7 @@ const simulatedRTT = 80 * time.Millisecond
 // queries are logged alongside, as is "hidden": connection opens and idle pings, which cost real round trips but are not queries, so they are logged, not
 // budgeted (#430). TestRouteBudgetsCoverAllGETRoutes fails the build when a GET route has
 // neither a row nor a documented exemption.
-// Calls handlers directly with the seeded admin on the context (bypassing RequireAuth and CSRF),
+// Calls handlers directly with the seeded admin on the context (bypassing RequireAuth),
 // through a one-pattern mux so path values are set exactly as buildRouter sets them.
 func TestIntegration_RouteRoundTrips(t *testing.T) {
 	h := liveHandler(t)

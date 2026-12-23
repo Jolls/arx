@@ -110,14 +110,13 @@ func renderToString(t *testing.T, tmpl *template.Template, name string, data any
 }
 
 // coreLayoutFakeData returns the zero-value keys render() injects
-// into every page (AppVersion, CurrentUser, CSRFToken, etc.) on top of extra,
+// into every page (AppVersion, CurrentUser, etc.) on top of extra,
 // so layout.html can execute without a live Handler.
 func coreLayoutFakeData(extra map[string]any) map[string]any {
 	data := map[string]any{
 		"AppVersion":       "",
 		"SchemaMismatch":   "",
 		"CurrentUser":      nil,
-		"CSRFToken":        "",
 		"CompanyLogo":      "",
 		"AccentThemeClass": "",
 		"Title":            "",
@@ -238,7 +237,6 @@ func TestLoginTemplateRenders(t *testing.T) {
 	data := map[string]any{
 		"DefaultUsername": "test.user",
 		"Bootstrap":       false,
-		"CSRFToken":       "tok123",
 	}
 	out := renderToString(t, tmpl, "login.html", data)
 	if !strings.Contains(out, `value="test.user"`) {

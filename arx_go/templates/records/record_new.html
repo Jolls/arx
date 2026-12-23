@@ -6,7 +6,6 @@
 </div>
 
 <form method="POST" action="/forms/{{.Form.ID}}/records/new" style="max-width:520px" data-record-new data-form-id="{{.Form.ID}}">
-  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 
   <div class="mb-3">
     <label class="form-label fw-semibold" for="bom_pnid">Unit Under Test</label>

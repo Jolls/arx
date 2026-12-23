@@ -37,7 +37,7 @@ func TestRecordPageHooks(t *testing.T) {
 	requireTemplate(t, "templates/records/records_index.html", `data-confirm="Mark selected records complete?"`,
 		"data-record-select", `<script src="/static/records/bulk_lock.js?v={{.AppVersion}}"></script>`)
 	requireTemplate(t, "templates/records/form_def_edit.html",
-		`data-form-def-edit data-form-id="{{.Form.ID}}" data-csrf-token="{{.CSRFToken}}"`,
+		`data-form-def-edit data-form-id="{{.Form.ID}}"`,
 		`data-step-archive="{{.ID}}" data-archived="0"`, `data-step-archive="{{.ID}}" data-archived="1"`, "data-step-add",
 		`<script src="/static/records/form_def_edit.js?v={{.AppVersion}}"></script>`)
 	requireTemplate(t, "templates/records/record_new.html", `data-record-new data-form-id="{{.Form.ID}}"`,
@@ -58,8 +58,8 @@ func TestRecordPageHooks(t *testing.T) {
 		at = i
 	}
 	out := executeKeyed(t, "layout:records/record_edit.html", "layout", coreLayoutFakeData(map[string]any{"ActiveTab": "records",
-		"Form": records.TestForm{}, "Record": records.Record{ID: 7001}, "CSRFToken": "tok", "StepCtx": stepPageCtx{}}))
-	requireContains(t, "record edit", out, `data-record-edit data-record-id="7001" data-csrf-token="tok"`)
+		"Form": records.TestForm{}, "Record": records.Record{ID: 7001}, "StepCtx": stepPageCtx{}}))
+	requireContains(t, "record edit", out, `data-record-edit data-record-id="7001"`)
 	m := regexp.MustCompile(`(?s)<script type="application/json" id="page-data">(.*?)</script>`).FindStringSubmatch(out)
 	var data struct{ StepCtx map[string]any }
 	if m == nil || json.Unmarshal([]byte(m[1]), &data) != nil || data.StepCtx == nil {
@@ -81,8 +81,7 @@ function liveEl(id, props) {
 func TestFormDefEditScript(t *testing.T) {
 	var got struct {
 		Editor struct {
-			FormID int    `json:"formId"`
-			Csrf   string `json:"csrf"`
+			FormID int `json:"formId"`
 		}
 		Handle, Order  string
 		Asked, Posts   []string
@@ -93,7 +92,7 @@ func TestFormDefEditScript(t *testing.T) {
 var handle = '', asked = [], answer = false, posts = [], added = [], focused = 0;
 globalThis.confirm = function (m) { asked.push(m); return answer; };
 globalThis.Sortable = {create: function (b, o) { handle = o.handle; }};
-var form = liveEl('steps-form', {dataset: {formId: '6001', csrfToken: 'tok'}});
+var form = liveEl('steps-form', {dataset: {formId: '6001'}});
 var order = fakeEl('step_order');
 var tbody = {querySelectorAll: function () { return [{dataset: {stepId: '6102'}}, {dataset: {stepId: '6101'}}]; },
   appendChild: function (c) { added.push(c); this.lastElementChild = {querySelector: function () { return {focus: function () { focused++; }}; }}; }};
@@ -115,7 +114,7 @@ click('[data-step-add]', {});
 process.stdout.write(JSON.stringify({Editor: globalThis.STEP_EDITOR || {}, Handle: handle, Order: order.value, Asked: asked, Posts: posts,
   Names: added.map(function (c) { return c.input.name; }), StepIDs: added.map(function (c) { return c.tr.dataset.stepId; }), Focused: focused}));`, &got)
 
-	if got.Editor.FormID != 6001 || got.Editor.Csrf != "tok" || got.Handle != ".drag-handle" || got.Order != "6102,6101" {
+	if got.Editor.FormID != 6001 || got.Handle != ".drag-handle" || got.Order != "6102,6101" {
 		t.Errorf("load and submit: %+v", got)
 	}
 	const tail = " this step? Any unsaved edits on this page will be lost."
@@ -123,8 +122,7 @@ process.stdout.write(JSON.stringify({Editor: globalThis.STEP_EDITOR || {}, Handl
 		t.Errorf("asked: %q", got.Asked)
 	}
 	post := func(id, archived string) string {
-		return `POST /forms/6001/tests/` + id + `/archive <input type="hidden" name="csrf_token" value="tok">` +
-			`<input type="hidden" name="archived" value="` + archived + `">`
+		return `POST /forms/6001/tests/` + id + `/archive <input type="hidden" name="archived" value="` + archived + `">`
 	}
 	if strings.Join(got.Posts, "|") != post("6104", "0")+"|"+post("6101", "1") {
 		t.Errorf("posts: %q", got.Posts)
@@ -291,7 +289,7 @@ var store = {'arx-record-draft-7001': '{"_saved":"2026-01-02T03:04:05Z","result_
 globalThis.localStorage = {getItem: function (k) { return store[k] || null; }, setItem: function (k, v) { store[k] = v; },
   removeItem: function (k) { delete store[k]; }};
 globalThis.setInterval = function (fn, ms) { intervals.push({fn: fn, ms: ms}); };
-var form = liveEl('edit-form', {dataset: {recordId: '7001', csrfToken: 'edit-tok'}, insertAdjacentElement: function (p, b) { banner = b; }});
+var form = liveEl('edit-form', {dataset: {recordId: '7001'}, insertAdjacentElement: function (p, b) { banner = b; }});
 fakeEl('page-data', {textContent: '{"stepCtx":{"form_id":6001}}'});
 var indicator = fakeEl('draft-indicator'), restore = liveEl('draft-restore'), discard = liveEl('draft-discard');
 var focused = '';
@@ -314,13 +312,13 @@ var flag = fakeEl('build-panel-flag', {disabled: true});
 // The record edit script: page globals, Enter focus, drafts and the build panel (#571).
 func TestRecordEditScript(t *testing.T) {
 	var got struct {
-		Token, Banner, Focused, Restored, Saved    string
+		Banner, Focused, Restored, Saved           string
 		FormID, Interval                           int
 		Kept, Prevented, Opened, Closed, Discarded bool
 		ClearedOnSubmit                            bool
 	}
 	runStaticJS(t, recordsJSPrelude+`globalThis.location = {search: ''};`+recordEditDOM, []string{"static/records/record_edit.js"}, `
-var out = {Token: globalThis.PASTE_RESULT_CSRF_TOKEN, FormID: (globalThis.STEP_CTX || {}).form_id,
+var out = {FormID: (globalThis.STEP_CTX || {}).form_id,
   Banner: banner ? banner.innerHTML : '', Kept: result.value === '5'};
 var e = ev(result); e.key = 'Enter'; fire('keydown', e); out.Prevented = e.defaultPrevented; out.Focused = focused;
 restore.emit('click', {}); out.Restored = result.value;
@@ -332,7 +330,7 @@ discard.emit('click', {}); out.Discarded = !store['arx-record-draft-7001'] && re
 store['arx-record-draft-7001'] = 'x'; form.emit('submit', {}); out.ClearedOnSubmit = !store['arx-record-draft-7001'];
 process.stdout.write(JSON.stringify(out));`, &got)
 
-	if got.Token != "edit-tok" || got.FormID != 6001 {
+	if got.FormID != 6001 {
 		t.Errorf("globals: %+v", got)
 	}
 	if !strings.Contains(got.Banner, "Unsaved draft from ") || !got.Kept || got.Restored != "9" || !got.Discarded {

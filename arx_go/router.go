@@ -178,12 +178,9 @@ func (s *statusRecorder) WriteHeader(code int) {
 }
 
 // limitBody caps the request body at maxUploadBytes.
-// Must run before RequireCsrfOnPost: its verifyCsrf call reads
-// r.FormValue, which for a multipart POST fully parses the body via
-// r.ParseMultipartForm before any handler runs — a handler's own
-// ParseMultipartForm(maxUploadBytes) call afterward is then a no-op
-// (net/http: "subsequent calls have no effect"), so this is the only
-// place a size ceiling can still apply to multipart uploads (#36).
+// Must run before parsePostBody, which reads a multipart body in full before any handler runs — a
+// handler's own ParseMultipartForm(maxUploadBytes) call afterward is then a no-op (net/http: "subsequent
+// calls have no effect"), so this is the only place a size ceiling can still apply to uploads (#36).
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)

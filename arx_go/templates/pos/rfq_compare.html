@@ -7,7 +7,6 @@
 
     {{/* ── Editable comparison grid ───────────────────────────── */}}
     <form method="POST" action="/rfq/{{.Group}}/compare">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <div class="table-responsive">
             <table class="table table-bordered table-sm align-middle">
                 <thead class="table-dark">
@@ -80,7 +79,6 @@
                 <div class="small text-muted mb-2">Total ${{printf "%.2f" .TotalCost}} &middot; {{template "po_status_badge" .Status}}</div>
                 {{if eq .Status "rfq"}}
                 <form method="POST" action="/rfq/{{.Number}}/convert" data-confirm="Create a PO from this quote and close out the RFQ?">
-                    <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                     <button type="submit" class="btn btn-sm btn-success w-100">Convert to PO</button>
                 </form>
                 {{else}}

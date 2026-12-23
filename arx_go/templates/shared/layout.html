@@ -22,7 +22,6 @@
             </form>
             <a href="/settings#preferences" class="header-muted text-decoration-none me-1 d-none d-sm-inline" title="My Preferences">{{.CurrentUser.DisplayName}}</a>
             <form method="post" action="/logout" class="d-inline m-0">
-                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
                 <button type="submit" class="btn btn-link px-1 py-0 header-muted">Sign out</button>
             </form>{{end}}
             <button type="button" class="header-theme-toggle" data-theme-toggle title="Theme: Auto" aria-label="Theme: Auto"><i class="bi bi-circle-half"></i></button>

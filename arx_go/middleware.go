@@ -245,27 +245,39 @@ func (h *Handler) RequireLocalHost(next http.Handler) http.Handler {
 	})
 }
 
-// RequireCsrfOnPost is middleware that rejects any POST whose csrf_token form
-// value does not match the session token.
-func (h *Handler) RequireCsrfOnPost(next http.Handler) http.Handler {
+// refuseCrossOrigin rejects a state-changing request that another site, or another port on localhost, made
+// the browser send with the user's session (CSRF). Go's check reads Sec-Fetch-Site and, in a browser too old
+// to send it, compares Origin with Host. A request with neither header passes: every supported browser sends
+// at least one on a POST, and another program has no session to abuse. A reverse proxy (#352) must keep the
+// public Host, or the Origin comparison refuses the older browsers.
+func refuseCrossOrigin(next http.Handler) http.Handler {
+	p := http.NewCrossOriginProtection()
+	p.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "Request refused: it came from another site", http.StatusForbidden)
+	}))
+	return p.Handler(next)
+}
+
+// parsePostBody parses a POST's form before any handler runs. Handlers ignore parse errors and read a
+// missing field as blank, so a body that is cut off or malformed must stop here, or a save would store
+// blanks. One over limitBody's cap gets a 413 (#88).
+func parsePostBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
-			// Parse the body explicitly (instead of leaving it to verifyCsrf's
-			// r.FormValue call) so a body that exceeds the limitBody
-			// MaxBytesReader cap surfaces as *http.MaxBytesError instead of
-			// being silently swallowed and misreported as a bad CSRF token
-			// (#88). 32<<20 matches net/http's own unexported defaultMaxMemory,
-			// which is what FormValue passes to ParseMultipartForm internally
-			// — this preserves today's in-memory/on-disk multipart threshold.
-			if err := r.ParseMultipartForm(32 << 20); err != nil {
-				var maxErr *http.MaxBytesError
-				if errors.As(err, &maxErr) {
-					http.Error(w, "Uploaded file is too large (max 100 MB)", http.StatusRequestEntityTooLarge)
-					return
-				}
+			// ParseForm on its own first: ParseMultipartForm returns ErrNotMultipart instead of its error.
+			err := r.ParseForm()
+			if err == nil {
+				err = r.ParseMultipartForm(32 << 20) // the part kept in memory, net/http's own default
 			}
-			if !h.verifyCsrf(r) {
-				http.Error(w, "Invalid form submission", http.StatusForbidden)
+			var maxErr *http.MaxBytesError
+			switch {
+			case err == nil, errors.Is(err, http.ErrNotMultipart):
+			case errors.As(err, &maxErr):
+				http.Error(w, "Uploaded file is too large (max 100 MB)", http.StatusRequestEntityTooLarge)
+				return
+			default:
+				log.Printf("POST %s: unreadable form: %v", r.URL.Path, err)
+				http.Error(w, "The form did not arrive complete, so nothing was saved. Please try again.", http.StatusBadRequest)
 				return
 			}
 		}

@@ -88,13 +88,13 @@ func TestAttachmentPagePartials(t *testing.T) {
 	}
 	partPage := func(w map[string]string) string {
 		return executeKeyed(t, "layout:parts/part_attachments.html", "layout", coreLayoutFakeData(map[string]any{
-			"ActiveTab": "parts", "ActiveDetailTab": "attachments", "TestMode": false, "UserLoc": time.UTC, "CSRFToken": "tok",
+			"ActiveTab": "parts", "ActiveDetailTab": "attachments", "TestMode": false, "UserLoc": time.UTC,
 			"Part": parts.Part{ID: 3005, PartNumber: "ASM-1", PrimaryAttachmentID: &primary}, "DuplicateWarning": w,
 			"Attachments": []parts.Attachment{{ID: 9101, FileName: "LOCAL:d.pdf"}, {ID: 9102, FileName: "https://example.com/x"}}}))
 	}
 	supplierPage := func(w map[string]string) string {
 		return executeKeyed(t, "layout:suppliers/supplier_attachments.html", "layout", coreLayoutFakeData(map[string]any{
-			"ActiveTab": "suppliers", "ActiveDetailTab": "attachments", "TestMode": false, "UserLoc": time.UTC, "CSRFToken": "tok",
+			"ActiveTab": "suppliers", "ActiveDetailTab": "attachments", "TestMode": false, "UserLoc": time.UTC,
 			"Supplier": purchasing.Supplier{ID: 1001, Name: "Acme", PrimaryAttachmentID: &primary}, "DuplicateWarning": w,
 			"Attachments": []attachments.CompanyAttachment{{ID: 9101, FilePath: "LOCAL:d.pdf"}, {ID: 9102, FilePath: "https://example.com/x"}}}))
 	}

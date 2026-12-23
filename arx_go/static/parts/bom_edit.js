@@ -43,11 +43,10 @@ function previewBOMPaste() {
     const errEl = document.getElementById('bom-paste-error');
     errEl.style.display = 'none';
     const text = document.getElementById('bom-paste-textarea').value;
-    const csrfToken = document.querySelector('form input[name="csrf_token"]').value;
     fetch('/part/' + bomRoot.dataset.partId + '/bom/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ csrf_token: csrfToken, paste_text: text })
+        body: new URLSearchParams({ paste_text: text })
     })
         .then(r => {
             if (!r.ok) { throw new Error('Preview failed (' + r.status + ')'); }

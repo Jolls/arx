@@ -49,7 +49,6 @@
 
     <form id="po-form" method="post" action="{{if .IsNew}}/pos{{else}}/po/{{.PO.Number}}{{end}}"
           data-po-edit data-next-index="{{if .POItems}}{{len .POItems}}{{else}}0{{end}}"{{if not .IsRFQ}} data-require-receiver{{end}}>
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         {{if .IsRFQ}}<input type="hidden" name="rfq" value="1">{{if .RFQGroupID}}<input type="hidden" name="rfq_group_id" value="{{.RFQGroupID}}">{{end}}{{end}}
 
         {{/* ── Two-column: Supplier | Ship To ─────────────────── */}}

@@ -23,7 +23,6 @@
 
     {{if .Plan}}
     <form method="post" action="/part/{{.Part.ID}}/create-rfqs">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <input type="hidden" name="n" value="{{.N}}">
         <p class="text-muted">Building {{.N}} &times; {{.Part.PartNumber}}. Adjust quantities or remove lines; nothing is created until you confirm.</p>
         {{range .Plan.Groups}}

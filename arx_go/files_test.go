@@ -14,8 +14,7 @@ import (
 
 // filesTestHandler builds a Handler with no DB, real templates, and a session
 // secret — enough for both the file-serving handlers (no render) and the
-// directory-listing handlers (which call h.render, needing templatesFS and a
-// working session store for csrfToken).
+// directory-listing handlers (which call h.render, needing templatesFS).
 func filesTestHandler() *Handler {
 	cfg := &arxbase.Config{}
 	cfg.SessionSecret = "test-secret"

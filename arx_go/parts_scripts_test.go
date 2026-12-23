@@ -236,7 +236,7 @@ func pageData(t *testing.T, out string) map[string]any {
 
 // attachmentsDOM fakes the attachments page's root, page-data and Add form.
 const attachmentsDOM = `
-var root = fakeEl(null, {dataset: {partId: '9', csrfToken: 'tok9'}});
+var root = fakeEl(null, {dataset: {partId: '9'}});
 document.querySelector = function (s) { return s === '[data-part-attachments]' ? root : null; };
 fakeEl('page-data', {textContent: '{"categories":["Photo","A \\"<&\\" B"]}'});
 function node(tag) { return {tag: tag, style: {}, kids: [], appendChild: function (c) { this.kids.push(c); }}; }
@@ -247,26 +247,26 @@ var file = fakeEl('FILFileName'), note = fakeEl('browse-note'), clear = fakeEl('
 var cat = fakeEl('add_category', {value: 'Photo'}), btn = fakeEl('paste-clipboard-btn', {disabled: true});
 `
 
-// The attachments script takes the part id and token from data-*, categories from page-data (#571).
+// The attachments script takes the part id from data-*, categories from page-data (#571).
 func TestAttachmentsScript(t *testing.T) {
 	var got struct {
-		PartID, Token, FileName, Row, Cleared string
-		PasteEnabled, Prevented               bool
-		Selects                               int
-		Options                               []string
+		PartID, FileName, Row, Cleared string
+		PasteEnabled, Prevented        bool
+		Selects                        int
+		Options                        []string
 	}
 	runStaticJS(t, partsJSPrelude+attachmentsDOM, []string{"static/parts/attachments.js"}, `
 updatePasteButtonState('add');
 fire('change', ev({closest: function (s) { return s === '[data-att-browse]' ? upload : null; }}));
 var rows = list.kids.slice(1);
-var out = {PartID: String(globalThis.PASTE_ATTACHMENT_PART_ID), Token: globalThis.PASTE_ATTACHMENT_CSRF_TOKEN,
+var out = {PartID: String(globalThis.PASTE_ATTACHMENT_PART_ID),
   PasteEnabled: !btn.disabled, Selects: rows.length, FileName: file.value, Row: row.style.display,
   Options: rows.length ? rows[0].kids[1].kids.map(function (o) { return o.value; }) : []};
 var e = click('[data-att-clear]', {dataset: {attClear: 'add'}});
 out.Prevented = e.defaultPrevented; out.Cleared = file.value + '|' + row.style.display;
 process.stdout.write(JSON.stringify(out));`, &got)
 
-	if got.PartID != "9" || got.Token != "tok9" || !got.PasteEnabled {
+	if got.PartID != "9" || !got.PasteEnabled {
 		t.Errorf("globals/paste button: %+v", got)
 	}
 	if got.Selects != 2 || got.FileName != "2 files selected" || got.Row != "none" ||
@@ -282,9 +282,9 @@ process.stdout.write(JSON.stringify(out));`, &got)
 func TestAttachmentsPageHooks(t *testing.T) {
 	for name, cats := range map[string]template.JS{"categories": `["Photo","A \u003c\u0026\" B"]`, "none": `null`} {
 		out := executeKeyed(t, "layout:parts/part_attachments.html", "layout", coreLayoutFakeData(map[string]any{
-			"ActiveTab": "parts", "ActiveDetailTab": "attachments", "CSRFToken": `a"<b`, "Part": parts.Part{ID: 3005},
+			"ActiveTab": "parts", "ActiveDetailTab": "attachments", "Part": parts.Part{ID: 3005},
 			"AttachmentCategoriesJSON": cats, "UserLoc": time.UTC, "TypeOptions": []string{}}))
-		requireContains(t, name, out, `data-part-attachments data-part-id="3005" data-csrf-token="a&#34;&lt;b"`, `data-att-browse="add"`,
+		requireContains(t, name, out, `data-part-attachments data-part-id="3005"`, `data-att-browse="add"`,
 			`data-att-clear="add"`, `src="/static/parts/attachments.js?v=`)
 		if _, ok := pageData(t, out)["categories"]; !ok {
 			t.Errorf("%s: page-data has no categories", name)

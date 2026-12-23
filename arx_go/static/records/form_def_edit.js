@@ -2,7 +2,7 @@
 var editorForm = document.querySelector('[data-form-def-edit]');
 // Lint and step preview (#469, #471): app.js posts this page's unsaved rows to /api/steps/resolve.
 // Set before Sortable.create so they work even if the CDN script didn't load.
-var STEP_EDITOR = { formId: Number(editorForm.dataset.formId), csrf: editorForm.dataset.csrfToken };
+var STEP_EDITOR = { formId: Number(editorForm.dataset.formId) };
 (function () {
   const tbody = document.querySelector('#steps-table tbody');
   Sortable.create(tbody, {
@@ -24,8 +24,7 @@ var STEP_EDITOR = { formId: Number(editorForm.dataset.formId), csrf: editorForm.
     const f = document.createElement('form');
     f.method = 'POST';
     f.action = '/forms/' + STEP_EDITOR.formId + '/tests/' + id + '/archive';
-    f.innerHTML = '<input type="hidden" name="csrf_token" value="' + STEP_EDITOR.csrf + '">' +
-                  '<input type="hidden" name="archived" value="' + archived + '">';
+    f.innerHTML = '<input type="hidden" name="archived" value="' + archived + '">';
     document.body.appendChild(f);
     f.submit();
   }

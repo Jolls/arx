@@ -9,7 +9,7 @@ import (
 )
 
 // Handlers use the request helpers (#510, #531): no hand-parsed path ids, no redundant
-// TestMode/CSRFToken keys, and the replaced part-page helpers are gone.
+// TestMode keys, and the replaced part-page helpers are gone.
 func TestNoLegacyRequestBoilerplate(t *testing.T) {
 	read := func(f string) string {
 		b, err := os.ReadFile(f)
@@ -18,7 +18,7 @@ func TestNoLegacyRequestBoilerplate(t *testing.T) {
 		}
 		return string(b)
 	}
-	// Renderers that do not set TestMode/CSRFToken themselves: the map literal opened on the call line keeps the keys.
+	// Renderers that do not set TestMode themselves: the map literal opened on the call line keeps the key.
 	keepKeys := regexp.MustCompile(`h\.(renderLogin|renderPrint)\(.*\{\s*$`)
 	sources, _ := filepath.Glob("*.go")
 	for _, f := range sources {
@@ -36,8 +36,8 @@ func TestNoLegacyRequestBoilerplate(t *testing.T) {
 			if f != "request.go" && strings.Contains(line, "strconv.Atoi(r.PathValue(") {
 				t.Errorf("%s:%d: parse path ids with pathID/pathIDJSON", f, i+1)
 			}
-			if !inAllowed && (strings.Contains(line, `"TestMode":`) || strings.Contains(line, `"CSRFToken":`)) {
-				t.Errorf("%s:%d: render already sets TestMode and CSRFToken", f, i+1)
+			if !inAllowed && strings.Contains(line, `"TestMode":`) {
+				t.Errorf("%s:%d: render already sets TestMode", f, i+1)
 			}
 		}
 	}

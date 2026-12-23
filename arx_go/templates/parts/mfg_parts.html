@@ -31,7 +31,6 @@
                     <td style="text-align:center;">
                         <form method="post" action="/part/{{$.Part.ID}}/mfg-parts/{{.ID}}/delete"
                               style="margin:0;" data-confirm="Remove this manufacturer part?">
-                            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                             <button type="submit" class="btn btn-secondary"
                                     style="padding:2px 8px; font-size:0.8em; color:#c00;">Delete</button>
                         </form>
@@ -62,7 +61,6 @@
     <div id="edit-form" class="detail-section" style="margin-top:24px;">
         <h3>Edit Manufacturer Part</h3>
         <form method="post" action="/part/{{.Part.ID}}/mfg-parts/{{.EditingMfgPart.ID}}">
-            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <div class="detail-row">
                 <label class="form-label">Manufacturer *</label>
                 {{if .Manufacturers}}
@@ -108,7 +106,6 @@
             </p>
             {{end}}
             <form method="post" action="/part/{{.Part.ID}}/mfg-parts">
-                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
                 <div class="detail-row">
                     <label class="form-label">Manufacturer *</label>
                     <select name="mfg_id" class="form-select" required {{if not .Manufacturers}}disabled{{end}}>

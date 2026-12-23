@@ -40,33 +40,28 @@
                     </td>
                     <td class="d-flex gap-1 flex-wrap">
                         <form method="post" action="/settings/users/{{.ID}}/password" class="m-0">
-                            <input type="hidden" name="csrf_token" value="{{$.CsrfToken}}">
                             <input type="hidden" name="password" class="new-pw-field">
                             <button type="submit" class="btn btn-secondary btn-sm"
                                     data-settings="reset-pw">Reset password</button>
                         </form>
                         <form method="post" action="/settings/users/{{.ID}}/toggle-approve" class="m-0">
-                            <input type="hidden" name="csrf_token" value="{{$.CsrfToken}}">
                             <button type="submit" class="btn btn-secondary btn-sm">
                                 {{if .CanApprovePO}}Revoke PO approver{{else}}Make PO approver{{end}}
                             </button>
                         </form>
                         <form method="post" action="/settings/users/{{.ID}}/toggle-approve-records" class="m-0">
-                            <input type="hidden" name="csrf_token" value="{{$.CsrfToken}}">
                             <button type="submit" class="btn btn-secondary btn-sm">
                                 {{if .CanApproveRecords}}Revoke TR reviewer{{else}}Make TR reviewer{{end}}
                             </button>
                         </form>
                         {{if ne .ID $.CurrentUser.ID}}
                         <form method="post" action="/settings/users/{{.ID}}/toggle-admin" class="m-0">
-                            <input type="hidden" name="csrf_token" value="{{$.CsrfToken}}">
                             <button type="submit" class="btn btn-secondary btn-sm">
                                 {{if .IsAdmin}}Revoke admin{{else}}Make admin{{end}}
                             </button>
                         </form>
                         {{end}}
                         <form method="post" action="/settings/users/{{.ID}}/toggle-active" class="m-0">
-                            <input type="hidden" name="csrf_token" value="{{$.CsrfToken}}">
                             <button type="submit" class="btn btn-secondary btn-sm">
                                 {{if .IsActive}}Deactivate{{else}}Activate{{end}}
                             </button>
@@ -81,7 +76,6 @@
         </div>
 
         <form method="post" action="/settings/users">
-            <input type="hidden" name="csrf_token" value="{{.CsrfToken}}">
             <div class="d-flex align-items-end flex-wrap gap-2">
                 <div>
                     <label class="text-muted d-block mb-1 small">Username</label>

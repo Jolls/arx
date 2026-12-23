@@ -866,7 +866,7 @@ func (h *Handler) APIRecordUploadResultFile(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// RequireCsrfOnPost has already called r.ParseMultipartForm for every POST
+	// parsePostBody has already called r.ParseMultipartForm for every POST
 	// (see attachmentUploads's doc comment) — do not call it again here.
 	ups := attachmentUploads(r, "file")
 	if len(ups) == 0 {

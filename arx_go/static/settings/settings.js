@@ -83,11 +83,6 @@
         });
     }
 
-    function nqCsrf() {
-        var el = document.getElementById('nq-csrf');
-        return el ? el.value : '';
-    }
-
     function nqSetStatus(row, msg, kind) {
         var el = row.querySelector('.nq-status');
         if (!el) { return; }
@@ -104,7 +99,6 @@
         if (!sql) { nqSetStatus(row, 'SQL required', 'error'); return; }
 
         var body = new URLSearchParams();
-        body.append('csrf_token', nqCsrf());
         body.append('id', idEl.value || '');
         body.append('name', name);
         body.append('description', row.querySelector('[data-f=description]').value);
@@ -194,7 +188,6 @@
         if (!sql) { out.innerHTML = nqMessage('text-danger', 'No SQL to test.'); return; }
 
         var body = new URLSearchParams();
-        body.append('csrf_token', nqCsrf());
         body.append('sql', sql);
         body.append('result_type', resultType);
         nqCollectParams().forEach(function (p) {

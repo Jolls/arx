@@ -27,7 +27,7 @@
 <body>
 
 <div class="print-btn">
-  <button data-print-po data-po-number="{{.PO.Number}}" data-csrf-token="{{.CSRFToken}}" data-folder="{{.POFolderPath}}">&#9113; Print / Save PDF</button>
+  <button data-print-po data-po-number="{{.PO.Number}}" data-folder="{{.POFolderPath}}">&#9113; Print / Save PDF</button>
   <a href="/po/{{.PO.Number}}">&#8592; Back to PO</a>
   {{if .POFolderPath}}<span id="folder-hint" style="font-size:9pt; color:#666; margin-left:8px;">Save to: <code>{{.POFolderPath}}</code></span>{{end}}
 </div>

@@ -27,7 +27,6 @@
     <form id="upload-form" method="POST" action="{{.UploadFormAction}}" enctype="multipart/form-data" data-upload-drop
           class="d-flex align-items-center gap-2 mb-3 mt-3 p-2 rounded"
           style="border:2px dashed transparent;">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <input type="file" name="upload" id="upload-input" class="form-control" style="max-width:320px;" required>
         <button type="submit" class="btn btn-primary">Upload</button>
         <span class="text-muted" style="font-size:0.85em;">or drag a file here</span>

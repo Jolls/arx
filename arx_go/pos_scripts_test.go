@@ -34,7 +34,7 @@ func TestPOPageHooks(t *testing.T) {
 		`src="/static/pos/po_detail.js?v={{.AppVersion}}"`)
 	requireTemplate(t, "templates/pos/po_edit.html", `data-po-contact="supplier"`, `data-po-contact="receiver"`, "data-po-add-line",
 		`data-po-remove-line="{{.ID}}"`, `src="/static/pos/po_edit.js?v={{.AppVersion}}"`)
-	requireTemplate(t, "templates/pos/po_print.html", `data-print-po data-po-number="{{.PO.Number}}" data-csrf-token="{{.CSRFToken}}"`,
+	requireTemplate(t, "templates/pos/po_print.html", `data-print-po data-po-number="{{.PO.Number}}"`,
 		`<script src="/static/pos/po_print.js"></script>`)
 
 	lines := []purchasing.POLine{{ID: 7101, Qty: d(1), UnitCost: d(1)}, {ID: 7102, Qty: d(1), UnitCost: d(1)}}
@@ -208,16 +208,16 @@ func TestPOPrintScript(t *testing.T) {
 var copied = '', posts = [], printed = 0;
 globalThis.Copy = {copyText: function (s) { copied = s; return Promise.resolve(true); }};
 globalThis.print = function () { printed++; };
-globalThis.fetch = function (u, o) { posts.push(u + '?' + o.body); return Promise.resolve({}); };
+globalThis.fetch = function (u, o) { posts.push(u); return Promise.resolve({}); };
 var hint = fakeEl('folder-hint');
 `, []string{"static/pos/po_print.js"}, `
-click('[data-print-po]', {dataset: {folder: 'P:/PO/5002', poNumber: '5002', csrfToken: 'tok'}});
+click('[data-print-po]', {dataset: {folder: 'P:/PO/5002', poNumber: '5002'}});
 await flush();
 process.stdout.write(JSON.stringify({Copied: copied, Hint: hint.innerHTML, Posts: posts, Printed: printed}));`, &got)
 	if got.Copied != "P:/PO/5002" || !strings.Contains(got.Hint, "Folder path copied") || got.Printed != 1 {
 		t.Errorf("print: %+v", got)
 	}
-	if strings.Join(got.Posts, " ") != "/po/5002/mark-printed?csrf_token=tok /po/5002/open-folder?csrf_token=tok" {
+	if strings.Join(got.Posts, " ") != "/po/5002/mark-printed /po/5002/open-folder" {
 		t.Errorf("posts: %q", got.Posts)
 	}
 }

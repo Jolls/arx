@@ -136,7 +136,7 @@ func TestIntegration_SettingsSave_TestModeSwap(t *testing.T) {
 
 // TestIntegration_SettingsSave_TestModeToggleForcesRelogin covers issue #805
 // case 3: flipping test_mode on a request that swaps the DB clears the
-// session's user_id/csrf_token and redirects to /login, since auth is
+// session's user_id and redirects to /login, since auth is
 // per-database (#631).
 func TestIntegration_SettingsSave_TestModeToggleForcesRelogin(t *testing.T) {
 	server, user, password, database := arxDevProfile(t)
@@ -151,7 +151,6 @@ func TestIntegration_SettingsSave_TestModeToggleForcesRelogin(t *testing.T) {
 	seedRec := httptest.NewRecorder()
 	sess := h.session(seed)
 	sess.Values["user_id"] = 7
-	sess.Values["csrf_token"] = "some-token"
 	if err := sess.Save(seed, seedRec); err != nil {
 		t.Fatalf("save seed session: %v", err)
 	}
@@ -193,8 +192,5 @@ func TestIntegration_SettingsSave_TestModeToggleForcesRelogin(t *testing.T) {
 	sess2 := h.session(replay)
 	if _, ok := sess2.Values["user_id"]; ok {
 		t.Error("SettingsSave(relogin): user_id still present in session after test-mode DB swap")
-	}
-	if _, ok := sess2.Values["csrf_token"]; ok {
-		t.Error("SettingsSave(relogin): csrf_token still present in session after test-mode DB swap")
 	}
 }

@@ -143,7 +143,7 @@ func TestSettings_LoadWarningsHidePathFromNonAdmin(t *testing.T) {
 	}
 	h.update(func(s *runtimeState) { s.conn = &dbConn{db: db} })
 	req := httptest.NewRequest(http.MethodGet, "/settings", nil)
-	if data := h.settingsData(httptest.NewRecorder(), req, nil); data["LocalLoadError"] != "it could not be read (details in the server log)" || data["SecretsLoadError"] != "" {
+	if data := h.settingsData(req, nil); data["LocalLoadError"] != "it could not be read (details in the server log)" || data["SecretsLoadError"] != "" {
 		t.Errorf("LocalLoadError = %q, SecretsLoadError = %q", data["LocalLoadError"], data["SecretsLoadError"])
 	}
 }

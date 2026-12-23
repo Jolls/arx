@@ -114,7 +114,7 @@ func (h *Handler) fetchSupplierOptions(ctx context.Context) []settings.Option {
 	return opts
 }
 
-func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map[string]any) map[string]any {
+func (h *Handler) settingsData(r *http.Request, extra map[string]any) map[string]any {
 	var users []map[string]any
 	var usersError string
 	var namedQueries []NamedQueryRow
@@ -254,7 +254,6 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 		"CurrentUser":            h.currentUser(r),
 		"ReleaseNotes":           h.releaseNotes,
 		"ActiveTab":              "settings",
-		"CsrfToken":              h.csrfToken(w, r),
 	}
 	if connectionOnly {
 		data["ReleaseNotes"] = ""
@@ -282,7 +281,7 @@ func (h *Handler) Settings(w http.ResponseWriter, r *http.Request) {
 	if h.database() != nil {
 		r, _ = h.withUser(w, r)
 	}
-	h.render(w, r, "settings/settings.html", h.settingsData(w, r, nil))
+	h.render(w, r, "settings/settings.html", h.settingsData(r, nil))
 }
 
 // SettingsAttachmentCategoriesSave persists the attachment-category list to the
@@ -443,7 +442,7 @@ func (h *Handler) SettingsCompanyLogoSave(w http.ResponseWriter, r *http.Request
 		return
 	}
 	settingsError := func(msg string) {
-		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": msg}))
+		h.render(w, r, "settings/settings.html", h.settingsData(r, map[string]any{"Error": msg}))
 	}
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		settingsError(h.userErr("Logo upload failed", err))
@@ -741,7 +740,7 @@ type settingsSaveOutcome struct {
 // respondSettingsSave renders or redirects once the connect and file writes are done.
 func (h *Handler) respondSettingsSave(w http.ResponseWriter, r *http.Request, o settingsSaveOutcome) {
 	if o.connect.connErr != nil {
-		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{
+		h.render(w, r, "settings/settings.html", h.settingsData(r, map[string]any{
 			"Error":          o.connect.connErr.Message,
 			"ConnErrCode":    o.connect.connErr.Code,
 			"ConnErrDetails": o.connect.connErr.Details,
@@ -757,7 +756,7 @@ func (h *Handler) respondSettingsSave(w http.ResponseWriter, r *http.Request, o 
 		if o.restricted {
 			msg = "Nothing was saved: enter your database password to change the connection."
 		}
-		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": msg, "SaveError": o.saveErr}))
+		h.render(w, r, "settings/settings.html", h.settingsData(r, map[string]any{"Error": msg, "SaveError": o.saveErr}))
 		return
 	}
 
@@ -780,7 +779,6 @@ func (h *Handler) respondSettingsSave(w http.ResponseWriter, r *http.Request, o 
 		// attributed to a valid user in the now-active DB (#631).
 		sess := h.session(r)
 		delete(sess.Values, "user_id")
-		delete(sess.Values, "csrf_token")
 		sess.Save(r, w)
 		msg := "Active database is now " + h.cfg().ActiveDBName() + ". Please sign in again."
 		if o.saveErr != "" {
@@ -796,7 +794,7 @@ func (h *Handler) respondSettingsSave(w http.ResponseWriter, r *http.Request, o 
 	// once the connection is usable) — so this is always a redirect home, unless a
 	// config file could not be saved.
 	if o.saveErr != "" {
-		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"SaveError": o.saveErr}))
+		h.render(w, r, "settings/settings.html", h.settingsData(r, map[string]any{"SaveError": o.saveErr}))
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -807,7 +805,7 @@ func (h *Handler) respondSettingsSave(w http.ResponseWriter, r *http.Request, o 
 func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 	f := parseSettingsForm(r, h.signedOutConnection(r))
 	if err := f.restrict(h.cfg()); err != nil {
-		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": h.userText(err)}))
+		h.render(w, r, "settings/settings.html", h.settingsData(r, map[string]any{"Error": h.userText(err)}))
 		return
 	}
 
@@ -844,7 +842,7 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 // partial form can't blank the fields the main settings form writes.
 func (h *Handler) SettingsPreferencesSave(w http.ResponseWriter, r *http.Request) {
 	renderErr := func(w http.ResponseWriter, r *http.Request, err error) bool {
-		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{
+		h.render(w, r, "settings/settings.html", h.settingsData(r, map[string]any{
 			"Error": h.userErr("Could not save preferences", err),
 		}))
 		return true

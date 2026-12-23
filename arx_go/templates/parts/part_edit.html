@@ -15,7 +15,6 @@
     {{if .IsDuplicate}}<div class="alert alert-info">Duplicating from <strong>{{.DuplicateFrom}}</strong>{{if .SourceHasBOM}} — the BOM will be copied{{end}}. Enter a new part number.</div>{{end}}
 
     <form method="post" action="{{if .IsNew}}/parts{{else}}/part/{{.Part.ID}}{{end}}">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         {{if .DuplicateBOMFrom}}
         <input type="hidden" name="duplicate_bom_from" value="{{.DuplicateBOMFrom}}">
         <input type="hidden" name="duplicate_from" value="{{.DuplicateFrom}}">

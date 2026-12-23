@@ -8,9 +8,8 @@ function printPO(btn) {
     });
   }
   var url = '/po/' + btn.dataset.poNumber;
-  var body = new URLSearchParams({csrf_token: btn.dataset.csrfToken});
-  fetch(url + '/mark-printed', {method:'POST', body:body}).catch(function(){}).then(function() {
-    fetch(url + '/open-folder', {method:'POST', body:body}).catch(function(){});
+  fetch(url + '/mark-printed', {method:'POST'}).catch(function(){}).then(function() {
+    fetch(url + '/open-folder', {method:'POST'}).catch(function(){});
     window.print();
   });
 }

@@ -47,7 +47,6 @@ func settingsPageData(extra map[string]any) map[string]any {
 		},
 		"ReleaseNotes": "Arx v0.8.0",
 		"ActiveTab":    "settings",
-		"CsrfToken":    "tok",
 		"CurrentUser":  &auth.User{ID: 1, Username: "admin", IsAdmin: true},
 	}
 	for k, v := range extra {

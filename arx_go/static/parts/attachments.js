@@ -5,9 +5,8 @@
 var attRoot = document.querySelector('[data-part-attachments]');
 var ATT_PART_ID = attRoot.dataset.partId;
 var ATT_CATEGORIES = JSON.parse(document.getElementById('page-data').textContent).categories || [];
-// Read by paste_attachment.js and generateThumbnail; this file must load first.
+// Read by paste_attachment.js; this file must load first.
 var PASTE_ATTACHMENT_PART_ID = ATT_PART_ID;
-var PASTE_ATTACHMENT_CSRF_TOKEN = attRoot.dataset.csrfToken;
 var attPreviewDebounce = {};
 var attPreviewRequestSeq = {};
 
@@ -174,7 +173,7 @@ function generateThumbnail(btn, attID) {
     var orig = btn.textContent;
     btn.disabled = true;
     btn.textContent = 'Working…';
-    fetch('/api/part/' + ATT_PART_ID + '/attachments/' + attID + '/generate-thumbnail?csrf_token=' + encodeURIComponent(PASTE_ATTACHMENT_CSRF_TOKEN), { method: 'POST' })
+    fetch('/api/part/' + ATT_PART_ID + '/attachments/' + attID + '/generate-thumbnail', { method: 'POST' })
         .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
         .then(function (res) {
             if (!res.ok) { throw new Error((res.d && res.d.error) || 'Failed to generate thumbnail'); }

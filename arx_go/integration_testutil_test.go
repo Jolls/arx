@@ -172,7 +172,7 @@ func postForm(target string, vals url.Values) *http.Request {
 
 // postMultipart builds a multipart/form-data POST request carrying vals plus,
 // when fileField is non-empty, one uploaded file under that field. It calls
-// ParseMultipartForm itself, mirroring what the RequireCsrfOnPost middleware
+// ParseMultipartForm itself, mirroring what the parsePostBody middleware
 // does ahead of every handler in production.
 func postMultipart(t *testing.T, target string, vals url.Values, fileField, fileName string, fileBody []byte) *http.Request {
 	t.Helper()
