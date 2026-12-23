@@ -199,14 +199,11 @@ func (h *Handler) snapshotRecordResults(ctx context.Context, svc *records.Servic
 		byTest[s.FormRowID] = s
 	}
 
+	var snapshot []records.RecordResultSnapshot
 	for _, tid := range orderedResultIDs(record.TestOrder, byTest) {
-		s := byTest[tid]
-		s.EventID = eventID
-		if err := svc.InsertEventResult(ctx, s); err != nil {
-			return err
-		}
+		snapshot = append(snapshot, byTest[tid])
 	}
-	return nil
+	return svc.InsertEventResults(ctx, eventID, snapshot)
 }
 
 // orderedResultIDs returns the form_row_ids present in byTest, ordered by their position in the

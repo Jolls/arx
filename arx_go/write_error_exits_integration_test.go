@@ -91,13 +91,13 @@ func TestIntegration_WriteHandlerErrorExits(t *testing.T) {
 			{"DeclineRFQQuote", "Error declining quote"}}},
 		{"CreateRecord", h.CreateRecord, url.Values{}, []string{"id", strconv.Itoa(formID)}, false, []exit{
 			{"BEGIN", "commit error"}, {"LockSerialAllocation", "serial lock error"}, {"NextFormSerial", "serial number error"},
-			{"InsertRecord", "insert error"}, {"InsertResult", "materialize error"}}},
+			{"InsertRecord", "insert error"}, {"InsertResults", "materialize error"}}},
 		{"DuplicateRecord", h.DuplicateRecord, nil, []string{"id", strconv.Itoa(recordID)}, false, []exit{
 			{"BEGIN", "commit error"}, {"DuplicateRecord", "insert error"}, {"CopyRecordResults", "insert error"}}},
 		{"CreateForm", h.CreateForm, formPartVals, nil, false, []exit{
-			{"BEGIN", "commit error"}, {"InsertForm", "create error"}, {"CopyStep", "copy error"}}},
+			{"BEGIN", "commit error"}, {"InsertForm", "create error"}, {"CopySteps", "copy error"}}},
 		{"CreateDuplicate", h.CreateDuplicate, formPartVals, []string{"id", strconv.Itoa(formID)}, false, []exit{
-			{"BEGIN", "commit error"}, {"InsertForm", "insert error"}, {"CopyStep", "copy error"}}},
+			{"BEGIN", "commit error"}, {"InsertForm", "insert error"}, {"CopySteps", "copy error"}}},
 		{"ArchiveStep", h.ArchiveStep, url.Values{"archived": {"1"}}, []string{"id", strconv.Itoa(formID), "testID", strconv.Itoa(testID)}, false, []exit{
 			{"BEGIN", "archive error"}, {"SetStepArchived", "archive error"}}},
 	} {

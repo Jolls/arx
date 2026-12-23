@@ -7,11 +7,12 @@ package records
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"arx/internal/db"
 	"arx/internal/dbq"
 )
 
@@ -100,13 +101,6 @@ func optDate(t time.Time) *time.Time {
 
 // nullText stores "" as NULL.
 func nullText(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
-
-func optText(s *string) sql.NullString {
-	if s == nil {
-		return sql.NullString{}
-	}
-	return sql.NullString{String: *s, Valid: true}
-}
 
 // ── Forms ────────────────────────────────────────────────────────────────────
 
@@ -331,20 +325,43 @@ func (s *Service) CopyResults(ctx context.Context, fromRecordID, toRecordID int)
 
 // ResultDef is a step definition as frozen onto a result row (tokens already baked).
 type ResultDef struct {
-	Type                                                  int
-	Parameter, Specification, SpecMin, SpecNom, SpecMax   string
-	SpecUnits, PFType, Format, HideFormula, DefaultResult string
+	Type          int    `json:"type"`
+	Parameter     string `json:"parameter"`
+	Specification string `json:"specification"`
+	SpecMin       string `json:"spec_min"`
+	SpecNom       string `json:"spec_nom"`
+	SpecMax       string `json:"spec_max"`
+	SpecUnits     string `json:"spec_units"`
+	PFType        string `json:"pf_type"`
+	Format        string `json:"format"`
+	HideFormula   string `json:"hide_formula"`
+	DefaultResult string `json:"default_result"`
 }
 
-// InsertResult materializes a step's definition onto a record. result / comment / passFail nil = NULL (a
-// fresh row).
-func (s *Service) InsertResult(ctx context.Context, recordID, stepID int, d ResultDef, result, comment *string, passFail *bool) error {
-	return s.q.InsertResult(ctx, dbq.InsertResultParams{
-		RecordID: recordID, StepID: stepID, Type: d.Type, Parameter: d.Parameter, Specification: d.Specification,
-		SpecMin: d.SpecMin, SpecNom: d.SpecNom, SpecMax: d.SpecMax, SpecUnits: d.SpecUnits, PfType: d.PFType,
-		Format: d.Format, HideFormula: d.HideFormula, DefaultResult: d.DefaultResult,
-		Result: optText(result), Comment: optText(comment), PassFail: passFail,
-	})
+// NewResult is a step to materialize onto a record. Result / Comment / PassFail nil = NULL (a fresh row).
+type NewResult struct {
+	Ord    int `json:"ord"` // set by InsertResults
+	StepID int `json:"form_row_id"`
+	ResultDef
+	Result   *string `json:"result"`
+	Comment  *string `json:"comment"`
+	PassFail *bool   `json:"pass_fail"`
+}
+
+// InsertResults materializes steps onto a record, in order. Like the other multi-row writes it is one
+// statement (#646), and a no-op for an empty list.
+func (s *Service) InsertResults(ctx context.Context, recordID int, rows []NewResult) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	for i := range rows {
+		rows[i].Ord = i
+	}
+	arg, err := db.JSONRows(rows)
+	if err != nil {
+		return err
+	}
+	return s.q.InsertResults(ctx, dbq.InsertResultsParams{RecordID: recordID, Rows: arg})
 }
 
 // ResultEvals are a result row's evaluated spec_min/nom/max (#468); "" = not evaluated.
@@ -354,15 +371,25 @@ type ResultEvals struct {
 	Max string `json:"eval_max"`
 }
 
-// RefreshResult re-pulls a definition into an existing result row with re-evaluated bounds and a
-// recomputed pass/fail.
-func (s *Service) RefreshResult(ctx context.Context, id int, d ResultDef, ev ResultEvals, passFail *bool) error {
-	return s.q.RefreshResult(ctx, dbq.RefreshResultParams{
-		ID: id, Type: d.Type, Parameter: d.Parameter, Specification: d.Specification, SpecMin: d.SpecMin,
-		SpecNom: d.SpecNom, SpecMax: d.SpecMax, SpecUnits: d.SpecUnits, PfType: d.PFType, Format: d.Format,
-		HideFormula: d.HideFormula, DefaultResult: d.DefaultResult, EvalMin: ev.Min, EvalNom: ev.Nom, EvalMax: ev.Max,
-		PassFail: passFail,
-	})
+// ResultRefresh is an existing result row's definition and re-evaluation for RefreshResults.
+type ResultRefresh struct {
+	ID int `json:"id"`
+	ResultDef
+	ResultEvals
+	PassFail *bool `json:"pass_fail"`
+}
+
+// RefreshResults re-pulls definitions into existing result rows with re-evaluated bounds and a recomputed
+// pass/fail.
+func (s *Service) RefreshResults(ctx context.Context, rows []ResultRefresh) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	arg, err := db.JSONRows(rows)
+	if err != nil {
+		return err
+	}
+	return s.q.RefreshResults(ctx, arg)
 }
 
 // ResultEvalUpdate is one row's re-evaluation for UpdateResultEvals.
@@ -378,20 +405,42 @@ func (s *Service) UpdateResultEvals(ctx context.Context, rows []ResultEvalUpdate
 	if len(rows) == 0 {
 		return nil
 	}
-	b, err := json.Marshal(rows)
+	arg, err := db.JSONRows(rows)
 	if err != nil {
 		return err
 	}
-	return s.q.UpdateResultEvals(ctx, string(b))
+	return s.q.UpdateResultEvals(ctx, arg)
 }
 
-// DeleteResult removes a result row (resync drops an archived step that never recorded a value).
-func (s *Service) DeleteResult(ctx context.Context, id int) error {
-	return s.q.DeleteResult(ctx, id)
+// DeleteResults removes result rows (resync drops archived steps that never recorded a value).
+func (s *Service) DeleteResults(ctx context.Context, ids []int) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	arg, err := db.JSONRows(ids)
+	if err != nil {
+		return err
+	}
+	return s.q.DeleteResults(ctx, arg)
 }
 
-func (s *Service) UpdateResultValue(ctx context.Context, id int, result, comment string, passFail *bool) error {
-	return s.q.UpdateResultValue(ctx, dbq.UpdateResultValueParams{ID: id, Result: result, Comment: comment, PassFail: passFail})
+// ResultValueUpdate is one row's new value for UpdateResultValues.
+type ResultValueUpdate struct {
+	ID       int    `json:"id"`
+	Result   string `json:"result"`
+	Comment  string `json:"comment"`
+	PassFail *bool  `json:"pass_fail"`
+}
+
+func (s *Service) UpdateResultValues(ctx context.Context, rows []ResultValueUpdate) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	arg, err := db.JSONRows(rows)
+	if err != nil {
+		return err
+	}
+	return s.q.UpdateResultValues(ctx, arg)
 }
 
 // ClaimRecord takes a WIP record's row lock for the rest of the tx (#191); false = locked or missing.
@@ -450,11 +499,30 @@ func (s *Service) InsertRecordEvent(ctx context.Context, recordID int, eventType
 		Username: username, Comments: nullText(comments)})
 }
 
-// InsertEventResult adds one row to a completion snapshot.
-func (s *Service) InsertEventResult(ctx context.Context, e RecordResultSnapshot) error {
-	return s.q.InsertEventResult(ctx, dbq.InsertEventResultParams{EventID: e.EventID, FormRowID: e.FormRowID,
-		Parameter: e.Parameter, Specification: e.Specification, SpecUnits: e.SpecUnits, Result: e.Result,
-		PassFail: e.PassFail, Comment: e.Comment})
+// InsertEventResults stores a completion snapshot for the event, in display order.
+func (s *Service) InsertEventResults(ctx context.Context, eventID int, rows []RecordResultSnapshot) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	type row struct {
+		Ord           int    `json:"ord"`
+		FormRowID     int    `json:"form_row_id"`
+		Parameter     string `json:"parameter"`
+		Specification string `json:"specification"`
+		SpecUnits     string `json:"spec_units"`
+		Result        string `json:"result"`
+		PassFail      *bool  `json:"pass_fail"`
+		Comment       string `json:"comment"`
+	}
+	out := make([]row, len(rows))
+	for i, e := range rows {
+		out[i] = row{i, e.FormRowID, e.Parameter, e.Specification, e.SpecUnits, e.Result, e.PassFail, e.Comment}
+	}
+	arg, err := db.JSONRows(out)
+	if err != nil {
+		return err
+	}
+	return s.q.InsertEventResults(ctx, dbq.InsertEventResultsParams{EventID: eventID, Rows: arg})
 }
 
 // ── Form writes ──────────────────────────────────────────────────────────────
@@ -483,41 +551,86 @@ func (s *Service) InsertFormEvent(ctx context.Context, formID int, eventType, us
 		Username: username, Comments: nullText(comments)})
 }
 
-// StepDef is a step's editable fields as posted. On write "" stores NULL, except where UpdateStep /
-// InsertStep say otherwise.
+// StepDef is a step's editable fields as posted. On write "" stores NULL, except where UpdateSteps /
+// InsertSteps say otherwise.
 type StepDef struct {
-	Type                                                                   int
-	Parameter, Specification, SpecNom, SpecMin, SpecMax, SpecUnits, PFType string
-	DefaultResult, HideFormula, Category, SheetName, InstrumentTypes       string
-	Format, Comment                                                        string
+	Type            int    `json:"type"`
+	Parameter       string `json:"parameter"`
+	Specification   string `json:"specification"`
+	SpecNom         string `json:"spec_nom"`
+	SpecMin         string `json:"spec_min"`
+	SpecMax         string `json:"spec_max"`
+	SpecUnits       string `json:"spec_units"`
+	PFType          string `json:"pf_type"`
+	DefaultResult   string `json:"default_result"`
+	HideFormula     string `json:"hide_formula"`
+	Category        string `json:"category"`
+	SheetName       string `json:"sheet_name"`
+	InstrumentTypes string `json:"instrument_types"`
+	Format          string `json:"format"`
+	Comment         string `json:"comment"`
 }
 
-// UpdateStep saves one of formID's steps; parameter and specification are stored as given ("" stays "").
-func (s *Service) UpdateStep(ctx context.Context, formID, id int, d StepDef) error {
-	return s.q.UpdateStep(ctx, dbq.UpdateStepParams{
-		ID: id, FormID: formID, Type: d.Type, Parameter: d.Parameter, Specification: d.Specification,
-		SpecNom: nullText(d.SpecNom), SpecMin: nullText(d.SpecMin), SpecMax: nullText(d.SpecMax),
-		SpecUnits: nullText(d.SpecUnits), PfType: nullText(d.PFType), DefaultResult: nullText(d.DefaultResult),
-		HideFormula: nullText(d.HideFormula), Category: nullText(d.Category), SheetName: nullText(d.SheetName),
-		InstrumentTypes: nullText(d.InstrumentTypes), Format: nullText(d.Format), Comment: nullText(d.Comment),
-	})
+// StepUpdate is an existing step's new definition for UpdateSteps.
+type StepUpdate struct {
+	ID int `json:"id"`
+	StepDef
 }
 
-// InsertStep adds a step to formID and returns its id; parameter is stored as given ("" stays "").
-func (s *Service) InsertStep(ctx context.Context, formID int, d StepDef) (int, error) {
-	return s.q.InsertStep(ctx, dbq.InsertStepParams{
-		FormID: formID, Type: d.Type, Parameter: d.Parameter, Specification: nullText(d.Specification),
-		SpecNom: nullText(d.SpecNom), SpecMin: nullText(d.SpecMin), SpecMax: nullText(d.SpecMax),
-		SpecUnits: nullText(d.SpecUnits), PfType: nullText(d.PFType), DefaultResult: nullText(d.DefaultResult),
-		HideFormula: nullText(d.HideFormula), Category: nullText(d.Category), SheetName: nullText(d.SheetName),
-		InstrumentTypes: nullText(d.InstrumentTypes), Format: nullText(d.Format), Comment: nullText(d.Comment),
-	})
+// UpdateSteps saves steps of formID, another form's being left alone; parameter and specification are
+// stored as given ("" stays "").
+func (s *Service) UpdateSteps(ctx context.Context, formID int, rows []StepUpdate) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	ids, err := db.JSONRows(db.MapRows(rows, func(r StepUpdate) int { return r.ID }))
+	if err != nil {
+		return err
+	}
+	if err := s.q.LockSteps(ctx, dbq.LockStepsParams{FormID: formID, Ids: ids}); err != nil {
+		return err
+	}
+	arg, err := db.JSONRows(rows)
+	if err != nil {
+		return err
+	}
+	return s.q.UpdateSteps(ctx, dbq.UpdateStepsParams{FormID: formID, Rows: arg})
 }
 
-// CopyStep copies one of fromFormID's steps into toFormID and returns the new id; sql.ErrNoRows when stepID
-// isn't one of fromFormID's steps.
-func (s *Service) CopyStep(ctx context.Context, fromFormID, stepID, toFormID int) (int, error) {
-	return s.q.CopyStep(ctx, dbq.CopyStepParams{FromFormID: fromFormID, StepID: stepID, ToFormID: toFormID})
+// InsertSteps adds steps to formID and returns their ids, in the same order; parameter is stored as given
+// ("" stays "").
+func (s *Service) InsertSteps(ctx context.Context, formID int, steps []StepDef) ([]int, error) {
+	if len(steps) == 0 {
+		return nil, nil
+	}
+	type row struct {
+		Ord int `json:"ord"`
+		StepDef
+	}
+	rows := make([]row, len(steps))
+	for i, d := range steps {
+		rows[i] = row{i, d}
+	}
+	arg, err := db.JSONRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := s.q.InsertSteps(ctx, dbq.InsertStepsParams{FormID: formID, Rows: arg})
+	slices.Sort(ids) // ids ascend in insertion order; RETURNING doesn't promise to
+	return ids, err
+}
+
+// CopySteps copies steps of fromFormID, given in step order, into toFormID and sets toFormID's step order to
+// the copies. Ids that aren't fromFormID's steps are skipped.
+func (s *Service) CopySteps(ctx context.Context, fromFormID, toFormID int, stepIDs []int) error {
+	if len(stepIDs) == 0 {
+		return nil // a new form's step order is already empty
+	}
+	arg, err := db.JSONRows(stepIDs)
+	if err != nil {
+		return err
+	}
+	return s.q.CopySteps(ctx, dbq.CopyStepsParams{FromFormID: fromFormID, ToFormID: toFormID, StepIds: arg})
 }
 
 func (s *Service) SetStepArchived(ctx context.Context, formID, id int, archived bool) error {

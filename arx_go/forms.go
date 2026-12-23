@@ -114,20 +114,7 @@ func (h *Handler) copyFormSteps(ctx context.Context, svc *records.Service, sourc
 		return err
 	}
 
-	// Walk steps in source test_order sequence; ids that aren't the source's steps are skipped.
-	orderedIDs := form.OrderedTestIDs()
-	idParts := make([]string, 0, len(orderedIDs))
-	for _, oldID := range orderedIDs {
-		newStepID, err := svc.CopyStep(ctx, sourceID, oldID, newFormID)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		idParts = append(idParts, strconv.Itoa(newStepID))
-	}
-	return svc.SetFormTestOrder(ctx, newFormID, strings.Join(idParts, ","))
+	return svc.CopySteps(ctx, sourceID, newFormID, form.OrderedTestIDs())
 }
 
 // NewForm — GET /forms/new
