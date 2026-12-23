@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"mime/multipart"
 	"net/http"
@@ -370,11 +371,12 @@ func deleteAttachmentFileIfUnshared(ctx context.Context, inUse func(context.Cont
 // "<scope>|<link>" entries (NUL can't occur in a file name). Cancel deletes only
 // a listed name, never one taken from the form alone (#572). scope
 // ("part"/"supplier") keeps a name issued under one root from being deleted
-// under the other. The list holds the last maxPendingDiscards, so warnings open
-// in several tabs each keep a working Cancel.
+// under the other. The list holds the newest entries that fit in
+// maxPendingDiscardBytes, so warnings open in several tabs each keep a working
+// Cancel while the cookie stays under securecookie's 4096-byte limit.
 const (
-	pendingDiscardKey  = "pending_discards"
-	maxPendingDiscards = 10
+	pendingDiscardKey      = "pending_discards"
+	maxPendingDiscardBytes = 1200 // the longest file name is about 765 bytes
 )
 
 // rememberPendingDiscard lists link as an import the warning now rendering may discard.
@@ -382,11 +384,13 @@ func (h *Handler) rememberPendingDiscard(w http.ResponseWriter, r *http.Request,
 	sess := h.session(r)
 	s, _ := sess.Values[pendingDiscardKey].(string)
 	list := append(strings.FieldsFunc(s, func(c rune) bool { return c == 0 }), scope+"|"+link)
-	if len(list) > maxPendingDiscards {
-		list = list[len(list)-maxPendingDiscards:]
+	for len(list) > 1 && len(strings.Join(list, "\x00")) > maxPendingDiscardBytes {
+		list = list[1:]
 	}
 	sess.Values[pendingDiscardKey] = strings.Join(list, "\x00")
-	sess.Save(r, w)
+	if err := sess.Save(r, w); err != nil {
+		log.Printf("remember pending discard: %v", err)
+	}
 }
 
 // takePendingDiscard reports whether rememberPendingDiscard listed link for

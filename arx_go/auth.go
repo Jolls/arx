@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gorilla/sessions"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"arx/internal/auth"
 	arxbase "arx/internal/config"
@@ -54,6 +56,7 @@ const userRefreshTimeout = 10 * time.Second
 func (h *Handler) cachedUserByID(ctx context.Context, id int, allowStale bool) (*User, error) {
 	h.userMu.RLock()
 	entry, ok := h.userCache[id]
+	gen := h.userGen
 	h.userMu.RUnlock()
 	if ok && time.Now().Before(entry.expires) {
 		return entry.user, nil
@@ -69,7 +72,9 @@ func (h *Handler) cachedUserByID(ctx context.Context, id int, allowStale bool) (
 	}
 
 	h.userMu.Lock()
-	h.userCache[id] = &userCacheEntry{user: u, expires: time.Now().Add(userCacheTTL)}
+	if h.userGen == gen { // else invalidated during the lookup, so u may be pre-change data (#619)
+		h.userCache[id] = &userCacheEntry{user: u, expires: time.Now().Add(userCacheTTL)}
+	}
 	h.userMu.Unlock()
 	return u, nil
 }
@@ -113,6 +118,16 @@ func (h *Handler) refreshUserAsync(id int, entry *userCacheEntry) {
 func (h *Handler) invalidateUserCache(id int) {
 	h.userMu.Lock()
 	delete(h.userCache, id)
+	h.userGen++
+	h.userMu.Unlock()
+}
+
+// clearUserCache evicts every cached user. Called after a database swap, where the
+// same id can be a different user.
+func (h *Handler) clearUserCache() {
+	h.userMu.Lock()
+	clear(h.userCache)
+	h.userGen++
 	h.userMu.Unlock()
 }
 
@@ -129,6 +144,17 @@ func (h *Handler) userCount(ctx context.Context) (int, error) {
 func serverError(w http.ResponseWriter, msg string, err error) {
 	log.Printf("%s: %v", msg, err)
 	http.Error(w, msg, http.StatusInternalServerError)
+}
+
+// loginDBError reports a failed user lookup at login. A missing column (42703) means the
+// database is older than this exe, so say that instead of a bare 500.
+func loginDBError(w http.ResponseWriter, r *http.Request, err error) {
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "42703" {
+		log.Printf("login: %v", err)
+		http.Redirect(w, r, "/login?error=this+database+needs+migrating+before+this+version+of+Arx+can+use+it", http.StatusSeeOther)
+		return
+	}
+	serverError(w, "database error", err)
 }
 
 // --- Session helpers ---
@@ -323,7 +349,7 @@ func (h *Handler) LoginPost(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := h.users().Authenticate(r.Context(), username, password)
 	if err != nil {
-		serverError(w, "database error", err)
+		loginDBError(w, r, err)
 		return
 	}
 	if u == nil {

@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.185] - 2026-12-22
+### Fixed
+- Delete, Approve, Convert to PO and similar buttons always ask first, even when clicked while the page is still loading ([#505](https://github.com/Jolls/arx/issues/505))
+- Signing in works straight away after switching to another database, instead of sometimes returning to the login page for a minute ([#505](https://github.com/Jolls/arx/issues/505))
+- Signing in to a database that needs migrating says so, instead of showing "database error" ([#505](https://github.com/Jolls/arx/issues/505))
+- Cancel on a duplicate-file warning removes the imported file even after many earlier warnings were left unanswered ([#505](https://github.com/Jolls/arx/issues/505))
+### Security
+- Debug SQL logging no longer prints the DigiKey client secret ([#618](https://github.com/Jolls/arx/issues/618))
+- A password reset or deactivation ends the user's sessions even if one of their requests is in progress ([#619](https://github.com/Jolls/arx/issues/619))
+
 ## [0.8.184] - 2026-12-22
 ### Fixed
 - Columns hidden from the Parts list's Columns menu stay hidden after a reload, filter, sort or page change, so values line up with their headings ([#614](https://github.com/Jolls/arx/issues/614))
