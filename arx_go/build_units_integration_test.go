@@ -812,6 +812,7 @@ func TestIntegration_BuildAtTestTime(t *testing.T) {
 
 	req := withID(postForm(fmt.Sprintf("/records/%d/edit", recordID), url.Values{
 		"build_panel":                 {"1"},
+		"record_date":                 {"2026-03-04"},
 		fmt.Sprintf("lot[%d]", comp1): {strconv.Itoa(comp1Lot)},
 		fmt.Sprintf("lot[%d]", comp2): {strconv.Itoa(comp2Lot)},
 	}), recordID)
@@ -826,6 +827,19 @@ func TestIntegration_BuildAtTestTime(t *testing.T) {
 		t.Fatalf("no new build created for %d (max id %d)", testedPart, buildID)
 	}
 	_ = h.queryRowContext(ctx, `SELECT COALESCE(output_lot_id,0) FROM build WHERE id=$1`, buildID).Scan(&outputLotID)
+
+	// The posted record date is saved and dates the build and its ledger rows.
+	var recDate, bDate string
+	var offDate int
+	if err := h.queryRowContext(ctx, `SELECT to_char(record_date,'YYYY-MM-DD'),
+		(SELECT to_char(build_date,'YYYY-MM-DD') FROM build WHERE id=$2),
+		(SELECT COUNT(*) FROM inventory_transaction WHERE note=$3 AND txn_date::date <> '2026-03-04')
+		FROM form_record WHERE id=$1`, recordID, buildID, fmt.Sprintf("Build #%d", buildID)).Scan(&recDate, &bDate, &offDate); err != nil {
+		t.Fatalf("read dates: %v", err)
+	}
+	if recDate != "2026-03-04" || bDate != "2026-03-04" || offDate != 0 {
+		t.Errorf("record/build date = %s/%s, %d ledger rows on another date, want 2026-03-04 throughout", recDate, bDate, offDate)
+	}
 
 	// Record points at a minted unit; lot/build NULL on the record (Q8).
 	var gotUnit, gotLot, gotBuild sql.NullInt64

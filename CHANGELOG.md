@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.193] - 2026-12-22
+### Added
+- Tests for write paths and gates that neither suite covered: the PO print approval gate, refused build quantities, first-run admin creation, PO and supplier folder uploads, DigiKey credential saving, the attachment batch staging check and the record date on a build at test time ([#627](https://github.com/Jolls/arx/issues/627))
+
 ## [0.8.191] - 2026-12-22
 ### Changed
 - Creating and updating a PO, setting its status after a receipt and declining an RFQ's other quotes moved from the page handlers into `internal/purchasing` ([#624](https://github.com/Jolls/arx/issues/624))
