@@ -12,6 +12,8 @@ go vet ./... && go build ./... && go test ./...
 
 CI also fails on Go files that aren't `gofmt`-formatted.
 
+CI runs [golangci-lint](https://golangci-lint.run) with `.golangci.yml`, for Linux and Windows. Install the same version with `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0`, then run `golangci-lint run ./...`; prefix `GOOS=linux` or `GOOS=windows` to check the other OS.
+
 Windows-only source files need a `!windows`-tagged counterpart so the Linux CI job compiles.
 
 ## Database and migrations

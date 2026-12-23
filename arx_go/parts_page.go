@@ -34,7 +34,7 @@ func (h *Handler) partTab(w http.ResponseWriter, r *http.Request, detailTab stri
 		h.renderError(w, r, loadErr("part", pErr).Error())
 		return nil, parts.Part{}, false
 	}
-	h.applyCategoryTabs(r.Context(), &p)
+	h.applyCategoryTabs(&p)
 	h.setNavContext(w, r, fmt.Sprintf("/part/%d", p.ID), p.PartNumber)
 	if !h.tabGate(w, r, p, detailTab) {
 		return nil, parts.Part{}, false
@@ -63,7 +63,7 @@ func (h *Handler) partForWrite(w http.ResponseWriter, r *http.Request, detailTab
 		h.renderError(w, r, loadErr("part", err).Error())
 		return parts.Part{}, false
 	}
-	h.applyCategoryTabs(r.Context(), &p)
+	h.applyCategoryTabs(&p)
 	if !h.tabGate(w, r, p, detailTab) {
 		return parts.Part{}, false
 	}

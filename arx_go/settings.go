@@ -410,15 +410,16 @@ func (h *Handler) SettingsDefaultRouteSave(w http.ResponseWriter, r *http.Reques
 	h.savePref(w, r, http.StatusFound, logPrefError("default_route"), func(r *http.Request) prefSetter {
 		var route string
 		choice := r.FormValue("landing_choice")
-		if choice == "custom" {
+		switch {
+		case choice == "custom":
 			s, ok := sanitizeLandingRoute(r.FormValue("custom_route"))
 			if !ok {
 				return nil
 			}
 			route = s
-		} else if isPresetLanding(choice) {
+		case isPresetLanding(choice):
 			route = choice
-		} else {
+		default:
 			return nil
 		}
 		return func(ctx context.Context, id int) error { return h.users().SetDefaultRoute(ctx, id, route) }
