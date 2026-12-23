@@ -60,11 +60,11 @@ func TestIntegration_SQLLog_OncePerStatementAndMasked(t *testing.T) {
 		} {
 			*st = sqlStats{}
 			got := captureSQL(t, h, func() {
-				if err := run("SELECT $1::text,\n $2::text", c.args...); err != nil {
+				if err := run("SELECT $1::text,\n $2::text FROM pg_sleep(0.002)", c.args...); err != nil {
 					t.Errorf("%s: %v", name, err)
 				}
 			})
-			if want := []string{"[SQL] SELECT $1::text, $2::text | args=" + c.want}; !slices.Equal(got, want) {
+			if want := []string{"[SQL] SELECT $1::text, $2::text FROM pg_sleep(0.002) | args=" + c.want}; !slices.Equal(got, want) {
 				t.Errorf("%s: log = %q, want %q", name, got, want)
 			}
 			if st.count != 1 || st.queries != 1 || st.total <= 0 {

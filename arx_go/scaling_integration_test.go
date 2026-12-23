@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"os"
@@ -280,7 +281,7 @@ func measureScaling(t *testing.T, h *Handler, c scaleCase) (before, after int) {
 	fn := c.handler(h)
 	fx := c.setup(t, h)
 	fx.grow(scaleBaseRows)
-	scaleGet(t, h, c.pattern, fn, fx.target) // warm-up: statements prepared, connections open
+	scaleGet(t, h, c.pattern, fn, fx.target) // warm-up: connections open
 	baseBody, st := scaleGet(t, h, c.pattern, fn, fx.target)
 	before = st.count
 	baseChildren := fx.children()
@@ -392,8 +393,8 @@ func TestIntegration_ScalingFixtures_PagesRenderChildRows(t *testing.T) {
 }
 
 // TestIntegration_HiddenEvents_FreshPool checks the real pgx behavior behind sqlStats' hidden
-// counts on a pool built by arxdb.Connect: the first use of a connection pings and prepares, a
-// repeat does neither, and a statement on a second connection opens one.
+// counts on a pool built by arxdb.Connect: the first use of a connection pings, a
+// repeat does not, and a statement on a second connection opens one.
 func TestIntegration_HiddenEvents_FreshPool(t *testing.T) {
 	liveHandler(t) // vets ARX_TEST_DSN (ArxDev only, sentinel row)
 	dsn := os.Getenv("ARX_TEST_DSN")
@@ -417,18 +418,17 @@ func TestIntegration_HiddenEvents_FreshPool(t *testing.T) {
 		st := &sqlStats{}
 		return context.WithValue(context.Background(), ctxSQLStatsKey, st), st
 	}
-	type hidden struct{ opens, prepares, pings, count int }
-	got := func(st *sqlStats) hidden { return hidden{st.opens, st.prepares, st.pings, st.count} }
+	type hidden struct{ opens, pings, count int }
+	got := func(st *sqlStats) hidden { return hidden{st.opens, st.pings, st.count} }
 
-	q1 := fmt.Sprintf("SELECT 1 /* %s */", smokeUniq("hidden"))
 	ctx, st := statsCtx()
-	run(ctx, q1)
-	if want := (hidden{0, 1, 1, 1}); got(st) != want {
-		t.Errorf("first query on a fresh pool: %+v, want %+v (opens, prepares, pings, count)", got(st), want)
+	run(ctx, "SELECT 1")
+	if want := (hidden{0, 1, 1}); got(st) != want {
+		t.Errorf("first query on a fresh pool: %+v, want %+v (opens, pings, count)", got(st), want)
 	}
 	ctx, st = statsCtx()
-	run(ctx, q1)
-	if want := (hidden{0, 0, 0, 1}); got(st) != want {
+	run(ctx, "SELECT 1")
+	if want := (hidden{0, 0, 1}); got(st) != want {
 		t.Errorf("same query again: %+v, want %+v", got(st), want)
 	}
 
@@ -438,9 +438,41 @@ func TestIntegration_HiddenEvents_FreshPool(t *testing.T) {
 	}
 	defer held.Close()
 	ctx, st = statsCtx()
-	run(ctx, fmt.Sprintf("SELECT 1 /* %s */", smokeUniq("hidden")))
-	if want := (hidden{1, 1, 0, 1}); got(st) != want {
+	run(ctx, "SELECT 1")
+	if want := (hidden{1, 0, 1}); got(st) != want {
 		t.Errorf("query needing a second connection: %+v, want %+v", got(st), want)
+	}
+}
+
+// Both pools send a query in one round trip, without preparing it (#645), and store a time by its own
+// calendar day and clock whatever its zone.
+func TestIntegration_PoolsDontPrepare(t *testing.T) {
+	liveHandler(t) // vets ARX_TEST_DSN (ArxDev only, sentinel row)
+	dsn := os.Getenv("ARX_TEST_DSN")
+	if dsn == "" {
+		t.Skip("needs an explicit ARX_TEST_DSN")
+	}
+	evening := time.Date(2026, 12, 22, 17, 5, 6, 789000000, time.FixedZone("PST", -8*60*60)) // already the 23rd in UTC
+	for name, open := range map[string]func(string) (*sql.DB, error){"Connect": arxdb.Connect, "OpenReadOnly": arxdb.OpenReadOnly} {
+		db, err := open(dsn)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		defer db.Close()
+		db.SetMaxOpenConns(1)
+		var date, ts string
+		var instant time.Time
+		if err := db.QueryRow(`SELECT $1::date::text, $2::timestamp::text, $3::timestamptz`, evening, evening, evening).
+			Scan(&date, &ts, &instant); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if date != "2026-12-22" || ts != "2026-12-22 17:05:06.789" || !instant.Equal(evening) {
+			t.Errorf("%s: %s came back as date %s, timestamp %s, timestamptz %s", name, evening, date, ts, instant)
+		}
+		var prepared int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pg_prepared_statements`).Scan(&prepared); err != nil || prepared != 0 {
+			t.Errorf("%s: %d prepared statements, %v; want 0", name, prepared, err)
+		}
 	}
 }
 
@@ -454,8 +486,7 @@ const simulatedRTT = 80 * time.Millisecond
 // (count x 80 ms) per route (#613, #361), and fails when a page exceeds its round-trip budget.
 // Budgets are the measured count: raising one is a deliberate decision, lowering one locks in
 // a win. "Round trips" means the critical path on a page that fans out (#426); the total
-// queries are logged alongside, as is "hidden": connection opens, statement preparations and
-// idle pings, which cost real round trips but are not queries, so they are logged, not
+// queries are logged alongside, as is "hidden": connection opens and idle pings, which cost real round trips but are not queries, so they are logged, not
 // budgeted (#430). TestRouteBudgetsCoverAllGETRoutes fails the build when a GET route has
 // neither a row nor a documented exemption.
 // Calls handlers directly with the seeded admin on the context (bypassing RequireAuth and CSRF),
