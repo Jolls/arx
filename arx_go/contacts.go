@@ -178,7 +178,7 @@ func (h *Handler) renderContactEdit(w http.ResponseWriter, r *http.Request, c co
 // validateContact checks the contact form: a name is required.
 func validateContact(r *http.Request) error {
 	if fv(r, "CNName") == "" {
-		return errors.New("Contact name is required")
+		return errors.New("Contact name is required") //nolint:staticcheck // ST1005: shown to the user as written
 	}
 	return nil
 }

@@ -1,0 +1,25 @@
+# Run by CI for Linux and Windows (#625): golangci-lint run ./... && GOOS=windows golangci-lint run ./...
+# Not enabled: errcheck (most hits are deliberate, such as deferred Close) and gocognit (the existing
+# long functions need refactoring first). Both can be added later.
+version: "2"
+run:
+  tests: false
+linters:
+  default: none
+  enable:
+    - gocritic
+    - ineffassign
+    - perfsprint
+    - staticcheck
+    - unparam
+    - unused
+  exclusions:
+    generated: strict # skips sqlc's internal/dbq
+    rules:
+      # Temporary: pos.go is being rewritten on another branch (#624). Fix these lines and drop the rule after it merges.
+      - linters: [perfsprint]
+        path: arx_go/pos\.go
+        source: setNavContext\(w, r, fmt\.Sprintf\("/po/%s"
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

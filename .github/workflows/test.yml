@@ -35,6 +35,13 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # Built from source so it uses the Go version above. Twice: build tags split files by OS (#625).
+      - name: Lint
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          golangci-lint run ./...
+          GOOS=windows golangci-lint run ./...
+
       - name: Build
         run: go build ./...
 
