@@ -24,6 +24,7 @@ type contextKey int
 
 const ctxUserKey contextKey = 1
 const ctxSQLStatsKey contextKey = 2
+const ctxConnKey contextKey = 3 // *dbConn, see withConn
 
 // User holds the identity of the logged-in user.
 type User = auth.User
@@ -72,7 +73,9 @@ func (h *Handler) cachedUserByID(ctx context.Context, id int, allowStale bool) (
 	}
 
 	h.userMu.Lock()
-	if h.userGen == gen { // else invalidated during the lookup, so u may be pre-change data (#619)
+	// Not if invalidated during the lookup, when u may be pre-change data (#619), nor if u is from a
+	// database Settings has switched away from (#640).
+	if h.userGen == gen && h.connFor(ctx) == h.st().conn {
 		h.userCache[id] = &userCacheEntry{user: u, expires: time.Now().Add(userCacheTTL)}
 	}
 	h.userMu.Unlock()
@@ -177,21 +180,24 @@ const sessionIdleTimeout = 7 * 24 * time.Hour
 // request predates the timeout is treated as logged out. A session whose stamped
 // epoch differs from the user's session_epoch (bumped by a password reset or
 // toggle-active, #573) is also treated as logged out, and so is one signed in on
-// another database, where the same id can be a different user (#621).
+// another database, where the same id can be a different user (#621). The returned request's
+// statements stay on the database the user was read from (#640).
 func (h *Handler) withUser(w http.ResponseWriter, r *http.Request) (*http.Request, *User) {
 	sess := h.session(r)
 	id, ok := sess.Values["user_id"].(int)
 	if !ok || id <= 0 {
 		return r, nil
 	}
+	conn := h.st().conn
+	ctx := withConn(r.Context(), conn)
 	now := time.Now().Unix()
 	target, _ := sess.Values["db_target"].(string)
-	if last, ok := sess.Values["last_activity"].(int64); ok && now-last > int64(sessionIdleTimeout/time.Second) || target != h.dbTarget() {
+	if last, ok := sess.Values["last_activity"].(int64); ok && now-last > int64(sessionIdleTimeout/time.Second) || conn == nil || target != conn.target {
 		delete(sess.Values, "user_id")
 		sess.Save(r, w)
 		return r, nil
 	}
-	u, err := h.cachedUserByID(r.Context(), id, r.Method == http.MethodGet || r.Method == http.MethodHead)
+	u, err := h.cachedUserByID(ctx, id, r.Method == http.MethodGet || r.Method == http.MethodHead)
 	if err != nil || u == nil {
 		return r, nil
 	}
@@ -201,7 +207,7 @@ func (h *Handler) withUser(w http.ResponseWriter, r *http.Request) (*http.Reques
 		// The cookie saw a bump the cached entry predates (a login or self-reset after the cache
 		// was filled, possibly in another Arx.exe): re-read before deciding.
 		h.invalidateUserCache(id)
-		if u, err = h.cachedUserByID(r.Context(), id, false); err != nil || u == nil {
+		if u, err = h.cachedUserByID(ctx, id, false); err != nil || u == nil {
 			return r, nil
 		}
 	}
@@ -220,7 +226,7 @@ func (h *Handler) withUser(w http.ResponseWriter, r *http.Request) (*http.Reques
 		sess.Values["last_activity"] = now
 		sess.Save(r, w)
 	}
-	return r.WithContext(context.WithValue(r.Context(), ctxUserKey, u)), u
+	return r.WithContext(context.WithValue(ctx, ctxUserKey, u)), u
 }
 
 // --- Login throttling (#757) ---
@@ -320,7 +326,8 @@ func (h *Handler) LoginPost(w http.ResponseWriter, r *http.Request) {
 	username := strings.TrimSpace(r.FormValue("username"))
 	password := r.FormValue("password")
 
-	target := h.dbTarget()
+	conn := h.st().conn
+	r = r.WithContext(withConn(r.Context(), conn))
 	n, err := h.userCount(r.Context())
 	if err != nil {
 		serverError(w, "database error", err)
@@ -340,7 +347,7 @@ func (h *Handler) LoginPost(w http.ResponseWriter, r *http.Request) {
 		}
 		u, _ := h.userByUsername(r.Context(), username)
 		if u != nil {
-			h.saveSessionUser(w, r, u, target)
+			h.saveSessionUser(w, r, u, conn.target)
 		}
 		http.Redirect(w, r, landingRoute(u), http.StatusSeeOther)
 		return
@@ -363,7 +370,7 @@ func (h *Handler) LoginPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.noteLoginOK(loginKey)
-	h.saveSessionUser(w, r, u, target)
+	h.saveSessionUser(w, r, u, conn.target)
 	http.Redirect(w, r, landingRoute(u), http.StatusSeeOther)
 }
 
@@ -394,7 +401,7 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-// saveSessionUser signs u in. target is h.dbTarget() from before u was read, so a login that
+// saveSessionUser signs u in. target is that of the database u was read from, so a login that
 // overlaps a database swap isn't valid in the new database (#621).
 func (h *Handler) saveSessionUser(w http.ResponseWriter, r *http.Request, u *User, target string) {
 	sess := h.session(r)

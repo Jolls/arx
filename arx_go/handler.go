@@ -48,6 +48,11 @@ func (c *dbConn) close() {
 	}
 }
 
+// sameDatabase reports whether c and other point to the same server and database.
+func (c *dbConn) sameDatabase(other *dbConn) bool {
+	return c == other || c != nil && other != nil && c.target == other.target
+}
+
 // newDBConn pairs db with a read-only handle derived from dsn. A dsn that
 // can't be parsed leaves ro nil (callers then use db). The error never
 // contains the DSN (arxdb.ReadOnlyDSN strips it).
@@ -205,14 +210,14 @@ func (h *Handler) CheckSchemaVersion(ctx context.Context) {
 	if err != nil {
 		connErr = h.userErr("could not read schema_version", err)
 	}
-	h.update(func(s *runtimeState) { s.schemaMismatch, s.dbConnError = mismatch, connErr })
+	h.updateFromDB(ctx, func(s *runtimeState) { s.schemaMismatch, s.dbConnError = mismatch, connErr })
 }
 
 // loadCompanyLogo caches the company logo data URI from app_config on the Handler
 // so the hot render path stays DB-free. Safe to call when db is nil.
 func (h *Handler) loadCompanyLogo(ctx context.Context) {
 	logo := h.appConfigGetOr(ctx, companyLogoKey, "")
-	h.update(func(s *runtimeState) { s.companyLogo = logo })
+	h.updateFromDB(ctx, func(s *runtimeState) { s.companyLogo = logo })
 }
 
 // loadDigiKeyCredentials loads the shop's DigiKey API client ID/secret from
@@ -221,7 +226,7 @@ func (h *Handler) loadCompanyLogo(ctx context.Context) {
 func (h *Handler) loadDigiKeyCredentials(ctx context.Context) {
 	id := h.appConfigGetOr(ctx, digikeyClientIDKey, "")
 	secret := h.appConfigGetOr(ctx, digikeyClientSecretKey, "")
-	h.update(func(s *runtimeState) {
+	h.updateFromDB(ctx, func(s *runtimeState) {
 		s.cfg.DigiKeyClientID = id
 		s.cfg.DigiKeyClientSecret = secret
 	})

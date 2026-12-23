@@ -469,7 +469,7 @@ func (h *Handler) SettingsCompanyLogoSave(w http.ResponseWriter, r *http.Request
 	if err := h.appConfigSet(r.Context(), companyLogoKey, dataURI); err != nil {
 		log.Printf("warning: could not save company_logo: %v", err)
 	}
-	h.update(func(s *runtimeState) { s.companyLogo = dataURI })
+	h.updateFromDB(r.Context(), func(s *runtimeState) { s.companyLogo = dataURI })
 	http.Redirect(w, r, "/settings", http.StatusFound)
 }
 
@@ -479,7 +479,7 @@ func (h *Handler) SettingsCompanyLogoRemove(w http.ResponseWriter, r *http.Reque
 		if err := h.appConfigSet(r.Context(), companyLogoKey, ""); err != nil {
 			log.Printf("warning: could not clear company_logo: %v", err)
 		}
-		h.update(func(s *runtimeState) { s.companyLogo = "" })
+		h.updateFromDB(r.Context(), func(s *runtimeState) { s.companyLogo = "" })
 	}
 	http.Redirect(w, r, "/settings", http.StatusFound)
 }
@@ -682,6 +682,7 @@ func (h *Handler) connectAndSwap(ctx context.Context, f *settingsForm, cfg *arxb
 		return res
 	}
 	var old *dbConn
+	conn := newDBConn(newDB, dsn)
 	if f.password != "" {
 		secrets.DBPassword = f.password
 	}
@@ -691,7 +692,7 @@ func (h *Handler) connectAndSwap(ctx context.Context, f *settingsForm, cfg *arxb
 	h.swapDatabase(func(s *runtimeState) {
 		old = s.conn
 		f.applyToConfig(s.cfg)
-		s.conn = newDBConn(newDB, dsn)
+		s.conn = conn
 		if f.password != "" {
 			s.cfg.DBPassword = f.password
 		}
@@ -700,8 +701,8 @@ func (h *Handler) connectAndSwap(ctx context.Context, f *settingsForm, cfg *arxb
 		}
 	})
 	res.swapped = true
-	res.dbChanged = old == nil || old.target != h.dbTarget()
-	h.reloadDBState(ctx)
+	res.dbChanged = !conn.sameDatabase(old)
+	h.reloadDBState(withConn(ctx, conn)) // ctx is tied to the old connection
 	old.close()
 	return res
 }

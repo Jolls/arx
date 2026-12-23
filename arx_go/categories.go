@@ -24,7 +24,7 @@ func (h *Handler) loadPartCategories(ctx context.Context) {
 			cats = rows
 		}
 	}
-	h.update(func(s *runtimeState) { s.partCategories = cats })
+	h.updateFromDB(ctx, func(s *runtimeState) { s.partCategories = cats })
 }
 
 // fetchPartCategories reads part_category in editor order (#194).
