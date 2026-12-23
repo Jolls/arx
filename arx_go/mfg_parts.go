@@ -100,7 +100,7 @@ func (h *Handler) fetchMfgParts(r *http.Request, partID int) ([]parts.MfgPart, e
 }
 
 // errMfgPartRequired is mfgPartFromForm's error for a missing manufacturer or MPN.
-var errMfgPartRequired = errors.New("Manufacturer and MPN are required")
+var errMfgPartRequired = errors.New("Manufacturer and MPN are required") //nolint:staticcheck // ST1005: shown to the user as written
 
 // mfgPartFromForm reads the manufacturer-part form (trimmed). It returns
 // errMfgPartRequired when the manufacturer or MPN is blank, or the Atoi error

@@ -117,9 +117,7 @@ func coreTemplateFuncs() template.FuncMap {
 		"partCategoryCtx": func(cats any, selected string) map[string]any {
 			return map[string]any{"Categories": cats, "Selected": selected}
 		},
-		"inList": func(list []string, val string) bool {
-			return slices.Contains(list, val)
-		},
+		"inList": slices.Contains[[]string],
 		"not": func(v any) bool {
 			if v == nil {
 				return true

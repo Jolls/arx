@@ -64,7 +64,7 @@ func gateFailingPart(t *testing.T, h *Handler, tab string) (id int, category str
 		if err != nil {
 			continue
 		}
-		h.applyCategoryTabs(ctx, &p)
+		h.applyCategoryTabs(&p)
 		if !tabVisible(p, tab) {
 			return id, p.Category
 		}

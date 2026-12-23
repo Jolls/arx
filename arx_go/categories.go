@@ -54,7 +54,7 @@ func (h *Handler) savePartCategories(ctx context.Context, cats []parts.Category)
 
 // applyCategoryTabs resolves p.Category against the configured categories and
 // sets p.Tabs, which the part_detail_tabs partial uses to show/hide detail tabs.
-func (h *Handler) applyCategoryTabs(ctx context.Context, p *parts.Part) {
+func (h *Handler) applyCategoryTabs(p *parts.Part) {
 	p.Tabs = parts.TabsForCategory(h.st().partCategories, p.Category)
 }
 
