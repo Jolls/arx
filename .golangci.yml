@@ -1,0 +1,20 @@
+# Run by CI for Linux and Windows (#625): golangci-lint run ./... && GOOS=windows golangci-lint run ./...
+# Not enabled: errcheck (most hits are deliberate, such as deferred Close) and gocognit (the existing
+# long functions need refactoring first). Both can be added later.
+version: "2"
+run:
+  tests: false
+linters:
+  default: none
+  enable:
+    - gocritic
+    - ineffassign
+    - perfsprint
+    - staticcheck
+    - unparam
+    - unused
+  exclusions:
+    generated: strict # skips sqlc's internal/dbq
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

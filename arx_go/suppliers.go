@@ -187,7 +187,7 @@ func (h *Handler) renderSupplierEdit(w http.ResponseWriter, r *http.Request, s p
 // validateFolderStub accepts.
 func validateSupplier(r *http.Request) error {
 	if fv(r, "name") == "" {
-		return errors.New("Supplier name is required")
+		return errors.New("Supplier name is required") //nolint:staticcheck // ST1005: shown to the user as written
 	}
 	return validateFolderStub(fv(r, "supplier_code"))
 }
