@@ -1289,20 +1289,25 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 			return badRequest("Only a sent or partially-received PO can receive goods.")
 		}
 
-		for i := range items {
-			d, ok := deltas[items[i].ID]
+		// Catalog-mapped lines move stock via the ledger; others just record receipt.
+		stock := inventory.StockReceipt{PONumber: num, Date: *txnDate, Username: h.actorName(r)}
+		var received []purchasing.POLineReceipt
+		for _, it := range items {
+			d, ok := deltas[it.ID]
 			if !ok {
 				continue
 			}
-			// Catalog-mapped lines move stock via the ledger; others just record receipt.
-			if items[i].PartID != nil {
-				if err := h.receiveStock(r, tx, items[i], d, *txnDate, num); err != nil {
-					return err
-				}
+			received = append(received, purchasing.POLineReceipt{ID: it.ID, Qty: d})
+			if it.PartID != nil {
+				stock.Lines = append(stock.Lines, inventory.ReceiptLine{POLineID: it.ID, PartID: *it.PartID, Qty: d,
+					LotTracked: parts.TracksLots(it.TrackingMode), VendorLot: fv(r, fmt.Sprintf("vlot[%d]", it.ID))})
 			}
-			if err := pur.ReceivePOLine(r.Context(), items[i].ID, d, *txnDate); err != nil {
-				return serverErr("Error updating line item", err)
-			}
+		}
+		if err := inventory.New(tx).ReceiveStock(r.Context(), stock); err != nil {
+			return stepErr(err)
+		}
+		if err := pur.ReceivePOLines(r.Context(), received, *txnDate); err != nil {
+			return serverErr("Error updating line item", err)
 		}
 
 		// #191: from the committed-plus-this-tx line receipts, not the pre-tx copy, which can
@@ -1313,27 +1318,6 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/po/"+num, http.StatusFound)
-}
-
-// receiveStock posts the receipt of qty of catalog line it (it.PartID set) on PO num to the ledger.
-// A lot-tracked part (#676) gets this receipt's lot first, so the ledger row can reference it.
-// lot_number auto-defaults to the lot's own id (#687); lot_description records the PO as
-// provenance. vendor_lot_number is captured per line.
-func (h *Handler) receiveStock(r *http.Request, tx *txLogger, it purchasing.POLine, qty decimal.Decimal, on time.Time, num string) error {
-	var lotID *int
-	if parts.TracksLots(it.TrackingMode) {
-		vendorLot := fv(r, fmt.Sprintf("vlot[%d]", it.ID))
-		id, err := inventory.New(tx).CreateLot(r.Context(), *it.PartID,
-			inventory.LotCreate{VendorLot: vendorLot, Description: "PO " + num}, &it.ID)
-		if err != nil {
-			return serverErr("Error creating lot", err)
-		}
-		lotID = &id
-	}
-	if err := h.recordInventoryTxn(r, tx, *it.PartID, "receipt", qty, on, num, "", &it.ID, lotID, nil); err != nil {
-		return serverErr("Error recording receipt", err)
-	}
-	return nil
 }
 
 // ── PO approval workflow (issue #267) ────────────────────────────────────────

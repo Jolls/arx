@@ -438,9 +438,23 @@ func (s *Service) CreatePOApprovalEvent(ctx context.Context, poID int, action st
 	return s.q.CreatePOApprovalEvent(ctx, dbq.CreatePOApprovalEventParams{PoID: poID, Action: action, Note: n, ChangedBy: changedBy})
 }
 
-// ReceivePOLine adds qty to line id's received_qty and sets date_received to on.
-func (s *Service) ReceivePOLine(ctx context.Context, id int, qty decimal.Decimal, on time.Time) error {
-	return s.q.ReceivePOLine(ctx, dbq.ReceivePOLineParams{Qty: qty, DateReceived: &on, ID: id})
+// POLineReceipt is a quantity received on a po_line.
+type POLineReceipt struct {
+	ID  int             `json:"id"`
+	Qty decimal.Decimal `json:"qty"`
+}
+
+// ReceivePOLines adds each quantity to its line's received_qty and sets date_received to on. A line
+// can appear only once in rows.
+func (s *Service) ReceivePOLines(ctx context.Context, rows []POLineReceipt, on time.Time) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	arg, err := db.JSONRows(rows)
+	if err != nil {
+		return err
+	}
+	return s.q.ReceivePOLines(ctx, dbq.ReceivePOLinesParams{DateReceived: &on, Rows: arg})
 }
 
 // ListPOLineQtys returns poID's lines with only Qty and ReceivedQty set.

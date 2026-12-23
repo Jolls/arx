@@ -46,17 +46,115 @@ type Txn struct {
 	BuildID   *int
 }
 
-// RecordTxn appends the ledger row, then moves the part's cached stock_on_hand by the same
-// signed qty.
-func (s *Service) RecordTxn(ctx context.Context, t Txn) error {
-	if err := s.q.CreateInventoryTxn(ctx, dbq.CreateInventoryTxnParams{
-		PartID: t.PartID, TxnType: t.Type, Qty: t.Qty, TxnDate: t.Date, Username: t.Username,
-		Reference: nullText(t.Reference), Note: nullText(t.Note),
-		PoLineID: t.POLineID, LotID: t.LotID, BuildID: t.BuildID,
-	}); err != nil {
+// RecordTxns appends the ledger rows in order, and moves each part's cached stock_on_hand by the sum
+// of its rows. It locks the parts first, ascending by id, so two calls that share parts can't deadlock
+// (#268): build the service over a tx.
+func (s *Service) RecordTxns(ctx context.Context, txns []Txn) error {
+	if len(txns) == 0 {
+		return nil
+	}
+	type row struct {
+		Ord       int             `json:"ord"`
+		PartID    int             `json:"part_id"`
+		Type      string          `json:"txn_type"`
+		Qty       decimal.Decimal `json:"qty"`
+		Date      string          `json:"txn_date"`
+		Username  string          `json:"username"`
+		Reference string          `json:"reference"`
+		Note      string          `json:"note"`
+		POLineID  *int            `json:"po_line_id"`
+		LotID     *int            `json:"lot_id"`
+		BuildID   *int            `json:"build_id"`
+	}
+	rows, partIDs := make([]row, len(txns)), make([]int, len(txns))
+	for i, t := range txns {
+		rows[i] = row{i, t.PartID, t.Type, t.Qty, t.Date.Format(time.DateOnly), t.Username, t.Reference, t.Note,
+			t.POLineID, t.LotID, t.BuildID}
+		partIDs[i] = t.PartID
+	}
+	ids, err := db.JSONRows(partIDs)
+	if err != nil {
 		return err
 	}
-	return s.q.AddPartStock(ctx, dbq.AddPartStockParams{Qty: t.Qty, ID: t.PartID})
+	arg, err := db.JSONRows(rows)
+	if err != nil {
+		return err
+	}
+	if err := s.q.LockParts(ctx, ids); err != nil {
+		return err
+	}
+	return s.q.InsertInventoryTxns(ctx, arg)
+}
+
+// ReceiptLine is one catalog PO line of a goods receipt.
+type ReceiptLine struct {
+	POLineID   int
+	PartID     int
+	Qty        decimal.Decimal
+	LotTracked bool   // the line gets a lot of its own
+	VendorLot  string // supplier's own lot/batch id; "" when unknown
+}
+
+// StockReceipt is one goods receipt on a PO.
+type StockReceipt struct {
+	PONumber string
+	Date     time.Time
+	Username string
+	Lines    []ReceiptLine
+}
+
+// ReceiveStock posts a 'receipt' ledger row per line. A lot-tracked line (#676) gets this receipt's lot
+// first, so its ledger row can reference it; the lot is numbered with its own id (#687) and described
+// with the PO. Build the service over a tx. Every error names the step that failed.
+func (s *Service) ReceiveStock(ctx context.Context, in StockReceipt) error {
+	lots, err := s.createReceiptLots(ctx, "PO "+in.PONumber, in.Lines)
+	if err != nil {
+		return fmt.Errorf("creating lot: %w", err)
+	}
+	txns := make([]Txn, len(in.Lines))
+	for i, l := range in.Lines {
+		txns[i] = Txn{PartID: l.PartID, Type: "receipt", Qty: l.Qty, Date: in.Date, Username: in.Username,
+			Reference: in.PONumber, POLineID: &l.POLineID}
+		if lotID, ok := lots[l.POLineID]; ok {
+			txns[i].LotID = &lotID
+		}
+	}
+	if err := s.RecordTxns(ctx, txns); err != nil {
+		return fmt.Errorf("recording receipt: %w", err)
+	}
+	return nil
+}
+
+// createReceiptLots inserts a lot for each lot-tracked line and returns their ids by PO line id.
+func (s *Service) createReceiptLots(ctx context.Context, description string, lines []ReceiptLine) (map[int]int, error) {
+	type row struct {
+		Ord       int    `json:"ord"`
+		PartID    int    `json:"part_id"`
+		VendorLot string `json:"vendor_lot_number"`
+		POLineID  int    `json:"po_line_id"`
+	}
+	var rows []row
+	for i, l := range lines {
+		if l.LotTracked {
+			rows = append(rows, row{i, l.PartID, l.VendorLot, l.POLineID})
+		}
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	arg, err := db.JSONRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	created, err := s.q.CreateReceiptLots(ctx, dbq.CreateReceiptLotsParams{LotDescription: description, Rows: arg})
+	if err != nil {
+		return nil, err
+	}
+	lots := make(map[int]int, len(created))
+	for _, c := range created {
+		lots[c.PoLineID] = c.ID
+	}
+	return lots, nil
 }
 
 // LedgerRow is one ledger row with its lot (LotID 0 / LotNumber "" when none).
@@ -149,11 +247,23 @@ func (s *Service) PartHasBuild(ctx context.Context, buildID, partID int) (bool, 
 	return n == 1, err
 }
 
-// RecordGenealogy inserts one lot→lot edge: parentLotID was consumed (qty) into childLotID.
-func (s *Service) RecordGenealogy(ctx context.Context, parentLotID, childLotID int, qty decimal.Decimal) error {
-	return s.q.CreateGenealogyEdge(ctx, dbq.CreateGenealogyEdgeParams{
-		ParentLotID: &parentLotID, ChildLotID: &childLotID, QtyConsumed: qty,
-	})
+// genealogyEdge is a lot consumed (Qty) into another.
+type genealogyEdge struct {
+	Ord         int             `json:"ord"`
+	ParentLotID int             `json:"parent_lot_id"`
+	Qty         decimal.Decimal `json:"qty_consumed"`
+}
+
+// recordGenealogy inserts lot→lot edges into childLotID.
+func (s *Service) recordGenealogy(ctx context.Context, childLotID int, edges []genealogyEdge) error {
+	if len(edges) == 0 {
+		return nil
+	}
+	arg, err := db.JSONRows(edges)
+	if err != nil {
+		return err
+	}
+	return s.q.InsertGenealogyEdges(ctx, dbq.InsertGenealogyEdgesParams{ChildLotID: childLotID, Rows: arg})
 }
 
 // LotRow is one lot joined to its part, for the lot lists and a trace header. LotDescription
@@ -687,8 +797,7 @@ type BuildIssue struct {
 	LotID      *int
 }
 
-// BuildInput is one build of PartID. Issues must keep ListBuildLines' order: each one locks its
-// part row, so two builds that share components can't deadlock (#268).
+// BuildInput is one build of PartID. The ledger rows keep the order of Issues.
 type BuildInput struct {
 	PartID     int
 	LotTracked bool // the output part is lot-tracked: create its lot and the genealogy edges
@@ -729,38 +838,65 @@ func (s *Service) PerformBuild(ctx context.Context, in BuildInput) (buildID, out
 	}
 
 	// Shortages go negative (matching manual adjustments).
+	var issued []BuildIssue
+	var txns []Txn
+	var edges []genealogyEdge
 	for _, c := range in.Issues {
 		consumed := c.QtyPer.Mul(in.Qty)
 		if consumed.IsZero() {
 			continue // degenerate BOM line (qty 0) — nothing to issue.
 		}
-		if c.LotID != nil {
-			ok, err := s.LotBelongsToPart(ctx, *c.LotID, c.PartID)
-			if err != nil {
-				return 0, 0, fmt.Errorf("validating component lot: %w", err)
-			}
-			if !ok {
-				return 0, 0, usererr.Errorf("selected lot is not an active lot of component %s", c.PartNumber)
-			}
-		}
+		issued = append(issued, c)
 		issue := txn
 		issue.PartID, issue.Type, issue.Qty, issue.LotID = c.PartID, "issue", consumed.Neg(), c.LotID
-		if err := s.RecordTxn(ctx, issue); err != nil {
-			return 0, 0, fmt.Errorf("issuing component stock: %w", err)
-		}
+		txns = append(txns, issue)
 		if in.LotTracked && c.LotID != nil {
-			if err := s.RecordGenealogy(ctx, *c.LotID, outputLotID, consumed); err != nil {
-				return 0, 0, fmt.Errorf("recording lot genealogy: %w", err)
-			}
+			edges = append(edges, genealogyEdge{Ord: len(edges), ParentLotID: *c.LotID, Qty: consumed})
 		}
 	}
-
+	if err := s.checkIssueLots(ctx, issued); err != nil {
+		return 0, 0, err
+	}
 	receipt := txn
 	receipt.PartID, receipt.Type, receipt.Qty, receipt.LotID = in.PartID, "receipt", in.Qty, outputLot
-	if err := s.RecordTxn(ctx, receipt); err != nil {
-		return 0, 0, fmt.Errorf("receiving built stock: %w", err)
+	if err := s.RecordTxns(ctx, append(txns, receipt)); err != nil {
+		return 0, 0, fmt.Errorf("recording stock: %w", err)
+	}
+	if err := s.recordGenealogy(ctx, outputLotID, edges); err != nil {
+		return 0, 0, fmt.Errorf("recording lot genealogy: %w", err)
 	}
 	return buildID, outputLotID, nil
+}
+
+// checkIssueLots returns a user error when a picked lot isn't an active lot of its component.
+func (s *Service) checkIssueLots(ctx context.Context, issues []BuildIssue) error {
+	var ids []int
+	for _, c := range issues {
+		if c.LotID != nil {
+			ids = append(ids, *c.LotID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	arg, err := db.JSONRows(ids)
+	if err != nil {
+		return fmt.Errorf("validating component lot: %w", err)
+	}
+	lots, err := s.q.ListActiveLotParts(ctx, arg)
+	if err != nil {
+		return fmt.Errorf("validating component lot: %w", err)
+	}
+	partOf := make(map[int]int, len(lots))
+	for _, l := range lots {
+		partOf[l.ID] = l.PartID
+	}
+	for _, c := range issues {
+		if c.LotID != nil && partOf[*c.LotID] != c.PartID {
+			return usererr.Errorf("selected lot is not an active lot of component %s", c.PartNumber)
+		}
+	}
+	return nil
 }
 
 // LockRecord takes a row lock on a test record for the rest of the transaction. A missing

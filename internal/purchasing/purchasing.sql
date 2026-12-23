@@ -389,9 +389,10 @@ UPDATE purchase_order SET approval_status = sqlc.arg(approval_status)::text WHER
 INSERT INTO purchase_order_history (po_id, event_type, action, note, changed_by)
 VALUES (sqlc.arg(po_id), 'approval', sqlc.arg(action)::text, sqlc.narg(note)::text, sqlc.arg(changed_by));
 
--- name: ReceivePOLine :exec
-UPDATE po_line SET received_qty = received_qty + sqlc.arg(qty)::numeric, date_received = sqlc.arg(date_received)
-WHERE id = sqlc.arg(id);
+-- name: ReceivePOLines :exec
+UPDATE po_line l SET received_qty = l.received_qty + u.qty, date_received = sqlc.arg(date_received)
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb) AS u(id int, qty numeric)
+WHERE l.id = u.id;
 
 -- name: ListPOLineQtys :many
 SELECT COALESCE(qty, 0) AS qty, COALESCE(received_qty, 0) AS received_qty FROM po_line WHERE po_id = $1;
