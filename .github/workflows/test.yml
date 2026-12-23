@@ -27,6 +27,11 @@ jobs:
       - name: sqlc generated code is current
         run: sqlc diff
 
+      - name: Go files are gofmt-formatted
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then echo "Run gofmt -w on:"; echo "$files"; exit 1; fi
+
       - name: Vet
         run: go vet ./...
 

@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// seedAPIParts inserts parts by part number with optional description/detail (nil → default ”) and
+// seedAPIParts inserts parts by part number with optional description/detail (nil → the empty-string default) and
 // returns their ids plus a cleanup that also clears their supplier_part/price rows.
 func seedAPIParts(t *testing.T, h *Handler, parts [][3]any) (ids []int, cleanup func()) {
 	t.Helper()
