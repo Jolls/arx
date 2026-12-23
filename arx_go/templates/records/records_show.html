@@ -33,14 +33,12 @@
         <i class="bi bi-pencil"></i> Edit
       </a>
       <form method="POST" action="/records/{{.Record.ID}}/lock" class="d-inline">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <button type="submit" class="btn btn-sm btn-outline-secondary ms-1">
           <i class="bi bi-check2-circle"></i> Mark Complete
         </button>
       </form>
       <form method="POST" action="/records/{{.Record.ID}}/resync" class="d-inline"
             data-confirm="Update this record to the latest form definition? This refreshes the spec/parameter snapshot and re-evaluates pass/fail against the current limits.">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <button type="submit" class="btn btn-sm btn-outline-secondary ms-1"
                 title="Re-pull the current form definition into this record's snapshot">
           <i class="bi bi-arrow-repeat"></i> Update to latest
@@ -51,7 +49,6 @@
       {{if .CanApproveRecords}}
       <form method="POST" action="/records/{{.Record.ID}}/approve" class="d-inline"
             data-confirm="Approve this record? Once approved, only a TR reviewer can unlock it.">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <button type="submit" class="btn btn-sm btn-success ms-2">
           <i class="bi bi-patch-check"></i> Approve
         </button>
@@ -75,7 +72,6 @@
       </a>
       <form method="POST" action="/records/{{.Record.ID}}/duplicate" class="d-inline"
             data-confirm="Create a duplicate of this record (same SN) for re-testing?">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <button type="submit" class="btn btn-sm btn-outline-secondary ms-2">
           <i class="bi bi-copy"></i> Duplicate
         </button>
@@ -325,7 +321,6 @@
   <div class="modal-dialog">
     <div class="modal-content">
       <form method="POST" action="/records/{{.Record.ID}}/unlock">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <div class="modal-header">
           <h5 class="modal-title" id="unlockModalLabel"><i class="bi bi-unlock"></i> Unlock Record</h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>

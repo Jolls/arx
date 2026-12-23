@@ -345,13 +345,14 @@ func buildRouter(h *Handler) (http.Handler, []registeredRoute) {
 	authed.get("/api/named-query", h.APINamedQuery)
 	authed.post("/api/steps/resolve", h.APIStepsResolve)
 
-	// Outermost first. limitBody must stay ahead of RequireCsrfOnPost (#36).
+	// Outermost first. limitBody must stay ahead of parsePostBody (#36).
 	return chain(
 		h.RequireLocalHost,
 		loggingMiddleware,
 		recovererMiddleware,
 		h.profileRequest,
 		limitBody,
-		h.RequireCsrfOnPost,
+		refuseCrossOrigin,
+		parsePostBody,
 	)(withNotFound(b.mux, h.NotFound)), b.routes
 }

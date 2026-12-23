@@ -15,7 +15,7 @@ function uploadPastedResultImage(cell, blob) {
     showError(errEl, '');
     var recordId = cell.dataset.recordId;
     var testId = cell.dataset.testId;
-    var url = '/api/record/' + recordId + '/step/' + testId + '/paste-image?csrf_token=' + encodeURIComponent(PASTE_RESULT_CSRF_TOKEN);
+    var url = '/api/record/' + recordId + '/step/' + testId + '/paste-image';
     if (btn) { btn.disabled = true; }
     postImageDataURL(url, blob, function (dataURL) {
         return { image_data: dataURL };
@@ -35,7 +35,7 @@ function uploadBrowsedResultFile(cell, file) {
     showError(errEl, '');
     var recordId = cell.dataset.recordId;
     var testId = cell.dataset.testId;
-    var url = '/api/record/' + recordId + '/step/' + testId + '/upload-result-file?csrf_token=' + encodeURIComponent(PASTE_RESULT_CSRF_TOKEN);
+    var url = '/api/record/' + recordId + '/step/' + testId + '/upload-result-file';
     var fd = new FormData();
     fd.append('file', file);
     postRequestJSON(url, { method: 'POST', body: fd }, function (data) {

@@ -222,7 +222,7 @@
 
 {{/* duplicate_warning_alert — "this file is already attached" prompt on the attachment
      pages. Pipeline: dict "Warning" (DupURL, DupLabel, AttID, Imported), "Base" (the
-     owner's URL, /part/<id> or /supplier/<id>), "CSRFToken", "File" (the submitted file name) and
+     owner's URL, /part/<id> or /supplier/<id>), "File" (the submitted file name) and
      "Fields" (dict of the form fields to resubmit). */}}
 {{define "duplicate_warning_alert"}}
 <div class="alert alert-warning">
@@ -230,7 +230,6 @@
         <a href="{{.Warning.DupURL}}">{{.Warning.DupLabel}}</a>.
         Nothing has been saved yet.</p>
     <form method="post" action="{{.Base}}/attachments{{if .Warning.AttID}}/{{.Warning.AttID}}{{end}}" class="d-inline">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         {{range $name, $value := .Fields}}
         <input type="hidden" name="{{$name}}" value="{{$value}}">
         {{end}}
@@ -238,7 +237,6 @@
         <button type="submit" class="btn btn-sm btn-warning">Add anyway</button>
     </form>
     <form method="post" action="{{.Base}}/attachments" class="d-inline">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         {{if .Warning.Imported}}
         <input type="hidden" name="discard_import" value="{{.File}}">
         {{end}}
@@ -249,7 +247,7 @@
 
 {{/* attachment_kebab — row actions on the attachment pages. Pipeline: dict "Base" (the
      owner's URL, /part/<id> or /supplier/<id>), "ID", "File", "IsPrimary", "PrimaryField"
-     (the id field primary_attachment expects), "CSRFToken"; optional "Thumbnail" (offer
+     (the id field primary_attachment expects); optional "Thumbnail" (offer
      thumbnail generation) with "HasThumbnail" and "DocControlConfigured". */}}
 {{define "attachment_kebab"}}
 <div class="dropdown">
@@ -258,7 +256,6 @@
         {{if not .IsPrimary}}
         <li>
             <form method="post" action="{{.Base}}/primary_attachment" class="m-0">
-                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
                 <input type="hidden" name="{{.PrimaryField}}" value="{{.ID}}">
                 <button type="submit" class="dropdown-item">Set as default</button>
             </form>
@@ -278,7 +275,6 @@
         <li>
             <form method="post" action="{{.Base}}/attachments/{{.ID}}/delete"
                   class="m-0" data-confirm="Remove this attachment?">
-                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
                 <button type="submit" class="dropdown-item text-danger">Delete</button>
             </form>
         </li>

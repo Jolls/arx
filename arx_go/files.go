@@ -206,8 +206,6 @@ func (h *Handler) renderDirListing(w http.ResponseWriter, r *http.Request, p dir
 		"NavBackURL":       p.NavBackURL,
 		"NavBackLabel":     p.NavBackLabel,
 		"UploadFormAction": uploadURL,
-		// CSRFToken is not set here — h.render() (render.go) unconditionally
-		// injects it into every page's data map.
 	}
 	if p.PO != nil {
 		data["PO"] = p.PO

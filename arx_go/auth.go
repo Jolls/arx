@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/subtle"
-	"encoding/base64"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -302,7 +302,7 @@ func (h *Handler) LoginGet(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "database error", err)
 		return
 	}
-	h.renderLogin(w, r, map[string]any{
+	h.renderLogin(w, map[string]any{
 		"Bootstrap":       n == 0,
 		"Error":           r.URL.Query().Get("error"),
 		"Notice":          r.URL.Query().Get("notice"),
@@ -396,7 +396,6 @@ func landingRoute(u *User) string {
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	sess := h.session(r)
 	delete(sess.Values, "user_id")
-	delete(sess.Values, "csrf_token")
 	sess.Save(r, w)
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
@@ -409,7 +408,6 @@ func (h *Handler) saveSessionUser(w http.ResponseWriter, r *http.Request, u *Use
 	sess.Values["session_epoch"] = u.SessionEpoch    // the epoch this session is valid under (#573)
 	sess.Values["db_target"] = target                // the database this user id belongs to (#621)
 	sess.Values["last_activity"] = time.Now().Unix() // reset the idle clock on login (#757)
-	delete(sess.Values, "csrf_token")                // rotate CSRF across the privilege change (#757)
 	sess.Save(r, w)
 }
 
@@ -546,8 +544,7 @@ func (h *Handler) SettingsUsersToggleAdmin(w http.ResponseWriter, r *http.Reques
 
 // --- Login template ---
 
-func (h *Handler) renderLogin(w http.ResponseWriter, r *http.Request, data map[string]any) {
-	data["CSRFToken"] = h.csrfToken(w, r)
+func (h *Handler) renderLogin(w http.ResponseWriter, data map[string]any) {
 	data["CompanyLogo"] = h.companyLogoURL()
 	data["SchemaMismatch"] = h.st().schemaMismatch
 	tmpl := h.tmpl(w, "login")
@@ -564,29 +561,23 @@ func (h *Handler) session(r *http.Request) *sessions.Session {
 	return s
 }
 
-// --- CSRF ------------------------------------------------------------------
+// pageCookieName holds the current pageSession stamp for stale_page.js, so scripts can read it.
+const pageCookieName = "arx-page"
 
-func (h *Handler) csrfToken(w http.ResponseWriter, r *http.Request) string {
-	sess := h.session(r)
-	if token, ok := sess.Values["csrf_token"].(string); ok && token != "" {
-		return token
+// pageSession is the stamp of the signed-in user and their database that a page carries, "" when signed
+// out. It also sets the browser's cookie to it. A page whose stamp differs from the cookie was loaded under
+// another user or database, and stale_page.js blocks it (#648).
+func (h *Handler) pageSession(w http.ResponseWriter, r *http.Request) string {
+	u := h.currentUser(r)
+	if u == nil {
+		return ""
 	}
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		panic("crypto/rand unavailable: " + err.Error())
+	target, _ := h.session(r).Values["db_target"].(string)
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d|%s", u.ID, target))
+	stamp := hex.EncodeToString(sum[:8])
+	if c, err := r.Cookie(pageCookieName); err != nil || c.Value != stamp {
+		http.SetCookie(w, &http.Cookie{Name: pageCookieName, Value: stamp, Path: "/",
+			MaxAge: h.store.Options.MaxAge, SameSite: http.SameSiteLaxMode})
 	}
-	token := base64.RawURLEncoding.EncodeToString(b)
-	sess.Values["csrf_token"] = token
-	sess.Save(r, w)
-	return token
-}
-
-func (h *Handler) verifyCsrf(r *http.Request) bool {
-	sess := h.session(r)
-	token, _ := sess.Values["csrf_token"].(string)
-	got := r.FormValue("csrf_token")
-	if token == "" || got == "" {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
+	return stamp
 }

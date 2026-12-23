@@ -46,7 +46,6 @@
 
 <div id="bulk-actions" class="mb-2 d-none">
   <form method="POST" action="/forms/{{.Form.ID}}/records/bulk-lock" id="bulk-lock-form" class="d-none" data-confirm="Mark selected records complete?">
-    <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
     <button type="submit" class="btn btn-sm btn-warning">
       <i class="bi bi-check2-circle"></i> Lock selected (<span class="selected-count">0</span>)
     </button>

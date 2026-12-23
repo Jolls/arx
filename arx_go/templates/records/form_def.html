@@ -11,7 +11,6 @@
     </button>
     {{else}}
     <form method="POST" action="/forms/{{.Form.ID}}/lock" class="d-inline ms-2">
-      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
       <button type="submit" class="btn btn-sm btn-outline-secondary">
         <i class="bi bi-lock"></i> Lock
       </button>
@@ -170,7 +169,6 @@
   <div class="modal-dialog">
     <div class="modal-content">
       <form method="POST" action="/forms/{{.Form.ID}}/unlock">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <div class="modal-header">
           <h5 class="modal-title" id="unlockModalLabel"><i class="bi bi-unlock"></i> Unlock Form</h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>

@@ -1,7 +1,5 @@
 // Record edit page (record_edit.html). Runs when parsed, before the paste scripts.
 var recordForm = document.querySelector('[data-record-edit]');
-// Read by static/records/app.js and paste_result_image.js.
-var PASTE_RESULT_CSRF_TOKEN = recordForm.dataset.csrfToken;
 // Live step resolution (#469): app.js posts this back to /api/steps/resolve with the values being typed.
 var STEP_CTX = JSON.parse(document.getElementById('page-data').textContent).stepCtx;
 

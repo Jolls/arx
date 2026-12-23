@@ -40,7 +40,7 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, da
 	data["TestMode"] = s.cfg.TestMode
 	data["CurrentUser"] = h.currentUser(r)
 	data["UserLoc"] = h.userLocation(r)
-	data["CSRFToken"] = h.csrfToken(w, r)
+	data["PageSession"] = h.pageSession(w, r)
 	data["CompanyLogo"] = h.companyLogoURL()
 	data["AccentThemeClass"] = h.accentThemeClass(r)
 	data["Title"] = "Arx Parts Master"
@@ -61,7 +61,6 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, da
 }
 
 func (h *Handler) NotFound(w http.ResponseWriter, r *http.Request) {
-	h.csrfToken(w, r) // saves a new session's token while headers can still be set
 	w.WriteHeader(http.StatusNotFound)
 	h.render(w, r, "shared/not_found.html", map[string]any{})
 }

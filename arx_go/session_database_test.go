@@ -71,8 +71,10 @@ func TestSettingsSave_DatabaseChangeEndsSessions(t *testing.T) {
 			}
 
 			cache() // id 1 exists in the new database too
-			if set := rec.Result().Cookies(); len(set) > 0 {
-				saving = set
+			for _, ck := range rec.Result().Cookies() {
+				if ck.Name == arxbase.SessionCookieName {
+					saving = []*http.Cookie{ck}
+				}
 			}
 			for name, cookies := range map[string][]*http.Cookie{"saving browser": saving, "other browser": other} {
 				get := httptest.NewRequest(http.MethodGet, "/parts", nil)

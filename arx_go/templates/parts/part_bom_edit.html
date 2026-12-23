@@ -5,7 +5,6 @@
     {{if .Error}}<div class="alert alert-danger"><strong>Error:</strong> {{.Error}}</div>{{end}}
 
     <form method="post" action="/part/{{.Part.ID}}/bom">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 
         <div class="table-responsive mb-3">
             <table class="table table-bordered table-hover table-sm" style="min-width:560px;">
@@ -75,7 +74,6 @@
         <div class="detail-row"><strong>Last Rollup:</strong> <span class="muted">Never run</span></div>
         {{end}}
         <form method="POST" action="/part/{{.Part.ID}}/rollup-cost" style="margin-top:0.5rem;" data-bom-spinner="Running…">
-            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <button type="submit" class="btn btn-secondary">Run Rollup</button>
         </form>
         <p class="table-footer-note">Recursively rolls up child costs from leaves — each sub-assembly is fully recomputed. Parts appearing multiple times in the tree are computed once and reused.</p>

@@ -5,7 +5,6 @@
     {{template "part_detail_tabs" .}}
 
     <form method="post" action="{{if .IsNew}}/part/{{.Part.ID}}/units{{else}}/part/{{.Part.ID}}/units/{{.Unit.ID}}{{end}}">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 
         <div class="detail-section">
             <div class="detail-row">

@@ -21,8 +21,8 @@ func testModeTemplateHandler(t *testing.T) *Handler {
 	return h
 }
 
-// render sets TestMode and CSRFToken itself, so page maps need not.
-func TestRender_SetsTestModeAndCSRFToken(t *testing.T) {
+// render sets TestMode itself, so page maps need not.
+func TestRender_SetsTestMode(t *testing.T) {
 	h := testModeTemplateHandler(t)
 	for name, fn := range map[string]func(map[string]any){
 		"render": func(m map[string]any) {
@@ -37,9 +37,6 @@ func TestRender_SetsTestModeAndCSRFToken(t *testing.T) {
 		if m["TestMode"] != true {
 			t.Errorf("%s: TestMode = %v, want true", name, m["TestMode"])
 		}
-		if tok, _ := m["CSRFToken"].(string); tok == "" {
-			t.Errorf("%s: CSRFToken empty", name)
-		}
 	}
 }
 
@@ -51,7 +48,7 @@ func TestRenderLogin_KeepsTestModeFromHandler(t *testing.T) {
 		want bool
 	}{{map[string]any{}, false}, {map[string]any{"TestMode": true}, true}} {
 		rec := httptest.NewRecorder()
-		h.renderLogin(rec, httptest.NewRequest(http.MethodGet, "/login", nil), tc.data)
+		h.renderLogin(rec, tc.data)
 		if got := strings.Contains(rec.Body.String(), "TEST MODE"); got != tc.want {
 			t.Errorf("data %v: TEST MODE shown = %v, want %v", tc.data, got, tc.want)
 		}
@@ -185,17 +182,6 @@ func TestNonPartsJSON_BadID_Is404JSON(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), `"Not found"`) {
 			t.Errorf("%s: body %q, want {\"error\":\"Not found\"}", c.name, rec.Body.String())
 		}
-	}
-}
-
-// NotFound must persist the page's CSRF token before it writes the 404 status, or a fresh session's
-// cookie is dropped and the page's forms (e.g. logout) fail CSRF.
-func TestNotFound_SavesCSRFCookie(t *testing.T) {
-	h := testModeTemplateHandler(t)
-	rec := httptest.NewRecorder()
-	h.NotFound(rec, httptest.NewRequest(http.MethodGet, "/x", nil))
-	if rec.Code != http.StatusNotFound || len(rec.Result().Cookies()) == 0 {
-		t.Errorf("status %d, %d cookies; want 404 with the session cookie", rec.Code, len(rec.Result().Cookies()))
 	}
 }
 

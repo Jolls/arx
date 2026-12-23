@@ -65,7 +65,6 @@ func minimalRecordsShowData(row records.ResultRow) map[string]any {
 		"CanApproveRecords": false,
 		"PrevID":            0,
 		"NextID":            0,
-		"CSRFToken":         "",
 		"DebugMode":         false,
 		"UserLoc":           time.UTC,
 	}

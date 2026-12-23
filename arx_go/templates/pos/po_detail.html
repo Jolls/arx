@@ -12,7 +12,6 @@
     {{if or .SuggestLinks .SuggestPrices}}
     <div class="alert alert-warning" id="suggest-banner">
         <form method="POST" action="/po/{{.PO.Number}}/add-suggestions" class="mt-2">
-            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <input type="hidden" name="supplier_id" value="{{if .PO.SupplierID}}{{.PO.SupplierID}}{{end}}">
             <input type="hidden" name="links_count" value="{{if .SuggestLinks}}{{len .SuggestLinks}}{{else}}0{{end}}">
             <input type="hidden" name="prices_count" value="{{if .SuggestPrices}}{{len .SuggestPrices}}{{else}}0{{end}}">
@@ -92,11 +91,9 @@
         {{if .PO.RfqGroupID}}<a href="/rfq/{{derefInt .PO.RfqGroupID}}/compare" class="btn btn-sm btn-primary">Compare Quotes</a>{{end}}
         <span class="vr"></span>
         <form method="POST" action="/rfq/{{.PO.Number}}/convert" class="d-inline" data-confirm="Create a PO from this quote and close out the RFQ?">
-            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <button type="submit" class="btn btn-sm btn-success">Convert to PO</button>
         </form>
         <form method="POST" action="/po/{{.PO.Number}}/status" class="d-inline" data-confirm="Decline this RFQ?">
-            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <input type="hidden" name="target" value="cancelled">
             <button type="submit" class="btn btn-sm btn-outline-danger">Decline RFQ</button>
         </form>
@@ -112,7 +109,6 @@
                 title="This PO must be approved before it can be sent">{{.Label}}</button>
         {{else}}
         <form method="POST" action="/po/{{$.PO.Number}}/status" class="d-inline"{{if .Confirm}} data-confirm="Change PO status to {{.Label}}?"{{end}}>
-            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
             <input type="hidden" name="target" value="{{.Target}}">
             <button type="submit" class="btn btn-sm {{.Class}}">{{.Label}}</button>
         </form>
@@ -123,7 +119,6 @@
 
         {{range .ApprovalActions}}
         <form method="POST" action="/po/{{$.PO.Number}}/approval" class="d-inline"{{if .NeedNote}} data-prompt-note="Reason for rejection (optional):"{{end}}>
-            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
             <input type="hidden" name="action" value="{{.Action}}">
             {{if .NeedNote}}
             <button type="submit" class="btn btn-sm {{.Class}}">{{.Label}}</button>
@@ -200,8 +195,7 @@
             {{end}}
         </h3>
         {{if .POItems}}
-        {{if $canReceive}}<form method="POST" action="/po/{{.PO.Number}}/receive">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">{{end}}
+        {{if $canReceive}}<form method="POST" action="/po/{{.PO.Number}}/receive">{{end}}
         <div class="table-responsive mt-2">
             <table id="po-line-items-table" class="table table-bordered table-hover table-sm">
                 <thead class="table-dark">
@@ -366,7 +360,6 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <form method="POST" action="/po/{{.PO.Number}}/import-part-file">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <input type="hidden" name="part_id" id="importPartID">
         <div class="modal-body">
           <div id="importFileList"><span class="text-muted small">Loading&hellip;</span></div>

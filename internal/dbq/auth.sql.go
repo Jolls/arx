@@ -65,7 +65,7 @@ type GetActiveUserByIDRow struct {
 	SessionEpoch        int
 }
 
-// users: accounts, admin toggles and per-user preferences (#190, #251, #247). Sessions and CSRF live
+// users: accounts, admin toggles and per-user preferences (#190, #251, #247). Sessions live
 // in the signed cookie; users.session_epoch (#573) lets a reset or deactivation end them. Password hashing and
 // checking live in auth.Service (#513); these queries only store and return hashes.
 func (q *Queries) GetActiveUserByID(ctx context.Context, id int) (GetActiveUserByIDRow, error) {

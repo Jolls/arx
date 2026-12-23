@@ -16,8 +16,7 @@
 </div>
 
 <form id="edit-form" method="POST" action="/records/{{.Record.ID}}/edit"
-      data-record-edit data-record-id="{{.Record.ID}}" data-csrf-token="{{.CSRFToken}}">
-  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      data-record-edit data-record-id="{{.Record.ID}}">
 
   <div class="row mb-3 g-2">
     <div class="col-auto">

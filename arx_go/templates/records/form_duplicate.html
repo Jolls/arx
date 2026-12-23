@@ -12,7 +12,6 @@
 <a href="/forms/{{.Form.ID}}/def" class="btn btn-outline-secondary">Back</a>
 {{else}}
 <form method="POST" action="/forms/{{.Form.ID}}/duplicate" style="max-width:480px">
-  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 
   <div class="mb-4">
     <label class="form-label fw-semibold" for="pnid">Target Part Number</label>

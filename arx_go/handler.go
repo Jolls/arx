@@ -168,8 +168,8 @@ func (h *Handler) dbUnusable() bool {
 
 func New(db *sql.DB, cfg *arxbase.Config, tmplFS ioFS.FS, releaseNotes []byte) *Handler {
 	store := sessions.NewCookieStore([]byte(cfg.SessionSecret))
-	// Harden the session/CSRF cookie: HttpOnly blocks JS access, SameSite=Lax
-	// blunts cross-site POSTs. Secure is left off because the app is served over
+	// Harden the session cookie: HttpOnly blocks JS access, SameSite=Lax
+	// blunts cross-site POSTs (refuseCrossOrigin is the CSRF check). Secure is left off because the app is served over
 	// plain HTTP on localhost. (#648)
 	store.Options = &sessions.Options{
 		Path:     "/",

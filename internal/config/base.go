@@ -6,7 +6,7 @@ import (
 )
 
 // SessionCookieName is the single gorilla/sessions cookie name, so the
-// single-origin app carries one session + CSRF token.
+// single-origin app carries one session.
 const SessionCookieName = "arx-session"
 
 // ActiveDBName returns the database the app should connect to: the dev DB in

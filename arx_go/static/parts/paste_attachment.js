@@ -10,8 +10,8 @@ function uploadPastedImage(blob, mode, attID) {
     var errEl = document.getElementById(attId(mode, 'paste-error'));
     showError(errEl, '');
     var url = mode === 'edit'
-        ? '/api/part/' + PASTE_ATTACHMENT_PART_ID + '/attachments/' + attID + '/paste-attachment?csrf_token=' + encodeURIComponent(PASTE_ATTACHMENT_CSRF_TOKEN)
-        : '/api/part/' + PASTE_ATTACHMENT_PART_ID + '/paste-attachment?csrf_token=' + encodeURIComponent(PASTE_ATTACHMENT_CSRF_TOKEN);
+        ? '/api/part/' + PASTE_ATTACHMENT_PART_ID + '/attachments/' + attID + '/paste-attachment'
+        : '/api/part/' + PASTE_ATTACHMENT_PART_ID + '/paste-attachment';
     if (btn) { btn.disabled = true; }
     postImageDataURL(url, blob, function (dataURL) {
         return {

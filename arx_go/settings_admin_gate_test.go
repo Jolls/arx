@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -88,10 +87,9 @@ func TestRequireAdminOnceConnected(t *testing.T) {
 	})
 }
 
-// requestAs builds a request through the real router's CSRF and auth layers: a
-// signed session for u carrying a CSRF token, plus the matching form token on
-// POSTs, so the request reaches the admin middleware rather than being refused
-// earlier.
+// requestAs builds a request through the real router's auth layers: it carries a
+// signed session for u, so it reaches the admin middleware rather than being
+// refused earlier.
 func requestAs(t *testing.T, h *Handler, method, path string, u *User) *http.Request {
 	t.Helper()
 	h.userCache[u.ID] = &userCacheEntry{user: u, expires: time.Now().Add(time.Minute)}
@@ -101,18 +99,11 @@ func requestAs(t *testing.T, h *Handler, method, path string, u *User) *http.Req
 	sess := h.session(seed)
 	sess.Values["user_id"] = u.ID
 	sess.Values["db_target"] = h.dbTarget()
-	sess.Values["csrf_token"] = "test-token"
 	if err := sess.Save(seed, seedRec); err != nil {
 		t.Fatalf("save session: %v", err)
 	}
 
-	var req *http.Request
-	if method == http.MethodPost {
-		req = httptest.NewRequest(method, path, strings.NewReader("csrf_token=test-token"))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	} else {
-		req = httptest.NewRequest(method, path, nil)
-	}
+	req := httptest.NewRequest(method, path, nil)
 	req.Host = "localhost:4568"
 	for _, c := range seedRec.Result().Cookies() {
 		req.AddCookie(c)

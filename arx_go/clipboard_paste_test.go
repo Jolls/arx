@@ -39,8 +39,6 @@ function pasteEvent(types) {
 }
 function flush() { return new Promise(function (r) { setImmediate(r); }); }
 globalThis.PASTE_ATTACHMENT_PART_ID = 7;
-globalThis.PASTE_ATTACHMENT_CSRF_TOKEN = 'tok';
-globalThis.PASTE_RESULT_CSRF_TOKEN = 'tok';
 globalThis.attId = function (mode, name) {
   if (mode === 'edit') { return 'edit_' + name; }
   if (name === 'category') { return 'add_category'; }
@@ -171,10 +169,10 @@ check('recordNoClipboard', rErr, null, function () { pasteResultImageFromClipboa
 process.stdout.write(JSON.stringify(out));`, &got)
 
 	wantURL := map[string]string{
-		"partsAdd":     "/api/part/7/paste-attachment?csrf_token=tok",
-		"partsEdit":    "/api/part/7/attachments/42/paste-attachment?csrf_token=tok",
-		"recordPaste":  "/api/record/5/step/9/paste-image?csrf_token=tok",
-		"recordBrowse": "/api/record/5/step/9/upload-result-file?csrf_token=tok",
+		"partsAdd":     "/api/part/7/paste-attachment",
+		"partsEdit":    "/api/part/7/attachments/42/paste-attachment",
+		"recordPaste":  "/api/record/5/step/9/paste-image",
+		"recordBrowse": "/api/record/5/step/9/upload-result-file",
 	}
 	for name, url := range wantURL {
 		c := got[name]

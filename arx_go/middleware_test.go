@@ -3,18 +3,19 @@ package main
 import (
 	"database/sql"
 	"database/sql/driver"
+	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	arxbase "arx/internal/config"
 )
 
 // testHandler builds a Handler with no DB and no templates — enough to exercise
-// the auth and CSRF middleware, which return before any rendering.
+// the auth middleware, which return before any rendering.
 func testHandler() *Handler {
 	cfg := &arxbase.Config{}
 	cfg.SessionSecret = "test-secret"
@@ -320,72 +321,95 @@ func TestRequireAuthOnceConnected_AllowsLoggedInUser(t *testing.T) {
 	}
 }
 
-func TestRequireCsrfOnPost_RejectsBadPost(t *testing.T) {
-	h := testHandler()
-
-	cases := []struct {
-		name string
-		body string
+// Another site, or another port on localhost, can't make the browser post with the user's session (#648).
+func TestRefuseCrossOrigin(t *testing.T) {
+	h := testHandlerWithDB()
+	router, _ := buildRouter(h)
+	for _, c := range []struct {
+		name, method, fetchSite, origin string
+		refused                         bool
 	}{
-		{"no token", ""},
-		{"wrong token", "csrf_token=not-the-real-token"},
+		{"same-origin form", "POST", "same-origin", "http://localhost:4568", false},
+		{"typed or bookmarked", "POST", "none", "", false},
+		{"other site", "POST", "cross-site", "https://evil.example", true},
+		{"other site, no Origin", "POST", "cross-site", "", true},
+		{"other localhost port", "POST", "same-site", "http://localhost:3000", true},
+		{"old browser, same origin", "POST", "", "http://localhost:4568", false},
+		{"old browser, other site", "POST", "", "https://evil.example", true},
+		{"old browser, other localhost port", "POST", "", "http://localhost:3000", true},
+		{"old browser, 127.0.0.1 page to localhost", "POST", "", "http://127.0.0.1:4568", true},
+		{"old browser, sandboxed frame", "POST", "", "null", true},
+		{"neither header", "POST", "", "", false},
+		{"link from another site", "GET", "cross-site", "", false},
+	} {
+		// /login too: posting another person's credentials would sign the user in as them.
+		for _, path := range []string{"/part/1/bom", "/login"} {
+			if c.method == "GET" && path == "/login" {
+				continue // renders a template this handler doesn't have
+			}
+			t.Run(c.name+path, func(t *testing.T) {
+				req := httptest.NewRequest(c.method, path, strings.NewReader("username="))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req.Host = "localhost:4568"
+				for k, v := range map[string]string{"Sec-Fetch-Site": c.fetchSite, "Origin": c.origin} {
+					if v != "" {
+						req.Header.Set(k, v)
+					}
+				}
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				if got := rec.Code == http.StatusForbidden; got != c.refused {
+					t.Errorf("status %d, want refused = %v", rec.Code, c.refused)
+				}
+			})
+		}
 	}
-	for _, c := range cases {
+}
+
+// A body the handler couldn't read in full never reaches it: it would save blanks (#648).
+func TestParsePostBody(t *testing.T) {
+	const form, multi = "application/x-www-form-urlencoded", "multipart/form-data; boundary=B"
+	file := "--B\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n" +
+		"--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f\"\r\n\r\n" + strings.Repeat("x", 100)
+	cut := io.MultiReader(strings.NewReader("a=1&b="), iotest.ErrReader(io.ErrUnexpectedEOF))
+	for _, c := range []struct {
+		name, contentType string
+		body              io.Reader
+		limit             int64
+		status            int
+	}{
+		{"form", form, strings.NewReader("a=1"), 1000, http.StatusOK},
+		{"upload", multi, strings.NewReader(file + "\r\n--B--\r\n"), 1000, http.StatusOK},
+		{"JSON", "application/json", strings.NewReader(`{"a":1}`), 1000, http.StatusOK},
+		{"no body", "", nil, 1000, http.StatusOK},
+		{"form too large", form, strings.NewReader("a=1&b=" + strings.Repeat("x", 100)), 50, http.StatusRequestEntityTooLarge},
+		{"upload too large", multi, strings.NewReader(file + "\r\n--B--\r\n"), 150, http.StatusRequestEntityTooLarge},
+		{"form cut off", form, cut, 1000, http.StatusBadRequest},
+		{"upload cut off", multi, strings.NewReader(file), 1000, http.StatusBadRequest},
+		{"malformed form", form, strings.NewReader("a=1&b=%zz"), 1000, http.StatusBadRequest},
+		{"upload without boundary", "multipart/form-data", strings.NewReader(file), 1000, http.StatusBadRequest},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			var reached bool
-			req := httptest.NewRequest(http.MethodPost, "/part/1", strings.NewReader(c.body))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			rec := httptest.NewRecorder()
-			h.RequireCsrfOnPost(sentinel(&reached)).ServeHTTP(rec, req)
-
-			if reached {
-				t.Error("next handler ran; expected 403")
+			var a string
+			next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { reached, a = true, r.FormValue("a") })
+			req := httptest.NewRequest(http.MethodPost, "/part/1", c.body)
+			if c.contentType != "" {
+				req.Header.Set("Content-Type", c.contentType)
 			}
-			if rec.Code != http.StatusForbidden {
-				t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
+			rec := httptest.NewRecorder()
+			req.Body = http.MaxBytesReader(rec, req.Body, c.limit)
+			parsePostBody(next).ServeHTTP(rec, req)
+			if rec.Code != c.status || reached != (c.status == http.StatusOK) {
+				t.Errorf("status %d, handler ran = %v; want %d", rec.Code, reached, c.status)
+			}
+			if (c.name == "form" || c.name == "upload") && a != "1" {
+				t.Errorf("handler read a = %q, want 1", a)
+			}
+			if c.status == http.StatusRequestEntityTooLarge && !strings.Contains(rec.Body.String(), "too large (max 100 MB)") {
+				t.Errorf("body %q, want the size message", rec.Body.String())
 			}
 		})
-	}
-}
-
-func TestRequireCsrfOnPost_AllowsGet(t *testing.T) {
-	h := testHandler()
-
-	var reached bool
-	req := httptest.NewRequest(http.MethodGet, "/part/1", nil)
-	rec := httptest.NewRecorder()
-	h.RequireCsrfOnPost(sentinel(&reached)).ServeHTTP(rec, req)
-
-	if !reached {
-		t.Error("GET was blocked; CSRF check should only apply to POST")
-	}
-}
-
-func TestRequireCsrfOnPost_AllowsValidPost(t *testing.T) {
-	h := testHandler()
-
-	// Seed a token into the session and capture the resulting cookie.
-	seedReq := httptest.NewRequest(http.MethodGet, "/", nil)
-	seedRec := httptest.NewRecorder()
-	token := h.csrfToken(seedRec, seedReq)
-	cookies := seedRec.Result().Cookies()
-	if len(cookies) == 0 {
-		t.Fatal("csrfToken did not set a session cookie")
-	}
-
-	// Replay the session cookie on a POST carrying the matching token.
-	var reached bool
-	body := "csrf_token=" + url.QueryEscape(token)
-	req := httptest.NewRequest(http.MethodPost, "/part/1", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	for _, c := range cookies {
-		req.AddCookie(c)
-	}
-	rec := httptest.NewRecorder()
-	h.RequireCsrfOnPost(sentinel(&reached)).ServeHTTP(rec, req)
-
-	if !reached {
-		t.Errorf("valid POST was blocked; status = %d", rec.Code)
 	}
 }
 
@@ -450,14 +474,6 @@ func TestBuildRouter_AllAppRoutesRequireAuth(t *testing.T) {
 	h := testHandlerWithDB()
 	r, routes := buildRouter(h)
 
-	// Seed a valid CSRF cookie/token once, reused for every POST route dialed
-	// below, so the global RequireCsrfOnPost middleware doesn't reject the
-	// request before RequireAuth gets a chance to run.
-	seedReq := httptest.NewRequest(http.MethodGet, "/", nil)
-	seedRec := httptest.NewRecorder()
-	token := h.csrfToken(seedRec, seedReq)
-	csrfCookies := seedRec.Result().Cookies()
-
 	visited := 0
 	for _, rt := range routes {
 		method, route := rt.method, rt.pattern
@@ -468,17 +484,7 @@ func TestBuildRouter_AllAppRoutesRequireAuth(t *testing.T) {
 		visited++
 		path := substituteRouteParams(route)
 
-		var req *http.Request
-		if method == http.MethodPost {
-			body := "csrf_token=" + url.QueryEscape(token)
-			req = httptest.NewRequest(method, path, strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			for _, c := range csrfCookies {
-				req.AddCookie(c)
-			}
-		} else {
-			req = httptest.NewRequest(method, path, nil)
-		}
+		req := httptest.NewRequest(method, path, nil)
 		req.Host = "localhost:4568"
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)

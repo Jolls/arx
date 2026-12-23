@@ -120,7 +120,7 @@ func Load(version string) *Config {
 		cfg.TestDBPassword = secrets.TestDBPassword
 	}
 
-	// Resolve the session secret used to sign session/CSRF cookies. Precedence:
+	// Resolve the session secret used to sign session cookies. Precedence:
 	// explicit SESSION_SECRET env, then the persisted per-user secret, else
 	// generate a strong random one and persist it. Never fall back to a shared
 	// constant — a known key lets anyone forge a valid session cookie (#648;

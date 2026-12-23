@@ -12,7 +12,8 @@
     <link rel="icon" type="{{.FaviconType}}" href="{{.Favicon}}">
     <link rel="stylesheet" href="/static/app.css?v={{.AppVersion}}">
 </head>
-<body class="{{.AccentThemeClass}}">
+<body class="{{.AccentThemeClass}}" data-session="{{.PageSession}}">
+    <script src="/static/shared/stale_page.js?v={{.AppVersion}}"></script>
     <div class="app-header{{if .TestMode}} app-header--testmode{{end}}">
         <a href="/" class="app-header-home" title="Home"><img src="/static/shared/icons/arx-brand.svg" alt="" class="app-header-icon">Arx</a>{{if .TestMode}} &mdash; TEST MODE{{end}}
         <div class="header-actions">
@@ -22,7 +23,6 @@
             </form>
             <a href="/settings#preferences" class="header-muted text-decoration-none me-1 d-none d-sm-inline" title="My Preferences">{{.CurrentUser.DisplayName}}</a>
             <form method="post" action="/logout" class="d-inline m-0">
-                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
                 <button type="submit" class="btn btn-link px-1 py-0 header-muted">Sign out</button>
             </form>{{end}}
             <button type="button" class="header-theme-toggle" data-theme-toggle title="Theme: Auto" aria-label="Theme: Auto"><i class="bi bi-circle-half"></i></button>

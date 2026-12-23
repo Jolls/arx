@@ -40,8 +40,8 @@ type attachmentFileInput struct {
 // field, or nil when none were submitted. It returns a slice (not a single
 // file) so a future multi-file upload can accept multiple files per submission
 // without reshaping the callers' contract; today every caller uses only the
-// first entry. Does not call r.ParseMultipartForm — the CSRF middleware
-// (RequireCsrfOnPost) already parses the body ahead of every handler.
+// first entry. Does not call r.ParseMultipartForm — the
+// parsePostBody middleware already parses the body ahead of every handler.
 func attachmentUploads(r *http.Request, field string) []*multipart.FileHeader {
 	if r.MultipartForm == nil || r.MultipartForm.File == nil {
 		return nil

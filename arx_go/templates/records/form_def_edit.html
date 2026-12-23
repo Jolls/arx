@@ -114,8 +114,7 @@
 </details>
 
 <form id="steps-form" method="POST" action="/forms/{{.Form.ID}}/def/edit"
-      data-form-def-edit data-form-id="{{.Form.ID}}" data-csrf-token="{{.CSRFToken}}">
-  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      data-form-def-edit data-form-id="{{.Form.ID}}">
   <input type="hidden" id="step_order" name="step_order">
 
   <div class="row g-3 mb-4" style="max-width:700px">

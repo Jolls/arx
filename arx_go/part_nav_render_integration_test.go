@@ -12,7 +12,7 @@ import (
 )
 
 // Page-map contract of the part detail pages (#510): the back link from the session nav
-// context, the active detail tab, the test-mode banner and the CSRF token that render stamps.
+// context, the active detail tab and the test-mode banner that render stamps.
 
 type navPage struct {
 	name  string
@@ -20,24 +20,23 @@ type navPage struct {
 	id    string
 	extra map[string]string // secondary path values
 	tabs  bool              // renders the part detail tab bar (and its back link)
-	form  bool              // page carries a form, so a csrf_token input
 }
 
 var navPages = []navPage{
-	{"PartDetails", func(h *Handler) http.HandlerFunc { return h.PartDetails }, "3005", nil, true, false},
-	{"PartEdit", func(h *Handler) http.HandlerFunc { return h.PartEdit }, "3005", nil, true, true},
-	{"PartBOM", func(h *Handler) http.HandlerFunc { return h.PartBOM }, "3005", nil, true, false},
-	{"PartBOMEdit", func(h *Handler) http.HandlerFunc { return h.PartBOMEdit }, "3005", nil, true, true},
-	{"PartCreateRFQs", func(h *Handler) http.HandlerFunc { return h.PartCreateRFQs }, "3005", nil, true, false},
-	{"PartPricing", func(h *Handler) http.HandlerFunc { return h.PartPricing }, "3002", nil, true, true},
-	{"PriceNew", func(h *Handler) http.HandlerFunc { return h.PriceNew }, "3002", nil, true, true},
-	{"PartMfgParts", func(h *Handler) http.HandlerFunc { return h.PartMfgParts }, "3002", nil, true, true},
-	{"PartSourcing", func(h *Handler) http.HandlerFunc { return h.PartSourcing }, "3002", nil, true, true},
-	{"PartAttachments", func(h *Handler) http.HandlerFunc { return h.PartAttachments }, "3005", nil, true, true},
-	{"PartLots", func(h *Handler) http.HandlerFunc { return h.PartLots }, "3007", nil, true, false},
-	{"LotEdit", func(h *Handler) http.HandlerFunc { return h.LotEdit }, "3007", map[string]string{"lotID": "8301"}, false, true},
-	{"PartUnits", func(h *Handler) http.HandlerFunc { return h.PartUnits }, "3005", nil, true, false},
-	{"UnitNew", func(h *Handler) http.HandlerFunc { return h.UnitNew }, "3005", nil, true, true},
+	{"PartDetails", func(h *Handler) http.HandlerFunc { return h.PartDetails }, "3005", nil, true},
+	{"PartEdit", func(h *Handler) http.HandlerFunc { return h.PartEdit }, "3005", nil, true},
+	{"PartBOM", func(h *Handler) http.HandlerFunc { return h.PartBOM }, "3005", nil, true},
+	{"PartBOMEdit", func(h *Handler) http.HandlerFunc { return h.PartBOMEdit }, "3005", nil, true},
+	{"PartCreateRFQs", func(h *Handler) http.HandlerFunc { return h.PartCreateRFQs }, "3005", nil, true},
+	{"PartPricing", func(h *Handler) http.HandlerFunc { return h.PartPricing }, "3002", nil, true},
+	{"PriceNew", func(h *Handler) http.HandlerFunc { return h.PriceNew }, "3002", nil, true},
+	{"PartMfgParts", func(h *Handler) http.HandlerFunc { return h.PartMfgParts }, "3002", nil, true},
+	{"PartSourcing", func(h *Handler) http.HandlerFunc { return h.PartSourcing }, "3002", nil, true},
+	{"PartAttachments", func(h *Handler) http.HandlerFunc { return h.PartAttachments }, "3005", nil, true},
+	{"PartLots", func(h *Handler) http.HandlerFunc { return h.PartLots }, "3007", nil, true},
+	{"LotEdit", func(h *Handler) http.HandlerFunc { return h.LotEdit }, "3007", map[string]string{"lotID": "8301"}, false},
+	{"PartUnits", func(h *Handler) http.HandlerFunc { return h.PartUnits }, "3005", nil, true},
+	{"UnitNew", func(h *Handler) http.HandlerFunc { return h.UnitNew }, "3005", nil, true},
 }
 
 func (p navPage) get(h *Handler, referer string, seedNav bool) *httptest.ResponseRecorder {
@@ -69,7 +68,7 @@ func TestIntegration_PartTabs_NavBackLink(t *testing.T) {
 	for _, tab := range partTabs {
 		tab := tab
 		all = append(all, getter{tab.name, func(ref string, seed bool) *httptest.ResponseRecorder {
-			pp := navPage{tab.name, tab.fn, strconv.Itoa(tab.id), nil, true, false}
+			pp := navPage{tab.name, tab.fn, strconv.Itoa(tab.id), nil, true}
 			return pp.get(h, ref, seed)
 		}})
 	}
@@ -81,7 +80,7 @@ func TestIntegration_PartTabs_NavBackLink(t *testing.T) {
 		all = append(all, getter{p.name, func(ref string, seed bool) *httptest.ResponseRecorder { return p.get(h, ref, seed) }})
 	}
 	all = append(all, getter{"PartBuildCost", func(ref string, seed bool) *httptest.ResponseRecorder {
-		return navPage{"PartBuildCost", func(h *Handler) http.HandlerFunc { return h.PartBuildCost }, "3005", nil, true, false}.get(h, ref, seed)
+		return navPage{"PartBuildCost", func(h *Handler) http.HandlerFunc { return h.PartBuildCost }, "3005", nil, true}.get(h, ref, seed)
 	}})
 
 	for _, g := range all {
@@ -113,12 +112,6 @@ func TestIntegration_PartPages_RenderContract(t *testing.T) {
 		// The Edit tab link never carries "active" (pre-existing template behaviour).
 		if p.tabs && p.name != "PartEdit" && !activeDetailTab.MatchString(body) {
 			t.Errorf("%s: no active detail tab", p.name)
-		}
-		if p.form && !strings.Contains(body, `name="csrf_token" value="`) {
-			t.Errorf("%s: body missing the csrf_token input", p.name)
-		}
-		if strings.Contains(body, `name="csrf_token" value=""`) {
-			t.Errorf("%s: empty csrf_token", p.name)
 		}
 		onePage(t, p.name, body)
 	}

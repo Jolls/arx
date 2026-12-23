@@ -7,7 +7,6 @@
     {{if .Error}}<div class="alert alert-danger"><strong>Error:</strong> {{.Error}}</div>{{end}}
 
     <form method="post" action="/part/{{.Part.ID}}/lots/{{.Lot.ID}}">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 
         <div class="detail-section">
             <h3>Lot {{.Lot.LotNumber}}</h3>

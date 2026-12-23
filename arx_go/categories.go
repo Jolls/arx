@@ -68,7 +68,7 @@ func (h *Handler) SettingsCategoriesSave(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	settingsError := func(msg string) {
-		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": msg}))
+		h.render(w, r, "settings/settings.html", h.settingsData(r, map[string]any{"Error": msg}))
 	}
 	n, _ := strconv.Atoi(r.FormValue("cat_count"))
 	var cats []parts.Category
