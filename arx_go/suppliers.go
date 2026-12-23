@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -82,20 +83,39 @@ func (h *Handler) SupplierDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var primaryAtt *attachments.CompanyAttachment
-	if s.PrimaryAttachmentID != nil {
-		if a, err := h.attachments().GetCompanyAttachment(r.Context(), *s.PrimaryAttachmentID); err == nil {
-			primaryAtt = &a
-		}
-	}
-
-	// The dashboard cards are best-effort: a failed read just hides the card.
-	recentPOs, _ := h.purchasing().ListSupplierPOs(r.Context(), s.ID, 5)
-	topParts, _ := h.purchasing().ListTopSupplierParts(r.Context(), s.ID, 5)
+	// Independent reads (#647). The dashboard cards are best-effort: a failed read just hides the card.
+	var (
+		primaryAtt *attachments.CompanyAttachment
+		recentPOs  []purchasing.SupplierPO
+		topParts   []purchasing.SupplierPartSummary
+		active     []contacts.Contact
+	)
+	_ = parallel(r.Context(), // no branch returns an error
+		func(ctx context.Context) error {
+			if s.PrimaryAttachmentID != nil {
+				if a, err := h.attachments().GetCompanyAttachment(ctx, *s.PrimaryAttachmentID); err == nil {
+					primaryAtt = &a
+				}
+			}
+			return nil
+		},
+		func(ctx context.Context) error {
+			recentPOs, _ = h.purchasing().ListSupplierPOs(ctx, s.ID, 5)
+			return nil
+		},
+		func(ctx context.Context) error {
+			topParts, _ = h.purchasing().ListTopSupplierParts(ctx, s.ID, 5)
+			return nil
+		},
+		func(ctx context.Context) error {
+			active = h.contactsForSupplier(r.WithContext(ctx), s.ID)
+			return nil
+		},
+	)
 
 	// Active contacts for this vendor, excluding the default (shown in its own card).
 	var otherContacts []contacts.Contact
-	for _, c := range h.contactsForSupplier(r, s.ID) {
+	for _, c := range active {
 		if s.DefaultContact != nil && c.ID == *s.DefaultContact {
 			continue
 		}

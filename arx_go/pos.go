@@ -543,17 +543,28 @@ func (h *Handler) PONew(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// renderPOForm renders po_edit.html. po supplies SupplierContacts (by
-// po.SupplierID) and, unless extra has a "ReceiverContacts" key,
-// ReceiverContacts (by po.ReceiverID). extra holds what differs per page and
-// wins over the defaults. ActiveTab is always "pos".
+// poFormContacts loads the contact dropdowns of po's supplier and receiver.
+func (h *Handler) poFormContacts(ctx context.Context, po purchasing.PO) (supplier, receiver []contacts.Contact) {
+	_ = parallel(ctx, // contactSummariesForSupplier logs its own error
+		func(ctx context.Context) error {
+			supplier = contactSummariesForSupplier(ctx, h.contacts(), po.SupplierID)
+			return nil
+		},
+		func(ctx context.Context) error {
+			receiver = contactSummariesForSupplier(ctx, h.contacts(), derefOr0(po.ReceiverID))
+			return nil
+		},
+	)
+	return supplier, receiver
+}
+
+// renderPOForm renders po_edit.html. Unless extra has a "ReceiverContacts" key, po supplies
+// SupplierContacts (by po.SupplierID) and ReceiverContacts (by po.ReceiverID). extra holds what
+// differs per page and wins over the defaults. ActiveTab is always "pos".
 func (h *Handler) renderPOForm(w http.ResponseWriter, r *http.Request, po purchasing.PO, extra map[string]any) {
-	data := map[string]any{
-		"PO": po, "ActiveTab": "pos",
-		"SupplierContacts": h.contactsForSupplier(r, po.SupplierID),
-	}
+	data := map[string]any{"PO": po, "ActiveTab": "pos"}
 	if _, ok := extra["ReceiverContacts"]; !ok {
-		data["ReceiverContacts"] = h.contactsForSupplier(r, derefOr0(po.ReceiverID))
+		data["SupplierContacts"], data["ReceiverContacts"] = h.poFormContacts(r.Context(), po)
 	}
 	maps.Copy(data, extra)
 	h.render(w, r, "pos/po_edit.html", data)
@@ -652,7 +663,16 @@ func (h *Handler) POEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, err := h.fetchPOItems(r, num)
+	// Independent reads (#647).
+	var items []purchasing.POLine
+	var supplierContacts, receiverContacts []contacts.Contact
+	err := parallel(r.Context(),
+		func(ctx context.Context) (err error) { items, err = h.fetchPOItems(r.WithContext(ctx), num); return },
+		func(ctx context.Context) error {
+			supplierContacts, receiverContacts = h.poFormContacts(ctx, po)
+			return nil
+		},
+	)
 	if err != nil {
 		h.renderError(w, r, h.userErr("Error loading PO items", err))
 		return
@@ -662,6 +682,7 @@ func (h *Handler) POEdit(w http.ResponseWriter, r *http.Request) {
 	backURL, backLabel := navBack(sess)
 	h.renderPOForm(w, r, po, map[string]any{
 		"POItems": items, "IsNew": false,
+		"SupplierContacts": supplierContacts, "ReceiverContacts": receiverContacts,
 		"SectionTab": poSectionTab(po), "ActiveDetailTab": "edit",
 		"NavBackURL": backURL, "NavBackLabel": backLabel,
 	})

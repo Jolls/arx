@@ -617,7 +617,37 @@ func (h *Handler) EditRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	form, err := h.records().GetFormHeader(r.Context(), record.FormID)
+	// Independent reads (#647); record is read-only until parallel returns.
+	var (
+		form      records.TestForm
+		results   map[int]*records.TestResult
+		liveSteps map[int]*records.TestStep
+		trace     *RecordTrace
+	)
+	namedQueryDescs := map[string]string{}
+	err = parallel(r.Context(),
+		func(ctx context.Context) (err error) {
+			form, err = h.records().GetFormHeader(ctx, record.FormID)
+			return
+		},
+		func(ctx context.Context) (err error) {
+			results, err = h.loadRecordResults(ctx, h.records(), record.ID)
+			return
+		},
+		func(ctx context.Context) (err error) {
+			liveSteps, err = h.loadSteps(ctx, h.records(), record.FormID)
+			return
+		},
+		func(ctx context.Context) error {
+			if nqs, err := h.records().ListActiveNamedQueries(ctx); err == nil {
+				for _, nq := range nqs {
+					namedQueryDescs[nq.Name] = nq.Description
+				}
+			}
+			return nil
+		},
+		func(ctx context.Context) (err error) { trace, err = h.loadRecordTrace(ctx, &record, true); return },
+	)
 	if err != nil {
 		serverError(w, "query error", err)
 		return
@@ -626,17 +656,7 @@ func (h *Handler) EditRecord(w http.ResponseWriter, r *http.Request) {
 	// Build the frozen rows from the materialized snapshot (live def is only a legacy fallback).
 	// Edit always works against the frozen spec; "Update to latest" is the only re-pull path (#487).
 	// includeHidden=true: render conditionally-hidden steps (display:none) so JS can toggle them live (#257).
-	resultRows, res, err := h.loadFrozenRows(r.Context(), &record, &form, true)
-	if err != nil {
-		serverError(w, "query error", err)
-		return
-	}
-	namedQueryDescs := map[string]string{}
-	if nqs, err := h.records().ListActiveNamedQueries(r.Context()); err == nil {
-		for _, nq := range nqs {
-			namedQueryDescs[nq.Name] = nq.Description
-		}
-	}
+	resultRows, res := frozenRows(results, liveSteps, &record, &form, true)
 
 	// The page re-resolves live through /api/steps/resolve (#469): it posts this context back with the
 	// values being typed, so a keystroke needs no database read.
@@ -665,12 +685,6 @@ func (h *Handler) EditRecord(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resolveRows(resultRows, res)
-
-	trace, err := h.loadRecordTrace(r.Context(), &record, true)
-	if err != nil {
-		serverError(w, "query error", err)
-		return
-	}
 
 	h.render(w, r, "records/record_edit.html", map[string]any{
 		"Form":                form,
