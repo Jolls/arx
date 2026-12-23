@@ -155,7 +155,7 @@ func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		h.renderError(w, r, "Error retrieving part: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving part", err))
 		return
 	}
 
@@ -354,7 +354,7 @@ func (h *Handler) PartDuplicate(w http.ResponseWriter, r *http.Request) {
 	}
 	src, err := h.parts().GetPart(r.Context(), id)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving part: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving part", err))
 		return
 	}
 	sourcePN := src.PartNumber
@@ -386,7 +386,7 @@ func (h *Handler) PartsCreate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		units, doc := h.newPartFormLookups(r.Context())
 		h.render(w, r, "parts/part_edit.html", dupContext(r, map[string]any{
-			"Part": partFromForm(r), "IsNew": true, "Error": "Error creating part: " + err.Error(),
+			"Part": partFromForm(r), "IsNew": true, "Error": h.userErr("Error creating part", err),
 			"NumberingDoc": doc, "Units": units, "Categories": h.st().partCategories,
 			"ActiveTab": "parts", "ActiveDetailTab": "edit",
 		}))
@@ -395,7 +395,7 @@ func (h *Handler) PartsCreate(w http.ResponseWriter, r *http.Request) {
 	// Duplicate flow: copy the source part's BOM onto the new part (#548).
 	if srcID, e := strconv.Atoi(fv(r, "duplicate_bom_from")); e == nil && srcID > 0 {
 		if err := h.parts().CopyBOM(r.Context(), srcID, newID); err != nil {
-			h.renderError(w, r, "Part created but copying BOM failed: "+err.Error())
+			h.renderError(w, r, h.userErr("Part created but copying BOM failed", err))
 			return
 		}
 	}
@@ -425,7 +425,7 @@ func (h *Handler) PartDetails(w http.ResponseWriter, r *http.Request) {
 	}
 	full, err := h.parts().GetPart(r.Context(), p.ID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving part: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving part", err))
 		return
 	}
 	h.applyCategoryTabs(&full)
@@ -444,7 +444,7 @@ func (h *Handler) PartEdit(w http.ResponseWriter, r *http.Request) {
 	// fetch full part for form values
 	full, err := h.parts().GetPart(r.Context(), p.ID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving part: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving part", err))
 		return
 	}
 	h.applyCategoryTabs(&full) // resolve tabs for the part_detail_tabs partial
@@ -473,7 +473,7 @@ func (h *Handler) PartUpdate(w http.ResponseWriter, r *http.Request) {
 	in := partFromForm(r)
 	in.ID = id
 	if err := h.parts().UpdatePart(r.Context(), in, h.userNow(r)); err != nil {
-		h.renderPartEditError(w, r, "Error saving part: "+err.Error())
+		h.renderPartEditError(w, r, h.userErr("Error saving part", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/details", id), http.StatusFound)
@@ -646,7 +646,7 @@ func (h *Handler) PartBOMEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	edges, err := h.parts().ListBOMEdges(r.Context(), p.ID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving BOM: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving BOM", err))
 		return
 	}
 	items := make([]parts.BOMItem, len(edges))
@@ -668,7 +668,7 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 
@@ -699,7 +699,7 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 				err = svc.DeleteBOMLine(r.Context(), plid, p.ID)
 			}
 			if err != nil {
-				return fmt.Errorf("Error deleting BOM row: %w", err)
+				return serverErr("Error deleting BOM row", err)
 			}
 		}
 
@@ -716,7 +716,7 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 				err = svc.UpdateBOMLine(r.Context(), p.ID, l)
 			}
 			if err != nil {
-				return fmt.Errorf("Error updating BOM row: %w", err)
+				return serverErr("Error updating BOM row", err)
 			}
 		}
 
@@ -729,13 +729,13 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if err := svc.CreateBOMLine(r.Context(), p.ID, l); err != nil {
-				return fmt.Errorf("Error inserting BOM row: %w", err)
+				return serverErr("Error inserting BOM row", err)
 			}
 		}
 
 		return nil
 	}); err != nil {
-		h.renderError(w, r, err.Error())
+		h.failPage(w, r, err, "Error saving BOM")
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/bom", p.ID), http.StatusFound)
@@ -900,7 +900,7 @@ func (h *Handler) PartRollupCost(w http.ResponseWriter, r *http.Request) {
 	memo := map[int]parts.RollupResult{}
 	res, err := h.parts().RollupCost(r.Context(), p.ID, map[int]bool{}, memo)
 	if err != nil {
-		h.renderError(w, r, "Error computing rollup cost: "+err.Error())
+		h.renderError(w, r, h.userErr("Error computing rollup cost", err))
 		return
 	}
 	if res.Cycle {
@@ -916,7 +916,7 @@ func (h *Handler) PartRollupCost(w http.ResponseWriter, r *http.Request) {
 		}
 		return parts.New(tx).SetPartRollups(r.Context(), costs)
 	}); err != nil {
-		h.renderError(w, r, "Error saving rollup cost: "+err.Error())
+		h.renderError(w, r, h.userErr("Error saving rollup cost", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/bom", p.ID), http.StatusSeeOther)
@@ -936,7 +936,7 @@ func (h *Handler) PartBuildCost(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := h.parts().BuildCost(r.Context(), p.ID, qty)
 	if err != nil {
-		h.renderError(w, r, "Error computing build cost: "+err.Error())
+		h.renderError(w, r, h.userErr("Error computing build cost", err))
 		return
 	}
 	if res.Cycle {
@@ -971,7 +971,7 @@ func (h *Handler) renderPartAttachments(w http.ResponseWriter, r *http.Request, 
 	}
 	rows, err := h.attachments().ListPartAttachments(r.Context(), p.ID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving attachments: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving attachments", err))
 		return
 	}
 	h.renderPartAttachmentsPage(w, r, data, p, rows, extra)
@@ -1027,7 +1027,7 @@ func (h *Handler) renderPartAttachmentsPage(w http.ResponseWriter, r *http.Reque
 	catsJSON, _ := json.Marshal(cats)
 	vendorOptions, err := h.fetchVendorScopeOptions(r, p.ID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving linked vendors: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving linked vendors", err))
 		return
 	}
 	maps.Copy(data, map[string]any{
@@ -1078,7 +1078,7 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 
 	supplierPartID, mfgPartID, err := h.resolveVendorScope(r.Context(), id, fv(r, "vendor_scope"))
 	if err != nil {
-		h.renderPartAttachments(w, r, map[string]any{"Error": err.Error()})
+		h.renderPartAttachments(w, r, map[string]any{"Error": h.userText(err)})
 		return
 	}
 
@@ -1157,7 +1157,7 @@ func (h *Handler) PartAttachmentCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.insertAttachmentRow(r.Context(), id, in.FileName, rev, category, oID, comment, supplierPartID, mfgPartID, hash); err != nil {
-		h.renderError(w, r, "Error adding attachment: "+err.Error())
+		h.renderError(w, r, h.userErr("Error adding attachment", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)
@@ -1176,7 +1176,7 @@ func (h *Handler) partAttachmentDuplicateWarning(w http.ResponseWriter, r *http.
 	}
 	dup, err := h.findDuplicatePartAttachment(r.Context(), hash, excludeID)
 	if err != nil {
-		h.renderError(w, r, "Error checking for duplicate attachments: "+err.Error())
+		h.renderError(w, r, h.userErr("Error checking for duplicate attachments", err))
 		return true
 	}
 	if dup == nil {
@@ -1214,13 +1214,13 @@ func (h *Handler) PartAttachmentUpdate(w http.ResponseWriter, r *http.Request) {
 
 	supplierPartID, mfgPartID, scopeErr := h.resolveVendorScope(r.Context(), id, fv(r, "vendor_scope"))
 	if scopeErr != nil {
-		h.renderPartAttachments(w, r, map[string]any{"Error": scopeErr.Error()})
+		h.renderPartAttachments(w, r, map[string]any{"Error": h.userText(scopeErr)})
 		return
 	}
 
 	old, err := h.attachments().GetPartAttachment(r.Context(), attID, id)
 	if err != nil {
-		h.renderError(w, r, "Error loading attachment: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading attachment", err))
 		return
 	}
 	// Only reject when the category is actually changing into a reserved value —
@@ -1274,7 +1274,7 @@ func (h *Handler) PartAttachmentUpdate(w http.ResponseWriter, r *http.Request) {
 		err = h.attachments().UpdatePartAttachment(r.Context(), att)
 	}
 	if err != nil {
-		h.renderError(w, r, "Error updating attachment: "+err.Error())
+		h.renderError(w, r, h.userErr("Error updating attachment", err))
 		return
 	}
 
@@ -1282,7 +1282,7 @@ func (h *Handler) PartAttachmentUpdate(w http.ResponseWriter, r *http.Request) {
 		if err := deleteAttachmentFileIfUnshared(r.Context(), h.partFileInUse,
 			attID, oldFileName, h.cfg().DocControlRoot, replaceName); err != nil {
 			h.renderPartAttachments(w, r, map[string]any{
-				"Error": "Attachment updated, but the old file could not be removed: " + err.Error()})
+				"Error": h.userErr("Attachment updated, but the old file could not be removed", err)})
 			return
 		}
 	}
@@ -1305,7 +1305,7 @@ func (h *Handler) PartAttachmentDelete(w http.ResponseWriter, r *http.Request) {
 		}
 		return s.EnsurePartPrimary(r.Context(), id)
 	}); err != nil {
-		h.renderError(w, r, "Error deleting attachment: "+err.Error())
+		h.renderError(w, r, h.userErr("Error deleting attachment", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)
@@ -1322,7 +1322,7 @@ func (h *Handler) PartSetPrimaryAttachment(w http.ResponseWriter, r *http.Reques
 		val = &n
 	}
 	if err := h.attachments().SetPartPrimary(r.Context(), id, val); err != nil {
-		h.renderError(w, r, "Error setting primary attachment: "+err.Error())
+		h.renderError(w, r, h.userErr("Error setting primary attachment", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)
@@ -1577,7 +1577,7 @@ func (h *Handler) PricePreferred(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.parts().SetDefaultSupplier(r.Context(), p.ID, supplierID); err != nil {
-		h.renderError(w, r, "Error setting preferred supplier: "+err.Error())
+		h.renderError(w, r, h.userErr("Error setting preferred supplier", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/pricing", p.ID), http.StatusSeeOther)
@@ -1604,7 +1604,7 @@ func (h *Handler) PriceCreate(w http.ResponseWriter, r *http.Request) {
 			h.renderError(w, r, "A price already exists for this supplier and pack size. Deactivate the existing row first.")
 			return
 		}
-		h.renderError(w, r, "Error saving price: "+err.Error())
+		h.renderError(w, r, h.userErr("Error saving price", err))
 		return
 	}
 	h.ensureDefaultSupplier(r.Context(), p.ID, supplierID)
@@ -1626,7 +1626,7 @@ func (h *Handler) PriceEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		h.renderError(w, r, "Error retrieving price: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving price", err))
 		return
 	}
 	data["Price"] = pp
@@ -1655,7 +1655,7 @@ func (h *Handler) PriceUpdate(w http.ResponseWriter, r *http.Request) {
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 		svc := parts.New(tx)
 		if err := svc.SetPriceActive(r.Context(), priceID, p.ID, false); err != nil {
-			return fmt.Errorf("Error updating price: %w", err)
+			return serverErr("Error updating price", err)
 		}
 		priceEA, pricePack := resolvePriceFields(r)
 		err := svc.CreatePrice(r.Context(), p.ID, supplierID, nullableDecimal(r.FormValue("pack_size")), priceEA, pricePack, effectiveDate)
@@ -1663,11 +1663,11 @@ func (h *Handler) PriceUpdate(w http.ResponseWriter, r *http.Request) {
 			if isDuplicatePrice(err) {
 				return badRequest("A price already exists for this supplier and pack size. Deactivate the existing row first.")
 			}
-			return fmt.Errorf("Error saving price: %w", err)
+			return serverErr("Error saving price", err)
 		}
 		return nil
 	}); err != nil {
-		h.renderError(w, r, err.Error())
+		h.failPage(w, r, err, "Error saving price")
 		return
 	}
 	h.ensureDefaultSupplier(r.Context(), p.ID, supplierID)
@@ -1684,7 +1684,7 @@ func (h *Handler) PriceDeactivate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.parts().SetPriceActive(r.Context(), priceID, p.ID, false); err != nil {
-		h.renderError(w, r, "Error deactivating price: "+err.Error())
+		h.renderError(w, r, h.userErr("Error deactivating price", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/pricing", p.ID), http.StatusSeeOther)
@@ -1702,7 +1702,7 @@ func (h *Handler) PriceDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.parts().DeleteInactivePrice(r.Context(), priceID, p.ID); err != nil {
-		h.renderError(w, r, "Error deleting price: "+err.Error())
+		h.renderError(w, r, h.userErr("Error deleting price", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/pricing", p.ID), http.StatusSeeOther)
@@ -1722,7 +1722,7 @@ func (h *Handler) PriceActivate(w http.ResponseWriter, r *http.Request) {
 			h.renderError(w, r, "Cannot activate: another active price exists for this supplier and pack size.")
 			return
 		}
-		h.renderError(w, r, "Error activating price: "+err.Error())
+		h.renderError(w, r, h.userErr("Error activating price", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/pricing", p.ID), http.StatusSeeOther)
@@ -1788,7 +1788,7 @@ func (h *Handler) APIPartSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	matches, err := h.parts().SearchParts(r.Context(), q, r.URL.Query().Get("by") == "desc", 25)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Error searching parts: "+err.Error())
+		writeJSONError(w, http.StatusInternalServerError, h.userErr("Error searching parts", err))
 		return
 	}
 	type result struct {
@@ -1814,7 +1814,7 @@ func (h *Handler) APIPartBOMChildren(w http.ResponseWriter, r *http.Request) {
 	}
 	items, _, err := h.fetchBOMItems(r.Context(), id)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Error loading BOM: "+err.Error())
+		writeJSONError(w, http.StatusInternalServerError, h.userErr("Error loading BOM", err))
 		return
 	}
 	writeJSON(w, items)
@@ -1920,7 +1920,7 @@ func (h *Handler) APIPartAttachmentName(w http.ResponseWriter, r *http.Request) 
 	}
 	p, err := h.fetchPartBasic(r.Context(), id)
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, "Error loading part: "+err.Error())
+		writeJSONError(w, http.StatusNotFound, h.userErr("Error loading part", err))
 		return
 	}
 	q := r.URL.Query()
@@ -1947,7 +1947,7 @@ func (h *Handler) APIPartPasteAttachment(w http.ResponseWriter, r *http.Request)
 
 	if err := h.insertAttachmentRow(r.Context(), id, "LOCAL:"+ph.FinalName, ph.Rev, "Photo", ph.OrderID, ph.Comment,
 		nil, nil, ph.Hash); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Error adding attachment: "+err.Error())
+		writeJSONError(w, http.StatusInternalServerError, h.userErr("Error adding attachment", err))
 		return
 	}
 
@@ -1975,26 +1975,26 @@ func (h *Handler) readPastedPhoto(w http.ResponseWriter, r *http.Request, partID
 		OrderID   string `json:"order_id"`
 		Comment   string `json:"comment"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	if !h.decodeJSONBody(w, r, &body) {
 		return pastedPhoto{}, false
 	}
 
 	ext, data, err := decodePastedImage(body.ImageData)
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
+		writeJSONError(w, http.StatusBadRequest, h.userText(err))
 		return pastedPhoto{}, false
 	}
 
 	p, err := h.fetchPartBasic(r.Context(), partID)
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, "Error loading part: "+err.Error())
+		writeJSONError(w, http.StatusNotFound, h.userErr("Error loading part", err))
 		return pastedPhoto{}, false
 	}
 
 	name := docfiles.BuildAttachmentFileName(p.PartNumber, body.Rev, p.Description, "Photo", ext)
 	finalName, err := docfiles.WriteIntoUnique(h.cfg().DocControlRoot, name, ext, data)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Error saving image: "+err.Error())
+		writeJSONError(w, http.StatusInternalServerError, h.userErr("Error saving image", err))
 		return pastedPhoto{}, false
 	}
 	return pastedPhoto{Rev: body.Rev, OrderID: intPtrOrNil(body.OrderID), Comment: body.Comment,
@@ -2024,7 +2024,7 @@ func (h *Handler) APIPartPasteAttachmentReplace(w http.ResponseWriter, r *http.R
 			writeJSONError(w, http.StatusNotFound, "Attachment not found")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "Error loading attachment: "+err.Error())
+		writeJSONError(w, http.StatusInternalServerError, h.userErr("Error loading attachment", err))
 		return
 	}
 	oldFileName := old.FileName
@@ -2037,14 +2037,14 @@ func (h *Handler) APIPartPasteAttachmentReplace(w http.ResponseWriter, r *http.R
 	if err := h.attachments().ReplacePartAttachmentPhoto(r.Context(), attachments.PartAttachment{ID: attID,
 		PartRevision: ph.Rev, Category: "Photo", SortOrder: ph.OrderID, Comment: ph.Comment,
 		FileName: "LOCAL:" + ph.FinalName, Hash: ph.Hash}); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Error updating attachment: "+err.Error())
+		writeJSONError(w, http.StatusInternalServerError, h.userErr("Error updating attachment", err))
 		return
 	}
 
 	if urlutil.IsLocalFile(oldFileName) {
 		if err := deleteAttachmentFileIfUnshared(r.Context(), h.partFileInUse,
 			attID, oldFileName, h.cfg().DocControlRoot, urlutil.StripLocalPrefix(oldFileName)); err != nil {
-			writeJSON(w, map[string]any{"ok": true, "warning": "Attachment updated, but the old file could not be removed: " + err.Error()})
+			writeJSON(w, map[string]any{"ok": true, "warning": h.userErr("Attachment updated, but the old file could not be removed", err)})
 			return
 		}
 	}
@@ -2120,7 +2120,7 @@ func (h *Handler) APIPartGenerateThumbnail(w http.ResponseWriter, r *http.Reques
 			writeJSONError(w, http.StatusNotFound, "Attachment not found")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "Error loading attachment: "+err.Error())
+		writeJSONError(w, http.StatusInternalServerError, h.userErr("Error loading attachment", err))
 		return
 	}
 	srcFile := src.FileName
@@ -2137,19 +2137,19 @@ func (h *Handler) APIPartGenerateThumbnail(w http.ResponseWriter, r *http.Reques
 	}
 	pdfBytes, err := os.ReadFile(path)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Error reading PDF: "+err.Error())
+		writeJSONError(w, http.StatusInternalServerError, h.userErr("Error reading PDF", err))
 		return
 	}
 
 	page, err := renderPDFFirstPage(pdfBytes, 150)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Error rendering PDF: "+err.Error())
+		writeJSONError(w, http.StatusInternalServerError, h.userErr("Error rendering PDF", err))
 		return
 	}
 
 	p, err := h.fetchPartBasic(r.Context(), id)
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, "Error loading part: "+err.Error())
+		writeJSONError(w, http.StatusNotFound, h.userErr("Error loading part", err))
 		return
 	}
 
@@ -2162,11 +2162,11 @@ func (h *Handler) APIPartGenerateThumbnail(w http.ResponseWriter, r *http.Reques
 	}{{previewCategory, 800}, {thumbnailCategory, 250}} {
 		data, err := encodePNG(resizeLongEdge(page, spec.maxPx))
 		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "Error encoding image: "+err.Error())
+			writeJSONError(w, http.StatusInternalServerError, h.userErr("Error encoding image", err))
 			return
 		}
 		if err := h.saveGeneratedAttachment(r.Context(), id, rev, spec.category, p.PartNumber, p.Description, data); err != nil {
-			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			writeJSONError(w, http.StatusInternalServerError, h.userText(err))
 			return
 		}
 	}
@@ -2220,23 +2220,23 @@ func (h *Handler) saveGeneratedAttachment(ctx context.Context, partID int, rev, 
 
 	existing, err := h.attachments().GetGeneratedAttachment(ctx, partID, category)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("Error loading existing attachment: %w", err)
+		return serverErr("Error loading existing attachment", err)
 	}
 
 	finalName := name
 	if urlutil.IsLocalFile(existing.FileName) && strings.EqualFold(urlutil.StripLocalPrefix(existing.FileName), name) {
 		if err := docfiles.ReplaceData(h.cfg().DocControlRoot, name, data); err != nil {
-			return fmt.Errorf("Error saving image: %w", err)
+			return serverErr("Error saving image", err)
 		}
 	} else {
 		var err error
 		finalName, err = docfiles.WriteIntoUnique(h.cfg().DocControlRoot, name, ".png", data)
 		if err != nil {
-			return fmt.Errorf("Error saving image: %w", err)
+			return serverErr("Error saving image", err)
 		}
 	}
 	if err := h.upsertGeneratedAttachment(ctx, partID, rev, category, "LOCAL:"+finalName, docfiles.HashBytes(data)); err != nil {
-		return fmt.Errorf("Error saving attachment: %w", err)
+		return serverErr("Error saving attachment", err)
 	}
 	return nil
 }

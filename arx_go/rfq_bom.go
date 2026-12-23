@@ -69,9 +69,9 @@ func bomPostOrder(root int, edges map[int][]bomEdge, byID map[int]rfqPart) ([]in
 		switch state[id] {
 		case visiting:
 			if pn := byID[id].PartNumber; pn != "" {
-				return fmt.Errorf("BOM cycle detected at part %s", pn)
+				return badRequest("BOM cycle detected at part " + pn)
 			}
-			return fmt.Errorf("BOM cycle detected at part id %d", id)
+			return badRequest(fmt.Sprintf("BOM cycle detected at part id %d", id))
 		case done:
 			return nil
 		}
@@ -210,7 +210,7 @@ func (h *Handler) PartCreateRFQs(w http.ResponseWriter, r *http.Request) {
 		if err != nil || !n.IsPositive() {
 			data["Error"] = "Enter a number of assemblies greater than zero."
 		} else if plan, err := h.buildRFQPlan(r.Context(), p.ID, n); err != nil {
-			data["Error"] = err.Error()
+			data["Error"] = h.userText(orServerErr(err, "Error planning RFQs"))
 		} else {
 			data["N"], data["Plan"] = nStr, plan
 		}
@@ -229,7 +229,7 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 	n, err := parseDecimal(fv(r, "n"))
@@ -239,7 +239,7 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 	}
 	plan, err := h.buildRFQPlan(r.Context(), p.ID, n)
 	if err != nil {
-		h.renderError(w, r, "Error planning RFQs: "+err.Error())
+		h.renderError(w, r, h.userErr("Error planning RFQs", err))
 		return
 	}
 	qtys := map[int]decimal.Decimal{}
@@ -276,13 +276,13 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 			}
 			number, err := h.insertBOMRFQ(r, tx, g, lines, p, po)
 			if err != nil {
-				return fmt.Errorf("Error creating RFQ for %s: %w", g.SupplierName, err)
+				return serverErr("Error creating RFQ for "+g.SupplierName, err)
 			}
 			made = append(made, created{number, g.SupplierName})
 		}
 		return nil
 	}); err != nil {
-		h.renderError(w, r, err.Error())
+		h.failPage(w, r, err, "Error creating RFQs")
 		return
 	}
 

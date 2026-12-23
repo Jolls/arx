@@ -124,7 +124,7 @@ func (h *Handler) SuppliersCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	newID, err := h.purchasing().CreateSupplier(r.Context(), supplierFromForm(r))
 	if err != nil {
-		h.renderSupplierEdit(w, r, supplierFromForm(r), true, nil, "Error creating supplier: "+err.Error(), nil)
+		h.renderSupplierEdit(w, r, supplierFromForm(r), true, nil, h.userErr("Error creating supplier", err), nil)
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/supplier/%d", newID), http.StatusFound)
@@ -163,7 +163,7 @@ func (h *Handler) SupplierUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.purchasing().UpdateSupplier(r.Context(), id, supplierFromForm(r)); err != nil {
-		fail("Error saving supplier: " + err.Error())
+		fail(h.userErr("Error saving supplier", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/supplier/%d", id), http.StatusFound)
@@ -213,13 +213,13 @@ func (h *Handler) SupplierParts(w http.ResponseWriter, r *http.Request) {
 
 	parts, err := h.purchasing().ListLinkedParts(r.Context(), s.ID, thumbnailCategory)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving linked parts: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving linked parts", err))
 		return
 	}
 	// PO links: numbers of POs placed with this vendor for each part (RFQ quotes excluded).
 	poByPart, err := h.purchasing().SupplierPOLinks(r.Context(), s.ID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving PO links: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving PO links", err))
 		return
 	}
 	links := make([]supplierPartLink, len(parts))
@@ -337,7 +337,7 @@ func (h *Handler) renderSupplierAttachments(w http.ResponseWriter, r *http.Reque
 
 	atts, err := h.attachments().ListCompanyAttachments(r.Context(), s.ID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving attachments: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving attachments", err))
 		return
 	}
 
@@ -394,12 +394,12 @@ func (h *Handler) saveSupplierUpload(hdr *multipart.FileHeader) (filePath string
 	}
 	f, err := hdr.Open()
 	if err != nil {
-		return "", fmt.Errorf("error reading upload: %w", err)
+		return "", serverErr("error reading upload", err)
 	}
 	defer f.Close()
 	name, err := docfiles.CopyIntoUnique(h.cfg().SupplierFilesRoot, base+ext, ext, f)
 	if err != nil {
-		return "", fmt.Errorf("error copying file: %w", err)
+		return "", serverErr("error copying file", err)
 	}
 	return "LOCAL:" + name, nil
 }
@@ -424,7 +424,7 @@ func (h *Handler) SupplierAttachmentCreate(w http.ResponseWriter, r *http.Reques
 	if ups := attachmentUploads(r, "upload_file"); len(ups) > 0 {
 		fp, err := h.saveSupplierUpload(ups[0])
 		if err != nil {
-			h.renderError(w, r, "Error adding attachment: "+err.Error())
+			h.renderError(w, r, h.userErr("Error adding attachment", err))
 			return
 		}
 		filePath = fp
@@ -459,7 +459,7 @@ func (h *Handler) SupplierAttachmentCreate(w http.ResponseWriter, r *http.Reques
 		}
 		return s.EnsureCompanyPrimary(r.Context(), id)
 	}); err != nil {
-		h.renderError(w, r, "Error adding attachment: "+err.Error())
+		h.renderError(w, r, h.userErr("Error adding attachment", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/supplier/%d/attachments", id), http.StatusFound)
@@ -477,7 +477,7 @@ func (h *Handler) companyAttachmentDuplicateWarning(w http.ResponseWriter, r *ht
 	}
 	dup, err := h.findDuplicateCompanyAttachment(r.Context(), hash, excludeID)
 	if err != nil {
-		h.renderError(w, r, "Error checking for duplicate attachments: "+err.Error())
+		h.renderError(w, r, h.userErr("Error checking for duplicate attachments", err))
 		return true
 	}
 	if dup == nil {
@@ -515,7 +515,7 @@ func (h *Handler) SupplierAttachmentDelete(w http.ResponseWriter, r *http.Reques
 		}
 		return s.EnsureCompanyPrimary(r.Context(), supplierID)
 	}); err != nil {
-		h.renderError(w, r, "Error deleting attachment: "+err.Error())
+		h.renderError(w, r, h.userErr("Error deleting attachment", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/supplier/%d/attachments", supplierID), http.StatusFound)
@@ -537,7 +537,7 @@ func (h *Handler) SupplierAttachmentUpdate(w http.ResponseWriter, r *http.Reques
 	if ups := attachmentUploads(r, "upload_file"); len(ups) > 0 {
 		fp, err := h.saveSupplierUpload(ups[0])
 		if err != nil {
-			h.renderError(w, r, "Error updating attachment: "+err.Error())
+			h.renderError(w, r, h.userErr("Error updating attachment", err))
 			return
 		}
 		newFilePath = fp
@@ -554,7 +554,7 @@ func (h *Handler) SupplierAttachmentUpdate(w http.ResponseWriter, r *http.Reques
 
 	oldFilePath, err := h.attachments().CompanyAttachmentPath(r.Context(), attID, id)
 	if err != nil {
-		h.renderError(w, r, "Error loading attachment: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading attachment", err))
 		return
 	}
 
@@ -574,14 +574,14 @@ func (h *Handler) SupplierAttachmentUpdate(w http.ResponseWriter, r *http.Reques
 		err = h.attachments().UpdateCompanyAttachment(r.Context(), att)
 	}
 	if err != nil {
-		h.renderError(w, r, "Error updating attachment: "+err.Error())
+		h.renderError(w, r, h.userErr("Error updating attachment", err))
 		return
 	}
 
 	if fileChanged && urlutil.IsLocalFile(oldFilePath) {
 		if err := deleteAttachmentFileIfUnshared(r.Context(), h.companyFileInUse,
 			attID, oldFilePath, h.companyAttachmentRoot(), urlutil.StripLocalPrefix(oldFilePath)); err != nil {
-			h.renderError(w, r, "Attachment updated, but the old file could not be removed: "+err.Error())
+			h.renderError(w, r, h.userErr("Attachment updated, but the old file could not be removed", err))
 			return
 		}
 	}
@@ -593,7 +593,7 @@ func (h *Handler) SupplierAttachmentUpdate(w http.ResponseWriter, r *http.Reques
 func (h *Handler) fetchSupplier(w http.ResponseWriter, r *http.Request, id int) (purchasing.Supplier, bool) {
 	su, err := h.purchasing().GetSupplier(r.Context(), id)
 	if err != nil {
-		h.renderError(w, r, loadErr("supplier", err).Error())
+		h.renderError(w, r, h.userText(loadErr("supplier", err)))
 		return purchasing.Supplier{}, false
 	}
 	return su, true
@@ -610,7 +610,7 @@ func (h *Handler) SupplierSetPrimaryAttachment(w http.ResponseWriter, r *http.Re
 		val = &n
 	}
 	if err := h.attachments().SetCompanyPrimary(r.Context(), id, val); err != nil {
-		h.renderError(w, r, "Error setting primary attachment: "+err.Error())
+		h.renderError(w, r, h.userErr("Error setting primary attachment", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/supplier/%d/attachments", id), http.StatusFound)
@@ -649,7 +649,7 @@ func (h *Handler) renderSupplierFolder(w http.ResponseWriter, r *http.Request, s
 			case err == nil:
 				h.renderError(w, r, "Vendor folder not found: "+path+" is not a directory")
 			default:
-				h.renderError(w, r, "Error accessing vendor folder "+path+": "+err.Error())
+				h.renderError(w, r, h.userErr("Error accessing vendor folder "+path, err))
 			}
 			return true
 		},
@@ -813,7 +813,7 @@ func (h *Handler) APISupplierSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	matches, err := h.purchasing().SearchSuppliers(r.Context(), q, r.URL.Query().Get("supplier_only") == "1", 20)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Error searching suppliers: "+err.Error())
+		writeJSONError(w, http.StatusInternalServerError, h.userErr("Error searching suppliers", err))
 		return
 	}
 	type result struct {

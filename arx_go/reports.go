@@ -82,7 +82,7 @@ func (h *Handler) ReportsDashboard(w http.ResponseWriter, r *http.Request) {
 		},
 	)
 	if err != nil {
-		h.renderError(w, r, "Error loading dashboard: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading dashboard", err))
 		return
 	}
 
@@ -107,7 +107,7 @@ func (h *Handler) renderDashboardCard(w http.ResponseWriter, name string, data a
 // client's fetch sees a non-OK response and shows its own failure state (#435).
 func (h *Handler) renderDashboardCardError(w http.ResponseWriter, err error) {
 	w.WriteHeader(http.StatusInternalServerError)
-	h.renderDashboardCard(w, "dashboard_card_error", map[string]any{"Error": err.Error()})
+	h.renderDashboardCard(w, "dashboard_card_error", map[string]any{"Error": h.userText(err)})
 }
 
 // dashboardCard serves one lazy-loaded card fragment (#435): the empty card when there is no
@@ -431,7 +431,7 @@ func (h *Handler) dateRangeReport(w http.ResponseWriter, r *http.Request, tpl, t
 	if h.database() != nil {
 		extra, err := load(r.Context(), rng.serviceRange())
 		if err != nil {
-			h.renderError(w, r, err.Error())
+			h.renderError(w, r, h.userText(err))
 			return
 		}
 		maps.Copy(data, extra)
@@ -533,17 +533,17 @@ func (h *Handler) ReportsDataQuality(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	noAttach, err := h.reports().PartsNoAttachments(ctx)
 	if err != nil {
-		h.renderError(w, r, "Error loading parts missing attachments: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading parts missing attachments", err))
 		return
 	}
 	noSupplier, err := h.reports().PartsMissingDefaultSupplier(ctx)
 	if err != nil {
-		h.renderError(w, r, "Error loading parts missing default supplier: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading parts missing default supplier", err))
 		return
 	}
 	staleRollup, err := h.reports().PartsStaleRollup(ctx)
 	if err != nil {
-		h.renderError(w, r, "Error loading parts with no/stale cost rollup: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading parts with no/stale cost rollup", err))
 		return
 	}
 	data["NoAttachments"] = noAttach
@@ -605,7 +605,7 @@ func (h *Handler) ReportsYieldPicker(w http.ResponseWriter, r *http.Request) {
 
 	forms, err := h.reports().ActiveFormOptions(r.Context())
 	if err != nil {
-		h.renderError(w, r, "Error loading forms: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading forms", err))
 		return
 	}
 
@@ -626,7 +626,7 @@ func (h *Handler) ReportsFailureModesPicker(w http.ResponseWriter, r *http.Reque
 
 	forms, err := h.reports().ActiveFormOptions(r.Context())
 	if err != nil {
-		h.renderError(w, r, "Error loading forms: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading forms", err))
 		return
 	}
 

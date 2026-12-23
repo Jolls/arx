@@ -172,12 +172,12 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 	partID := p.ID
 	outputLotTracked := p.IsLotTracked()
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 	qty, err := parseBuildQty(r)
 	if err != nil {
-		h.renderError(w, r, err.Error())
+		h.renderError(w, r, h.userText(err))
 		return
 	}
 	note := fv(r, "note")
@@ -189,7 +189,7 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 
 	lines, err := h.inventory().ListBuildLines(r.Context(), partID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving BOM: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving BOM", err))
 		return
 	}
 	if len(lines) == 0 {
@@ -198,7 +198,7 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	issues, err := h.buildIssues(r, lines)
 	if err != nil {
-		h.renderError(w, r, err.Error())
+		h.renderError(w, r, h.userText(err))
 		return
 	}
 
@@ -212,7 +212,7 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 		// order SaveResults uses (record, then parts), so the two can't deadlock.
 		if hasRec {
 			if err := inv.LockRecord(r.Context(), recID); err != nil {
-				return fmt.Errorf("Error locking test record: %w", err)
+				return serverErr("Error locking test record", err)
 			}
 		}
 
@@ -221,7 +221,7 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 			Username: h.actorName(r), Note: note, Issues: issues,
 		})
 		if err != nil {
-			return fmt.Errorf("Error recording build: %w", err)
+			return serverErr("Error recording build", err)
 		}
 
 		// #677: when this build was launched from a test record ("Build this unit"),
@@ -237,7 +237,7 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 			// #191: one conditional write, so a lock landing mid-build is honored.
 			linked, err := inv.LinkRecordToBuild(r.Context(), recID, partID, lotArg, buildID)
 			if err != nil {
-				return fmt.Errorf("Error linking build to test record: %w", err)
+				return serverErr("Error linking build to test record", err)
 			}
 			if linked {
 				linkedRecord = recID
@@ -246,7 +246,7 @@ func (h *Handler) PartBuildCreate(w http.ResponseWriter, r *http.Request) {
 
 		return nil
 	}); err != nil {
-		h.renderError(w, r, err.Error())
+		h.failPage(w, r, err, "Error recording build")
 		return
 	}
 	if linkedRecord != 0 {

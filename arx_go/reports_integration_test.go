@@ -623,7 +623,7 @@ func TestIntegration_CheckSchemaVersionStates(t *testing.T) {
 	h2 := liveHandler(t)
 	h2.CloseDB()
 	h2.CheckSchemaVersion(ctx)
-	if s := h2.st(); s.schemaMismatch != "" || !strings.HasPrefix(s.dbConnError, "could not read schema_version (") {
+	if s := h2.st(); s.schemaMismatch != "" || !strings.HasPrefix(s.dbConnError, "could not read schema_version: ") {
 		t.Errorf("closed DB: mismatch=%q connErr=%q", s.schemaMismatch, s.dbConnError)
 	}
 }

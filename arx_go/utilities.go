@@ -37,7 +37,7 @@ func (h *Handler) UtilitiesReport(w http.ResponseWriter, r *http.Request) {
 
 	add := func(c utilCheck, err error) {
 		if err != nil {
-			errs = append(errs, c.Title+": "+err.Error())
+			errs = append(errs, h.userErr(c.Title, err))
 			return
 		}
 		checks = append(checks, c)

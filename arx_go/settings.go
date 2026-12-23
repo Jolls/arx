@@ -172,14 +172,14 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 			func(ctx context.Context) error {
 				var err error
 				if users, err = h.listUsers(ctx); err != nil {
-					usersError = "could not load users: " + err.Error()
+					usersError = h.userErr("could not load users", err)
 				}
 				return nil
 			},
 			func(ctx context.Context) error {
 				var err error
 				if namedQueries, err = h.loadNamedQueriesFull(ctx); err != nil {
-					namedQueriesError = "could not load named queries: " + err.Error()
+					namedQueriesError = h.userErr("could not load named queries", err)
 				}
 				return nil
 			},
@@ -258,6 +258,14 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 	}
 	if connectionOnly {
 		data["ReleaseNotes"] = ""
+	}
+	// Someone who can't fix the config files sees no path or system error (#626); Load logged both.
+	if !h.canEditConnection(r) && !h.cfg().DebugMode {
+		for _, key := range []string{"LocalLoadError", "SecretsLoadError"} {
+			if data[key] != "" {
+				data[key] = "it could not be read (details in the server log)"
+			}
+		}
 	}
 	maps.Copy(data, extra)
 	return data
@@ -438,18 +446,18 @@ func (h *Handler) SettingsCompanyLogoSave(w http.ResponseWriter, r *http.Request
 		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": msg}))
 	}
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
-		settingsError("Logo upload failed: " + err.Error())
+		settingsError(h.userErr("Logo upload failed", err))
 		return
 	}
 	file, _, err := r.FormFile("company_logo")
 	if err != nil {
-		settingsError("Logo upload failed: " + err.Error())
+		settingsError(h.userErr("Logo upload failed", err))
 		return
 	}
 	defer file.Close()
 	data, err := io.ReadAll(file)
 	if err != nil {
-		settingsError("Logo upload failed: " + err.Error())
+		settingsError(h.userErr("Logo upload failed", err))
 		return
 	}
 	mime := http.DetectContentType(data)
@@ -704,13 +712,11 @@ func (h *Handler) persistSettingsFiles(files *settingsFiles) string {
 	var saveErrs []string
 	localErr := arxbase.SaveLocalAfterLoad(files.local, files.localErr)
 	if localErr != nil {
-		log.Printf("warning: could not save local config: %v", localErr)
-		saveErrs = append(saveErrs, "Could not save config/local.json: "+localErr.Error())
+		saveErrs = append(saveErrs, h.userErr("Could not save config/local.json", localErr))
 	}
 	secretsErr := arxbase.SaveSecretsAfterLoad(files.secrets, files.secretsErr)
 	if secretsErr != nil {
-		log.Printf("warning: could not save secrets config: %v", secretsErr)
-		saveErrs = append(saveErrs, "Could not save the per-user secrets file: "+secretsErr.Error())
+		saveErrs = append(saveErrs, h.userErr("Could not save the per-user secrets file", secretsErr))
 	}
 	h.update(func(s *runtimeState) {
 		if localErr == nil {
@@ -799,7 +805,7 @@ func (h *Handler) respondSettingsSave(w http.ResponseWriter, r *http.Request, o 
 func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 	f := parseSettingsForm(r, h.signedOutConnection(r))
 	if err := f.restrict(h.cfg()); err != nil {
-		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": err.Error()}))
+		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{"Error": h.userText(err)}))
 		return
 	}
 
@@ -837,7 +843,7 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) SettingsPreferencesSave(w http.ResponseWriter, r *http.Request) {
 	renderErr := func(w http.ResponseWriter, r *http.Request, err error) bool {
 		h.render(w, r, "settings/settings.html", h.settingsData(w, r, map[string]any{
-			"Error": "Could not save preferences: " + err.Error(),
+			"Error": h.userErr("Could not save preferences", err),
 		}))
 		return true
 	}

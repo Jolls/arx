@@ -17,18 +17,18 @@ func TestCheckSchemaVersion(t *testing.T) {
 		}
 	}
 
-	mismatch, connErr := CheckSchemaVersion(context.Background(), get(ExpectedSchemaVersion, nil))
-	if mismatch != "" || connErr != "" {
-		t.Errorf("matching version: mismatch=%q connErr=%q", mismatch, connErr)
+	mismatch, err := CheckSchemaVersion(context.Background(), get(ExpectedSchemaVersion, nil))
+	if mismatch != "" || err != nil {
+		t.Errorf("matching version: mismatch=%q err=%q", mismatch, err)
 	}
 
-	mismatch, connErr = CheckSchemaVersion(context.Background(), get("0", nil))
-	if connErr != "" || !strings.HasPrefix(mismatch, "DB schema v0, app expects v") {
-		t.Errorf("old version: mismatch=%q connErr=%q", mismatch, connErr)
+	mismatch, err = CheckSchemaVersion(context.Background(), get("0", nil))
+	if err != nil || !strings.HasPrefix(mismatch, "DB schema v0, app expects v") {
+		t.Errorf("old version: mismatch=%q err=%q", mismatch, err)
 	}
 
-	mismatch, connErr = CheckSchemaVersion(context.Background(), get("", errors.New("boom")))
-	if mismatch != "" || connErr != "could not read schema_version (boom)" {
-		t.Errorf("read error: mismatch=%q connErr=%q", mismatch, connErr)
+	mismatch, err = CheckSchemaVersion(context.Background(), get("", errors.New("boom")))
+	if mismatch != "" || err == nil || err.Error() != "boom" {
+		t.Errorf("read error: mismatch=%q err=%q", mismatch, err)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -20,6 +19,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"arx/internal/usererr"
 )
 
 // Client-credentials
@@ -113,22 +114,22 @@ func dialPublicOnly(_, address string, _ syscall.RawConn) error {
 func (c *Client) FetchFile(ctx context.Context, fileURL string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fileURL, nil)
 	if err != nil {
-		return nil, err
+		return nil, &usererr.Error{Msg: "the file address is not valid", Err: err}
 	}
 	resp, err := c.fileHTTP().Do(req)
 	if err != nil {
-		return nil, err
+		return nil, &usererr.Error{Msg: "the download failed; check the network connection and try again", Err: err}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, usererr.Errorf("HTTP %d", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, FileMaxBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, &usererr.Error{Msg: "the download failed; check the network connection and try again", Err: err}
 	}
 	if len(data) > FileMaxBytes {
-		return nil, fmt.Errorf("file exceeds %d byte limit", FileMaxBytes)
+		return nil, usererr.Errorf("file exceeds %d byte limit", FileMaxBytes)
 	}
 	return data, nil
 }
@@ -222,25 +223,25 @@ func (c *Client) Product(ctx context.Context, clientID, clientSecret, productNum
 	var parsed productResponse
 	resp, err := c.doJSON(req, &parsed)
 	if resp == nil {
-		return nil, fmt.Errorf("DigiKey lookup failed: %w", err)
+		return nil, &usererr.Error{Msg: "DigiKey lookup failed; check the network connection and try again", Err: err}
 	}
 
 	switch resp.StatusCode {
 	case http.StatusOK:
 		// fall through
 	case http.StatusNotFound:
-		return nil, fmt.Errorf("no DigiKey product found for %q", productNumber)
+		return nil, usererr.Errorf("no DigiKey product found for %q", productNumber)
 	case http.StatusTooManyRequests:
 		if ra := resp.Header.Get("Retry-After"); ra != "" {
-			return nil, fmt.Errorf("DigiKey rate limit reached; retry after %s seconds", ra)
+			return nil, usererr.Errorf("DigiKey rate limit reached; retry after %s seconds", ra)
 		}
-		return nil, errors.New("DigiKey rate limit reached; try again shortly")
+		return nil, usererr.Errorf("DigiKey rate limit reached; try again shortly")
 	default:
-		return nil, fmt.Errorf("DigiKey lookup failed (HTTP %d)", resp.StatusCode)
+		return nil, usererr.Errorf("DigiKey lookup failed (HTTP %d)", resp.StatusCode)
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("DigiKey response could not be parsed: %w", err)
+		return nil, &usererr.Error{Msg: "DigiKey response could not be parsed", Err: err}
 	}
 
 	return mapProduct(&parsed, productNumber), nil
@@ -331,16 +332,16 @@ func (c *Client) accessToken(ctx context.Context, clientID, clientSecret string)
 	}
 	resp, err := c.doJSON(req, &tok)
 	if resp == nil {
-		return "", fmt.Errorf("DigiKey authentication request failed: %w", err)
+		return "", &usererr.Error{Msg: "DigiKey authentication request failed; check the network connection and try again", Err: err}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("DigiKey authentication failed (HTTP %d)", resp.StatusCode)
+		return "", usererr.Errorf("DigiKey authentication failed (HTTP %d)", resp.StatusCode)
 	}
 	if err != nil {
-		return "", fmt.Errorf("DigiKey authentication response could not be parsed: %w", err)
+		return "", &usererr.Error{Msg: "DigiKey authentication response could not be parsed", Err: err}
 	}
 	if tok.AccessToken == "" {
-		return "", errors.New("DigiKey authentication response had no access token")
+		return "", usererr.Errorf("DigiKey authentication response had no access token")
 	}
 
 	c.token = tok.AccessToken

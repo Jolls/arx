@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"fmt"
 	"log"
 	"runtime/debug"
 	"slices"
@@ -150,12 +149,12 @@ func parallel(ctx context.Context, branches ...func(context.Context) error) erro
 	return err
 }
 
-// pageErr prefixes a branch error with its user-facing message; nil stays nil.
+// pageErr is serverErr for a branch error, prefix being its user-facing message; nil stays nil.
 func pageErr(prefix string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("%s: %w", prefix, err)
+	return serverErr(prefix, err)
 }
 
 // queryReadOnlyContext runs a query on the read-only handle (falls back to

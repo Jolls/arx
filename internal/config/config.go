@@ -175,19 +175,19 @@ func randomSecret() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// CheckSchemaVersion queries app_config for schema_version. connErr is
-// non-empty when the query itself failed (DB unreachable/misconfigured —
+// CheckSchemaVersion queries app_config for schema_version. err is
+// set when the query itself failed (DB unreachable/misconfigured —
 // distinct from a working DB on an old schema). mismatch is non-empty when
 // the query succeeded but returned an unexpected version. get reads one
 // app_config value (the handler passes a service over its logging wrapper).
 func CheckSchemaVersion(ctx context.Context,
-	get func(ctx context.Context, key string) (string, error)) (mismatch string, connErr string) {
+	get func(ctx context.Context, key string) (string, error)) (mismatch string, err error) {
 	val, err := get(ctx, "schema_version")
 	if err != nil {
-		return "", fmt.Sprintf("could not read schema_version (%v)", err)
+		return "", err
 	}
 	if val != ExpectedSchemaVersion {
-		return fmt.Sprintf("DB schema v%s, app expects v%s", val, ExpectedSchemaVersion), ""
+		return fmt.Sprintf("DB schema v%s, app expects v%s", val, ExpectedSchemaVersion), nil
 	}
-	return "", ""
+	return "", nil
 }

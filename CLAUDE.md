@@ -18,7 +18,7 @@
 
 Parts master/purchasing system for engineering/manufacturing shop. One Go binary (`arx_go/Arx.exe`):
 - `arx_go/` — catalog, suppliers, POs, test records. Port 4568. `package main`.
-- `internal/` — config/DB/URL utils, sqlc-generated queries, domain services. Infrastructure: `config / appconfig / db / dbq / migrate / urlutil / folderpick / docfiles`; domain services: `attachments / auth / contacts / digikey / inventory / parts / purchasing / records / reports / settings`.
+- `internal/` — config/DB/URL utils, sqlc-generated queries, domain services. Infrastructure: `config / appconfig / db / dbq / migrate / urlutil / folderpick / docfiles / usererr`; domain services: `attachments / auth / contacts / digikey / inventory / parts / purchasing / records / reports / settings`.
 
 Archived/removed, ignore in history: Ruby Sinatra apps, VBA workbooks (`archive/`), old separate `parts_master_go/`/`test_records_go/`.
 

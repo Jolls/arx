@@ -17,6 +17,7 @@ import (
 
 	"arx/internal/db"
 	"arx/internal/dbq"
+	"arx/internal/usererr"
 
 	"github.com/shopspring/decimal"
 )
@@ -739,7 +740,7 @@ func (s *Service) PerformBuild(ctx context.Context, in BuildInput) (buildID, out
 				return 0, 0, fmt.Errorf("validating component lot: %w", err)
 			}
 			if !ok {
-				return 0, 0, fmt.Errorf("selected lot is not an active lot of component %s", c.PartNumber)
+				return 0, 0, usererr.Errorf("selected lot is not an active lot of component %s", c.PartNumber)
 			}
 		}
 		issue := txn

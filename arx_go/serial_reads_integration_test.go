@@ -67,10 +67,10 @@ func TestIntegration_PartTransactions_Lots(t *testing.T) {
 	restore := withFault(t, h, "ListActiveLots")
 	tracked, untracked = get("3007"), get("3005")
 	restore()
-	if !strings.Contains(tracked, "Error retrieving lots: ") || !strings.Contains(tracked, "injected fault") {
+	if !strings.Contains(tracked, "Error retrieving lots: "+reasonUnknown) {
 		t.Error("lot-tracked 3007: lots failure not surfaced")
 	}
-	if strings.Contains(untracked, "injected fault") || strings.Contains(untracked, "Error retrieving lots") {
+	if strings.Contains(untracked, reasonUnknown) || strings.Contains(untracked, "Error retrieving lots") {
 		t.Error("untracked 3005: lots failure surfaced for a part that has no lots")
 	}
 }

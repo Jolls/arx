@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.194] - 2026-12-22
+### Changed
+- Error messages say in plain words what went wrong, such as "that part number is already in use", instead of showing database or file system text; the detail is in the server log, and on screen in debug mode ([#626](https://github.com/Jolls/arx/issues/626))
+
 ## [0.8.193] - 2026-12-22
 ### Added
 - Tests for write paths and gates that neither suite covered: the PO print approval gate, refused build quantities, first-run admin creation, PO and supplier folder uploads, DigiKey credential saving, the attachment batch staging check and the record date on a build at test time ([#627](https://github.com/Jolls/arx/issues/627))

@@ -90,7 +90,7 @@ func (h *Handler) Find(w http.ResponseWriter, r *http.Request) {
 	if q != "" {
 		res, err := h.inventory().FindRecords(r.Context(), q)
 		if err != nil {
-			h.renderError(w, r, "Error searching: "+err.Error())
+			h.renderError(w, r, h.userErr("Error searching", err))
 			return
 		}
 		// Several matches can open the same page (e.g. two unlinked lines on one PO, or an MPN and

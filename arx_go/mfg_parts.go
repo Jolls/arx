@@ -35,7 +35,7 @@ func (h *Handler) MfgPartCreate(w http.ResponseWriter, r *http.Request) {
 		err = h.parts().CreateMfgPart(r.Context(), mp)
 	}
 	if err != nil {
-		h.renderMfgParts(w, r, mfgPartsOpts{Err: "Error adding manufacturer part: " + err.Error()})
+		h.renderMfgParts(w, r, mfgPartsOpts{Err: h.userErr("Error adding manufacturer part", err)})
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/mfg-parts", p.ID), http.StatusFound)
@@ -68,7 +68,7 @@ func (h *Handler) MfgPartUpdate(w http.ResponseWriter, r *http.Request) {
 		err = h.parts().UpdateMfgPart(r.Context(), mp)
 	}
 	if err != nil {
-		h.renderError(w, r, "Error updating manufacturer part: "+err.Error())
+		h.renderError(w, r, h.userErr("Error updating manufacturer part", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/mfg-parts", p.ID), http.StatusFound)
@@ -87,7 +87,7 @@ func (h *Handler) MfgPartDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.parts().DeleteMfgPart(r.Context(), mfgPartID, p.ID); err != nil {
-		h.renderError(w, r, "Error deleting manufacturer part: "+err.Error())
+		h.renderError(w, r, h.userErr("Error deleting manufacturer part", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/mfg-parts", p.ID), http.StatusFound)
@@ -158,7 +158,7 @@ func (h *Handler) renderMfgParts(w http.ResponseWriter, r *http.Request, opts mf
 			return
 		}
 		if err != nil {
-			h.renderError(w, r, "Error retrieving manufacturer part: "+err.Error())
+			h.renderError(w, r, h.userErr("Error retrieving manufacturer part", err))
 			return
 		}
 		editing = &mp

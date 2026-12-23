@@ -21,7 +21,7 @@ func (h *Handler) APIDigiKeyLookup(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := h.dk.Product(r.Context(), h.cfg().DigiKeyClientID, h.cfg().DigiKeyClientSecret, pn)
 	if err != nil {
-		writeJSONError(w, http.StatusBadGateway, err.Error())
+		writeJSONError(w, http.StatusBadGateway, h.userText(err))
 		return
 	}
 

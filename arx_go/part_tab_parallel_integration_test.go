@@ -120,8 +120,8 @@ func TestIntegration_PartTabs_TabErrorSurfaces(t *testing.T) {
 		rec := tab.get(context.Background(), h, strconv.Itoa(tab.id))
 		restore()
 		body := rec.Body.String()
-		if !strings.Contains(body, tab.errPrefix) || !strings.Contains(body, "injected fault") {
-			t.Errorf("%s: body missing %q with the injected fault", tab.name, tab.errPrefix)
+		if want := tab.errPrefix + ": " + reasonUnknown; !strings.Contains(body, want) || strings.Contains(body, "injected fault") {
+			t.Errorf("%s: body missing %q, or it shows the injected fault", tab.name, want)
 		}
 	}
 }
@@ -136,10 +136,10 @@ func TestIntegration_PartTabs_TabErrorIgnoredWhenGateFails(t *testing.T) {
 			gated = tab.get(context.Background(), h, strconv.Itoa(id)).Body.String()
 		}
 		restore()
-		if !strings.Contains(notFound, "Part not found") || strings.Contains(notFound, "injected fault") {
+		if !strings.Contains(notFound, "Part not found") || strings.Contains(notFound, reasonUnknown) {
 			t.Errorf("%s: not-found page must show %q and hide the tab fault", tab.name, "Part not found")
 		}
-		if tab.gated && gated != "" && (!strings.Contains(gated, "does not apply to") || strings.Contains(gated, "injected fault")) {
+		if tab.gated && gated != "" && (!strings.Contains(gated, "does not apply to") || strings.Contains(gated, reasonUnknown)) {
 			t.Errorf("%s: gate-failing page must show the gate message and hide the tab fault", tab.name)
 		}
 	}

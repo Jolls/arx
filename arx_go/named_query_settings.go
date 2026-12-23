@@ -104,7 +104,7 @@ func (h *Handler) SettingsNamedQueryRowSave(w http.ResponseWriter, r *http.Reque
 	if id > 0 {
 		found, err := h.records().UpdateNamedQuery(ctx, id, in)
 		if err != nil {
-			writeErr(http.StatusBadRequest, namedQuerySaveError(name, err))
+			writeErr(http.StatusBadRequest, h.namedQuerySaveError(name, err))
 			return
 		}
 		if !found {
@@ -115,7 +115,7 @@ func (h *Handler) SettingsNamedQueryRowSave(w http.ResponseWriter, r *http.Reque
 		var err error
 		id, err = h.records().InsertNamedQuery(ctx, in)
 		if err != nil {
-			writeErr(http.StatusBadRequest, namedQuerySaveError(name, err))
+			writeErr(http.StatusBadRequest, h.namedQuerySaveError(name, err))
 			return
 		}
 	}
@@ -123,13 +123,13 @@ func (h *Handler) SettingsNamedQueryRowSave(w http.ResponseWriter, r *http.Reque
 }
 
 // namedQuerySaveError turns a unique-constraint violation into a readable message
-// and otherwise wraps the driver error with the offending query name.
-func namedQuerySaveError(name string, err error) string {
+// and otherwise names the offending query (see userErr).
+func (h *Handler) namedQuerySaveError(name string, err error) string {
 	m := strings.ToLower(err.Error())
 	if strings.Contains(m, "unique") || strings.Contains(m, "duplicate key") {
 		return fmt.Sprintf("A named query named %q already exists — names must be unique.", name)
 	}
-	return fmt.Sprintf("Could not save named query %q: %s", name, err.Error())
+	return h.userErr(fmt.Sprintf("Could not save named query %q", name), err)
 }
 
 // SettingsNamedQueryTest runs a single ad-hoc named query (the one being edited)

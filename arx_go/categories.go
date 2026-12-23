@@ -99,7 +99,7 @@ func (h *Handler) SettingsCategoriesSave(w http.ResponseWriter, r *http.Request)
 	}
 	usage, err := h.parts().CategoryUsage(r.Context())
 	if err != nil {
-		settingsError("Could not save categories: " + err.Error())
+		settingsError(h.userErr("Could not save categories", err))
 		return
 	}
 	if blocked := categoriesInUse(usage, seen); len(blocked) > 0 {
@@ -107,7 +107,7 @@ func (h *Handler) SettingsCategoriesSave(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := h.savePartCategories(r.Context(), cats); err != nil {
-		settingsError("Could not save categories: " + err.Error())
+		settingsError(h.userErr("Could not save categories", err))
 		return
 	}
 	h.loadPartCategories(r.Context())

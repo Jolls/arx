@@ -503,8 +503,8 @@ func TestIntegration_MfgPartsRenders(t *testing.T) {
 		partID, _, _ := setup(t)
 		rec := createMfgPart(h, partID, url.Values{"mfg_id": {"abc"}, "mfg_part_number": {"X"}})
 		assertStatus(t, "create bad mfg id", rec, http.StatusOK)
-		if body := rec.Body.String(); !strings.Contains(body, "Error adding manufacturer part: strconv.Atoi") || !strings.Contains(body, addForm(partID)) {
-			t.Errorf("want re-render with Atoi error and add form")
+		if body := rec.Body.String(); !strings.Contains(body, "Error adding manufacturer part: "+reasonNumber) || !strings.Contains(body, addForm(partID)) {
+			t.Errorf("want re-render with the plain reason and add form")
 		}
 	})
 
@@ -522,8 +522,8 @@ func TestIntegration_MfgPartsRenders(t *testing.T) {
 		before := storedMPN(t, mid)
 		rec := update(partID, mid, url.Values{"mfg_id": {"abc"}, "mfg_part_number": {"Y"}})
 		body := rec.Body.String()
-		if !strings.Contains(body, "Error updating manufacturer part: strconv.Atoi") || strings.Contains(body, addForm(partID)) {
-			t.Errorf("want plain error page with Atoi error, no add form (status %d)", rec.Code)
+		if !strings.Contains(body, "Error updating manufacturer part: "+reasonNumber) || strings.Contains(body, addForm(partID)) {
+			t.Errorf("want plain error page with the plain reason, no add form (status %d)", rec.Code)
 		}
 		if after := storedMPN(t, mid); after != before {
 			t.Errorf("mfg_part_number changed: %q -> %q", before, after)

@@ -99,7 +99,7 @@ func TestSaveAttachResultFile_UnreachableRoot(t *testing.T) {
 	h := attachHandler(filepath.Join(t.TempDir(), "missing"), "")
 	_, err := h.saveAttachResultFile("..", "S1", 7, 9, ".png", []byte("x"), "image")
 	status, msg := attachErrParts(err)
-	if status != http.StatusInternalServerError || !strings.HasPrefix(msg, "Error opening image folder: ") {
+	if status != http.StatusInternalServerError || msg != "Error opening image folder: the file or folder was not found" {
 		t.Errorf("status=%d msg=%q, want 500 + opening-folder error", status, msg)
 	}
 }
@@ -170,9 +170,10 @@ func attachErrParts(err error) (int, string) {
 	if err == nil {
 		return 0, ""
 	}
-	e, ok := errors.AsType[*httpErr](err)
+	e, ok := errors.AsType[*statusErr](err)
 	if !ok {
 		return -1, err.Error()
 	}
-	return e.status, e.msg
+	msg, _ := splitErr(err)
+	return e.Code, msg
 }

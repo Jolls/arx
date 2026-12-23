@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"arx/internal/usererr"
 )
 
 // Target returns <root>/<name> after checking name is a plain relative
@@ -15,7 +17,7 @@ import (
 // a symlink (#117, via resolvedInside).
 func Target(root, name string) (string, error) {
 	if !filepath.IsLocal(name) || filepath.Clean(name) == "." {
-		return "", fmt.Errorf("invalid file name %q", name)
+		return "", usererr.Errorf("invalid file name %q", name)
 	}
 	target := filepath.Join(root, name)
 	absRoot, err1 := filepath.Abs(root)
@@ -23,7 +25,7 @@ func Target(root, name string) (string, error) {
 	// absTarget == absRoot catches names Windows normalizes to root itself by
 	// stripping trailing dots/spaces (e.g. "...", ". .") (#554).
 	if err1 != nil || err2 != nil || absTarget == absRoot || !resolvedInside(absRoot, absTarget) {
-		return "", fmt.Errorf("invalid file name %q", name)
+		return "", usererr.Errorf("invalid file name %q", name)
 	}
 	return target, nil
 }
@@ -80,7 +82,7 @@ func WriteIntoUnique(root, name, ext string, data []byte) (finalName string, err
 		}
 		candidate = fmt.Sprintf("%s (%d)%s", base, attempt+1, ext)
 	}
-	return "", fmt.Errorf("could not find a unique name for %q after 20 attempts", name)
+	return "", usererr.Errorf("could not find a unique name for %q after 20 attempts", name)
 }
 
 // CopyIntoUnique calls CopyInto, retrying with
@@ -100,7 +102,7 @@ func CopyIntoUnique(root, name, ext string, src io.Reader) (finalName string, er
 		}
 		candidate = fmt.Sprintf("%s (%d)%s", base, attempt+1, ext)
 	}
-	return "", fmt.Errorf("could not find a unique name for %q after 20 attempts", name)
+	return "", usererr.Errorf("could not find a unique name for %q after 20 attempts", name)
 }
 
 // ReplaceFrom streams src into root under name, keeping name intact
@@ -118,7 +120,7 @@ func ReplaceFrom(root, name string, src io.Reader) error {
 		return err
 	}
 	if existed {
-		return fmt.Errorf("a temporary file %q already exists; please try again", tmpName)
+		return usererr.Errorf("a temporary file %q already exists; please try again", tmpName)
 	}
 	tmpPath := filepath.Join(root, tmpName)
 	if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
@@ -147,7 +149,7 @@ func ReplaceData(root, name string, data []byte) error {
 		return err
 	}
 	if existed {
-		return fmt.Errorf("a temporary file %q already exists; please try again", tmpName)
+		return usererr.Errorf("a temporary file %q already exists; please try again", tmpName)
 	}
 	tmpPath := filepath.Join(root, tmpName)
 	if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
