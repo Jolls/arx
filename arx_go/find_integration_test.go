@@ -24,16 +24,16 @@ func TestIntegration_Find_ResolvesLotUnitBuild(t *testing.T) {
 		"8303":           "/part/3007/lots/8303",
 		"SN-3013-001":    "/part/3013/units/8501",
 		"8501":           "/part/3013/units/8501",
-		"8203":           "/part/3013/lots/8306", // build with an output lot
-		"8201":           "/part/3005/build",     // build with no output lot
-		"  8302 ":        "/part/3012/lots/8302", // surrounding whitespace is trimmed
-		"ASM-1001":       "/part/3005",           // part number (#2)
-		"5001":           "/po/5001",             // PO number (#2)
-		"Acme Fasteners": "/supplier/1001",       // company name (#2)
-		"John Doe":       "/contact/2001",        // contact name (#2)
-		"CX-4471":        "/part/3002/suppliers", // manufacturer part number (#2)
-		"ACME-AL6061":    "/part/3001/suppliers", // supplier part number (#2); its linked PO lines aren't matched
-		"GR-5RAG200":     "/po/5009",             // vendor PN on a PO line with no linked part
+		"8203":           "/part/3013/lots/8306",  // build with an output lot
+		"8201":           "/part/3005/build",      // build with no output lot
+		"  8302 ":        "/part/3012/lots/8302",  // surrounding whitespace is trimmed
+		"ASM-1001":       "/part/3005",            // part number (#2)
+		"5001":           "/po/5001",              // PO number (#2)
+		"Acme Fasteners": "/supplier/1001",        // company name (#2)
+		"John Doe":       "/contact/2001",         // contact name (#2)
+		"CX-4471":        "/part/3002/suppliers",  // manufacturer part number (#2)
+		"ACME-AL6061":    "/part/3001/suppliers",  // supplier part number (#2); its linked PO lines aren't matched
+		"GR-5RAG200":     "/po/5009",              // vendor PN on a PO line with no linked part
 		"sn-3013-001":    "/part/3013/units/8501", // text matches are case-insensitive
 		"asm-1001":       "/part/3005",
 		"acme fasteners": "/supplier/1001",

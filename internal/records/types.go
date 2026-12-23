@@ -85,7 +85,7 @@ type TestStep struct {
 	// debug fields still needed for form-def authoring
 	Category        string
 	SheetName       string
-	SpecUnits     string
+	SpecUnits       string
 	SpecNom         string
 	InstrumentTypes string
 	Format          string

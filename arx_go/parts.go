@@ -96,7 +96,7 @@ func (h *Handler) RootRedirect(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) PartsList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "parts/index.html", map[string]any{
-		"ActiveTab": "parts",
+		"ActiveTab":  "parts",
 		"Categories": h.st().partCategories,
 	})
 }
@@ -379,7 +379,7 @@ func (h *Handler) PartsCreate(w http.ResponseWriter, r *http.Request) {
 			"Part": partFromForm(r), "IsNew": true, "Error": "Part Number is required",
 			"NumberingDoc": doc, "Units": units, "Categories": h.st().partCategories,
 			"ActiveTab": "parts", "ActiveDetailTab": "edit",
-			}))
+		}))
 		return
 	}
 	newID, err := h.parts().CreatePart(r.Context(), partFromForm(r), h.userNow(r))
@@ -389,7 +389,7 @@ func (h *Handler) PartsCreate(w http.ResponseWriter, r *http.Request) {
 			"Part": partFromForm(r), "IsNew": true, "Error": "Error creating part: " + err.Error(),
 			"NumberingDoc": doc, "Units": units, "Categories": h.st().partCategories,
 			"ActiveTab": "parts", "ActiveDetailTab": "edit",
-			}))
+		}))
 		return
 	}
 	// Duplicate flow: copy the source part's BOM onto the new part (#548).
@@ -505,7 +505,7 @@ func partFromForm(r *http.Request) parts.Part {
 		PartNumber: fv(r, "part_number"), Revision: fv(r, "revision"),
 		Description: fv(r, "description"), Detail: fv(r, "detail"), Category: fv(r, "category"),
 		ReleaseStatus: fv(r, "release_status"),
-		RequestedBy: fv(r, "PNReqBy"), Notes: fv(r, "PNNotes"),
+		RequestedBy:   fv(r, "PNReqBy"), Notes: fv(r, "PNNotes"),
 		TrackingMode: fv(r, "tracking_mode"),
 	}
 	for i := range p.UserFields {
@@ -746,14 +746,14 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 // bomPastePreviewRow is one parsed/resolved row of a pasted BOM paste,
 // carrying everything the preview template and the Confirm-Import JS need.
 type bomPastePreviewRow struct {
-	PartNumber  string  // canonical part_number from the DB match, or the raw pasted text on error
+	PartNumber  string // canonical part_number from the DB match, or the raw pasted text on error
 	Description string
 	Qty         decimal.Decimal
 	Status      string // "new" | "update" | "noop" | "error"
 	RowClass    string // Bootstrap row class for the status
 	StatusLabel string
-	PLID        int // existing bom.id for "update"/"noop" rows, 0 otherwise
-	PNID        int // resolved component_part_id, 0 on error
+	PLID        int    // existing bom.id for "update"/"noop" rows, 0 otherwise
+	PNID        int    // resolved component_part_id, 0 on error
 	RawText     string // original pasted line, shown for error rows
 }
 
@@ -1035,9 +1035,9 @@ func (h *Handler) renderPartAttachmentsPage(w http.ResponseWriter, r *http.Reque
 		"AttachmentCategories":     cats,
 		"AttachmentCategoriesJSON": template.JS(catsJSON),
 		"VendorScopeOptions":       vendorOptions,
-		"DocControlConfigured": h.cfg().DocControlRoot != "",
-		"HasThumbnail":         hasThumbnail,
-		"NextOrderID":          nextOrderID,
+		"DocControlConfigured":     h.cfg().DocControlRoot != "",
+		"HasThumbnail":             hasThumbnail,
+		"NextOrderID":              nextOrderID,
 	})
 	maps.Copy(data, extra)
 	h.render(w, r, "parts/part_attachments.html", data)
@@ -1448,7 +1448,7 @@ func (h *Handler) preferredSupplier(ctx context.Context, partID int) *preferredS
 // pricePoint is one unit-cost-over-time sample for the price-history chart (#284),
 // shared by the Price History tab and the Part dashboard trend card (#521).
 type pricePoint struct {
-	Date     string   `json:"date"` // YYYY-MM-DD
+	Date     string           `json:"date"` // YYYY-MM-DD
 	Cost     decimal.Decimal  `json:"cost"`
 	PO       string           `json:"po"`
 	Supplier string           `json:"supplier"`

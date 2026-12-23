@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"arx/internal/records"
 	"arx/internal/attachments"
 	"arx/internal/contacts"
 	"arx/internal/inventory"
 	"arx/internal/parts"
 	"arx/internal/purchasing"
+	"arx/internal/records"
 	"arx/internal/reports"
 	"github.com/shopspring/decimal"
 )
@@ -144,7 +144,7 @@ func TestContactDetailTemplateRenders(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	data := coreLayoutFakeData(map[string]any{
-		"Contact":   contact,
+		"Contact":    contact,
 		"ActiveTab":  "suppliers",
 		"SectionTab": "contacts",
 		"TestMode":   false,
@@ -617,9 +617,9 @@ func TestPurchasingPagesRender(t *testing.T) {
 		{"layout:pos/po_note.html", map[string]any{"ActiveTab": "pos", "SectionTab": "pos", "ActiveDetailTab": "note", "PO": po},
 			[]string{"5002"}},
 		{"layout:suppliers/supplier_detail.html", map[string]any{"ActiveTab": "suppliers", "ActiveDetailTab": "details",
-			"Supplier":  supplier,
-			"RecentPOs": []purchasing.SupplierPO{{Number: "5002", Status: "sent", DateOrdered: &day, Total: d(13)}},
-			"TopParts":  []purchasing.SupplierPartSummary{{PartID: 3005, PartNumber: "RAW-1", Description: "Raw stock"}},
+			"Supplier":      supplier,
+			"RecentPOs":     []purchasing.SupplierPO{{Number: "5002", Status: "sent", DateOrdered: &day, Total: d(13)}},
+			"TopParts":      []purchasing.SupplierPartSummary{{PartID: 3005, PartNumber: "RAW-1", Description: "Raw stock"}},
 			"OtherContacts": []contacts.Contact{other}},
 			[]string{"Sam Seller", "555-0100", "sam@example.com", "Kent", ">7<", ">3<", `href="/po/5002"`, "13.00",
 				`href="/part/3005"`, "Ola Other", "555-0111"}},

@@ -21,15 +21,15 @@ import (
 // Part detail tabs that run the part lookup concurrently with their own queries (#431).
 
 type partTab struct {
-	name     string
-	fn       func(*Handler) http.HandlerFunc
-	tab      string // detailTab passed to partTab
-	id       int    // seeded part the tab renders for (same parts as the RouteRoundTrips rows)
-	fault    string // sqlc query whose failure surfaces as errPrefix
+	name      string
+	fn        func(*Handler) http.HandlerFunc
+	tab       string // detailTab passed to partTab
+	id        int    // seeded part the tab renders for (same parts as the RouteRoundTrips rows)
+	fault     string // sqlc query whose failure surfaces as errPrefix
 	errPrefix string
-	gated    bool   // tabVisible can hide this tab by category
-	count    int    // critical-path round trips after #431
-	queries  int    // total queries (unchanged by #431)
+	gated     bool // tabVisible can hide this tab by category
+	count     int  // critical-path round trips after #431
+	queries   int  // total queries (unchanged by #431)
 }
 
 var partTabs = []partTab{

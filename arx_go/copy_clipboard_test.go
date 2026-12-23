@@ -125,8 +125,8 @@ process.stdout.write(JSON.stringify({Written: written, Feedback: feedback, Delay
 // The pages wire their copy buttons by these ids/calls; pin them so the extraction can't drop one.
 func TestCopySites_PagesKeepCallers(t *testing.T) {
 	pages := map[string][]string{
-		"static/parts/build_cost.js":           {`copyTableTSV('build-cost-table', 'copy-build-cost'`},
-		"static/pos/po_detail.js":              {`copyBulkOrderList('po-line-items-table', 'copy-bulk-order-btn'`},
+		"static/parts/build_cost.js": {`copyTableTSV('build-cost-table', 'copy-build-cost'`},
+		"static/pos/po_detail.js":    {`copyBulkOrderList('po-line-items-table', 'copy-bulk-order-btn'`},
 		"static/records/test_report.js": {"window.currentFilteredRows",
 			`['Serial Number', 'Part Number', 'Record Date', 'Result Date', 'Result', 'P/F', 'Comment']`,
 			"[r.sn, r.snPN, r.date, r.resultDate, r.result, r.pf, r.comment]"},
@@ -178,9 +178,9 @@ func TestCopyJSLoadedAndUsed(t *testing.T) {
 		t.Error("po_print.html (no layout) must load /static/shared/copy.js itself")
 	}
 	for path, src := range map[string]string{
-		"static/table-sort.js":               readStatic(t, "static/table-sort.js"),
-		"static/records/test_report.js":      readStatic(t, "static/records/test_report.js"),
-		"static/pos/po_print.js":             readStatic(t, "static/pos/po_print.js"),
+		"static/table-sort.js":          readStatic(t, "static/table-sort.js"),
+		"static/records/test_report.js": readStatic(t, "static/records/test_report.js"),
+		"static/pos/po_print.js":        readStatic(t, "static/pos/po_print.js"),
 	} {
 		if !strings.Contains(src, "Copy.copyText(") {
 			t.Errorf("%s does not call Copy.copyText", path)

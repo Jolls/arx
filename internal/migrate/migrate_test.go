@@ -192,4 +192,3 @@ func TestConfirm(t *testing.T) {
 		}
 	}
 }
-

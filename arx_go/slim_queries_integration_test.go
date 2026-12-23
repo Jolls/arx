@@ -122,4 +122,3 @@ func TestIntegration_SlimQueries_PartsExportCSV(t *testing.T) {
 	assertNoSQLContaining(t, "PartsExportCSV", stmts, "below_min")
 	assertNoSQLContaining(t, "PartsExportCSV", stmts, "part_attachment")
 }
-

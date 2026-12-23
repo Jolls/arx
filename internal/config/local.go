@@ -15,18 +15,18 @@ const localConfigPath = "config/local.json"
 // session secret) live separately in SecretsConfig so they are not shared when
 // the exe runs from a shared folder (#732).
 type LocalConfig struct {
-	DBServer          string  `json:"db_server"`
-	DBName            string  `json:"db_name"`
-	DBUser            string  `json:"db_user"`
-	DocControlRoot    string  `json:"doc_control_root"`
-	POFolderRoot      string  `json:"po_folder_root"`
-	SupplierFilesRoot string  `json:"supplier_files_root"`
-	ImageRoot         string  `json:"image_root"`
-	DebugMode         bool    `json:"debug_mode"`
-	TestMode          *bool   `json:"test_mode,omitempty"`
-	TestDBServer      string  `json:"test_db_server,omitempty"`
-	TestDBName        string  `json:"test_db_name,omitempty"`
-	TestDBUser        string  `json:"test_db_user,omitempty"`
+	DBServer          string `json:"db_server"`
+	DBName            string `json:"db_name"`
+	DBUser            string `json:"db_user"`
+	DocControlRoot    string `json:"doc_control_root"`
+	POFolderRoot      string `json:"po_folder_root"`
+	SupplierFilesRoot string `json:"supplier_files_root"`
+	ImageRoot         string `json:"image_root"`
+	DebugMode         bool   `json:"debug_mode"`
+	TestMode          *bool  `json:"test_mode,omitempty"`
+	TestDBServer      string `json:"test_db_server,omitempty"`
+	TestDBName        string `json:"test_db_name,omitempty"`
+	TestDBUser        string `json:"test_db_user,omitempty"`
 }
 
 // ErrCorrupt marks a config file that exists but is not valid JSON. The JSON error

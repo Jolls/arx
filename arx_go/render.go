@@ -79,8 +79,8 @@ func sameOriginRefererPath(r *http.Request) string {
 
 func (h *Handler) renderError(w http.ResponseWriter, r *http.Request, msg string) {
 	h.render(w, r, "shared/error.html", map[string]any{
-		"Error":    msg,
-		"BackURL":  sameOriginRefererPath(r),
+		"Error":   msg,
+		"BackURL": sameOriginRefererPath(r),
 	})
 }
 

@@ -22,10 +22,10 @@ func readStatic(t *testing.T, path string) string {
 // The shared typeahead (#516) binds by these ids/names; pin them so the extraction can't drop one.
 func TestTypeaheadPages_KeepInputsAndIdFields(t *testing.T) {
 	pages := map[string][]string{
-		"templates/contacts/contact_edit.html":    {`id="supplier_name"`, `id="CNSUID" name="CNSUID"`},
-		"templates/parts/part_pricing.html":       {`id="add_price_supplier_name"`, `id="add_price_supplier_id" name="supplier_id"`},
-		"templates/parts/part_pricing_form.html":  {`id="supplier_name"`, `id="supplier_id" name="supplier_id"`},
-		"templates/parts/part_sourcing.html":      {`id="edit_supplier_name"`, `id="edit_supplier_id"`, `id="add_supplier_name"`, `id="add_supplier_id"`},
+		"templates/contacts/contact_edit.html":     {`id="supplier_name"`, `id="CNSUID" name="CNSUID"`},
+		"templates/parts/part_pricing.html":        {`id="add_price_supplier_name"`, `id="add_price_supplier_id" name="supplier_id"`},
+		"templates/parts/part_pricing_form.html":   {`id="supplier_name"`, `id="supplier_id" name="supplier_id"`},
+		"templates/parts/part_sourcing.html":       {`id="edit_supplier_name"`, `id="edit_supplier_id"`, `id="add_supplier_name"`, `id="add_supplier_id"`},
 		"templates/settings/_tab_preferences.html": {`id="po_default_receiver_name"`, `id="po_default_receiver_id"`},
 		"templates/pos/po_edit.html": {`id="supplier_name"`, `id="supplier_id"`, `id="supplier_contact"`,
 			`id="receiver_name"`, `id="receiver_id"`, `id="receiver_contact"`, `id="line-items-tbody"`,
@@ -72,14 +72,14 @@ func TestEscHtmlBehaviour_AppJS(t *testing.T) {
 
 // typeaheadPageKinds is how many inputs of each typeahead kind each page declares (#516).
 var typeaheadPageKinds = map[string]map[string]int{
-	"templates/contacts/contact_edit.html":   {`data-typeahead="supplier"`: 1},
-	"templates/parts/part_pricing.html":      {`data-typeahead="supplier"`: 1},
-	"templates/parts/part_pricing_form.html": {`data-typeahead="supplier"`: 1},
-	"templates/parts/part_sourcing.html":     {`data-typeahead="supplier"`: 2, `data-typeahead-supplier-only`: 2},
+	"templates/contacts/contact_edit.html":     {`data-typeahead="supplier"`: 1},
+	"templates/parts/part_pricing.html":        {`data-typeahead="supplier"`: 1},
+	"templates/parts/part_pricing_form.html":   {`data-typeahead="supplier"`: 1},
+	"templates/parts/part_sourcing.html":       {`data-typeahead="supplier"`: 2, `data-typeahead-supplier-only`: 2},
 	"templates/settings/_tab_preferences.html": {`data-typeahead="supplier"`: 1},
-	"templates/pos/po_edit.html":             {`data-typeahead="supplier"`: 2, `data-typeahead="part"`: 6, `data-typeahead-clear-field="POLPNID"`: 3},
-	"templates/parts/part_bom_edit.html":     {`data-typeahead="part"`: 4, `data-typeahead-clear-field="PLPNID"`: 4},
-	"templates/records/record_new.html":      {`data-typeahead="local"`: 1},
+	"templates/pos/po_edit.html":               {`data-typeahead="supplier"`: 2, `data-typeahead="part"`: 6, `data-typeahead-clear-field="POLPNID"`: 3},
+	"templates/parts/part_bom_edit.html":       {`data-typeahead="part"`: 4, `data-typeahead-clear-field="PLPNID"`: 4},
+	"templates/records/record_new.html":        {`data-typeahead="local"`: 1},
 }
 
 // walkSources calls fn for every .html/.js file in the embedded templates and static trees.
@@ -201,9 +201,9 @@ func readPageSource(t *testing.T, path string) string {
 // Page-owned follow-ups after a selection stay on their page, hooked to the shared module.
 func TestPageOwnedHooksPresent(t *testing.T) {
 	hooks := map[string][]string{
-		"static/pos/po_edit.js":              {"typeahead:select", "refreshContacts", "/api/supplier-part", "recalcTotal()"},
-		"static/parts/bom_edit.js":           {"typeahead:select", `[name$="[PLQty]"]`},
-		"static/records/record_new.js":       {"Typeahead.setItems", "typeahead:select"},
+		"static/pos/po_edit.js":        {"typeahead:select", "refreshContacts", "/api/supplier-part", "recalcTotal()"},
+		"static/parts/bom_edit.js":     {"typeahead:select", `[name$="[PLQty]"]`},
+		"static/records/record_new.js": {"Typeahead.setItems", "typeahead:select"},
 	}
 	for path, wants := range hooks {
 		src := readPageSource(t, path)

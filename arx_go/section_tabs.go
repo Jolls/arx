@@ -53,7 +53,7 @@ type sectionTabView struct {
 
 type sectionBarView struct {
 	Key     string
-	Index   int // position of the parent in mainTabs
+	Index   int  // position of the parent in mainTabs
 	Current bool // the page's own section: highlights its active section tab, and stays visible on touch devices
 	Tabs    []sectionTabView
 }

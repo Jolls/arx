@@ -628,12 +628,12 @@ func TestIntegration_SaveFormDef_UpdatesStepSkipsUnchangedAndReordersWithNewRow(
 
 	vals := url.Values{
 		fmt.Sprintf("original_parameter_%d", stepAID): {"anything-A-orig"},
-		fmt.Sprintf("parameter_%d", stepAID):           {"Updated Parameter"},
-		fmt.Sprintf("original_parameter_%d", stepBID):  {"same"},
-		fmt.Sprintf("parameter_%d", stepBID):            {"same"},
-		"step_order":               {fmt.Sprintf("%d,new_0,%d", stepBID, stepAID)},
-		"new_row[0][type]":         {"0"},
-		"new_row[0][parameter]":    {"New Step"},
+		fmt.Sprintf("parameter_%d", stepAID):          {"Updated Parameter"},
+		fmt.Sprintf("original_parameter_%d", stepBID): {"same"},
+		fmt.Sprintf("parameter_%d", stepBID):          {"same"},
+		"step_order":                                  {fmt.Sprintf("%d,new_0,%d", stepBID, stepAID)},
+		"new_row[0][type]":                            {"0"},
+		"new_row[0][parameter]":                       {"New Step"},
 	}
 	rec := httptest.NewRecorder()
 	h.SaveFormDef(rec, adminCtx(withID(postForm(fmt.Sprintf("/forms/%d/def/edit", formID), vals), formID)))
@@ -798,7 +798,7 @@ func TestIntegration_SaveFormDef_DoesNotAlterLockedRecordSnapshot(t *testing.T) 
 
 	vals := url.Values{
 		fmt.Sprintf("original_parameter_%d", testID): {"anything-orig"},
-		fmt.Sprintf("parameter_%d", testID):           {"Updated Parameter"},
+		fmt.Sprintf("parameter_%d", testID):          {"Updated Parameter"},
 	}
 	rec := httptest.NewRecorder()
 	h.SaveFormDef(rec, adminCtx(withID(postForm(fmt.Sprintf("/forms/%d/def/edit", formID), vals), formID)))

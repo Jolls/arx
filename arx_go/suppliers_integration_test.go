@@ -223,8 +223,8 @@ func TestIntegration_SupplierUpdate_InvalidFolderStub(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	h.SupplierUpdate(rec, withID(postForm(fmt.Sprintf("/supplier/%d", supplierID), url.Values{
-		"name":           {"Still Valid Name"},
-		"supplier_code":  {"a/b"},
+		"name":          {"Still Valid Name"},
+		"supplier_code": {"a/b"},
 	}), supplierID))
 	assertStatus(t, "SupplierUpdate invalid folder stub", rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), `folder stub cannot contain`) {
@@ -263,11 +263,11 @@ func TestIntegration_SupplierNotesCodeAndCounts(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	h.SupplierUpdate(rec, withID(postForm(fmt.Sprintf("/supplier/%d", supplierID), url.Values{
-		"name":           {smokeUniq("CHR-SUP")},
-		"supplier_code":  {"CHR1"},
-		"notes":          {"characterization note"},
-		"is_active":      {"1"},
-		"is_supplier":    {"1"},
+		"name":          {smokeUniq("CHR-SUP")},
+		"supplier_code": {"CHR1"},
+		"notes":         {"characterization note"},
+		"is_active":     {"1"},
+		"is_supplier":   {"1"},
 	}), supplierID))
 	assert302(t, "SupplierUpdate", rec)
 

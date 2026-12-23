@@ -16,7 +16,7 @@ func TestResolveStepOrder(t *testing.T) {
 		want   string
 	}{
 		{"5, new_1 ,,7", map[string]int{"1": 10}, "5,10,7"},
-		{"5,new_9", map[string]int{}, "5"},                   // a skipped row's token is dropped
+		{"5,new_9", map[string]int{}, "5"},                  // a skipped row's token is dropped
 		{"5", map[string]int{"10": 30, "2": 20}, "5,20,30"}, // missing ids append in row-index order
 		{"", map[string]int{"0": 9}, "9"},
 		{"9", map[string]int{"0": 9}, "9"}, // no duplicate

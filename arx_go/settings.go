@@ -13,10 +13,10 @@ import (
 	"strconv"
 	"strings"
 
-	"arx/internal/folderpick"
-	"arx/internal/parts"
 	arxbase "arx/internal/config"
 	arxdb "arx/internal/db"
+	"arx/internal/folderpick"
+	"arx/internal/parts"
 	"arx/internal/settings"
 )
 
@@ -202,59 +202,59 @@ func (h *Handler) settingsData(w http.ResponseWriter, r *http.Request, extra map
 		// with no dbConnError). An unauthenticated caller during a #852
 		// connection-error bypass, or a signed-out one (#401), must type the password
 		// (see SettingsSave).
-		"PasswordOptional":      connected && !connectionOnly && (h.st().dbConnError == "" || h.currentUser(r) != nil),
+		"PasswordOptional": connected && !connectionOnly && (h.st().dbConnError == "" || h.currentUser(r) != nil),
 		// Same rule RequireConnectionEditor gates POST /settings with (admin, broken
 		// connection, or signed out #401), so the Connection tab is only offered to
 		// someone who can actually save it (#106).
-		"CanEditConnection":      h.canEditConnection(r) || connectionOnly,
+		"CanEditConnection": h.canEditConnection(r) || connectionOnly,
 		// ConnectionOnly: signed-out on a live connection (#401). The template shows
 		// just the connection fields — no file paths, debug toggle or release notes.
-		"ConnectionOnly":        connectionOnly,
-		"DBConnError":           h.st().dbConnError,
-		"LocalLoadError":        h.cfg().LocalLoadError,
-		"SecretsLoadError":      h.cfg().SecretsLoadError,
-		"DBServer":              h.cfg().DBServer,
-		"DBName":                h.cfg().DBName,
-		"TestDBServer":          h.cfg().TestDBServer,
-		"TestDBName":            h.cfg().TestDBName,
-		"TestDBUser":            h.cfg().TestDBUser,
-		"TestDBPasswordSet":     h.cfg().TestDBPassword != "",
-		"ActiveDBName":          h.cfg().ActiveDBName(),
-		"DBUser":                h.cfg().DBUser,
-		"DocControlRoot":        h.cfg().DocControlRoot,
-		"POFolderRoot":          h.cfg().POFolderRoot,
-		"SupplierFilesRoot":     h.cfg().SupplierFilesRoot,
-		"ImageRoot":             h.cfg().ImageRoot,
-		"DebugMode":             h.cfg().DebugMode,
-		"PODefaultContactID":    poContactID,
-		"PODefaultReceiverID":   poReceiverID,
-		"PODefaultReceiverName": poReceiverName,
-		"POContacts":            poContacts,
-		"POSuppliers":           poSuppliers,
-		"AttachmentCategories":  attachmentCategories,
-		"DigiKeyClientID":       h.cfg().DigiKeyClientID,
+		"ConnectionOnly":         connectionOnly,
+		"DBConnError":            h.st().dbConnError,
+		"LocalLoadError":         h.cfg().LocalLoadError,
+		"SecretsLoadError":       h.cfg().SecretsLoadError,
+		"DBServer":               h.cfg().DBServer,
+		"DBName":                 h.cfg().DBName,
+		"TestDBServer":           h.cfg().TestDBServer,
+		"TestDBName":             h.cfg().TestDBName,
+		"TestDBUser":             h.cfg().TestDBUser,
+		"TestDBPasswordSet":      h.cfg().TestDBPassword != "",
+		"ActiveDBName":           h.cfg().ActiveDBName(),
+		"DBUser":                 h.cfg().DBUser,
+		"DocControlRoot":         h.cfg().DocControlRoot,
+		"POFolderRoot":           h.cfg().POFolderRoot,
+		"SupplierFilesRoot":      h.cfg().SupplierFilesRoot,
+		"ImageRoot":              h.cfg().ImageRoot,
+		"DebugMode":              h.cfg().DebugMode,
+		"PODefaultContactID":     poContactID,
+		"PODefaultReceiverID":    poReceiverID,
+		"PODefaultReceiverName":  poReceiverName,
+		"POContacts":             poContacts,
+		"POSuppliers":            poSuppliers,
+		"AttachmentCategories":   attachmentCategories,
+		"DigiKeyClientID":        h.cfg().DigiKeyClientID,
 		"DigiKeyClientSecretSet": h.cfg().DigiKeyClientSecret != "",
-		"CompanyLogo":           h.companyLogoURL(),
-		"AccentColor":           accentColor,
-		"AccentThemes":          accentThemes,
-		"LandingRoute":          landingRoutePref,
-		"LandingRouteIsCustom":  !isPresetLanding(landingRoutePref),
-		"LandingPresets":        landingPresets,
-		"Timezone":              timezonePref,
-		"Timezones":             commonTimezones,
-		"PartCategories":        h.st().partCategories,
-		"PartNumbering":         partNumbering,
-		"PartNumberingPreview":  partNumberingPreview,
-		"NumberingDoc":          numberingDoc,
-		"NumberingDocFailed":    numberingDocErr != nil,
-		"NamedQueries":          namedQueries,
-		"NamedQueriesError":     namedQueriesError,
-		"Users":                 users,
-		"UsersError":            usersError,
-		"CurrentUser":           h.currentUser(r),
-		"ReleaseNotes":          h.releaseNotes,
-		"ActiveTab":             "settings",
-		"CsrfToken":             h.csrfToken(w, r),
+		"CompanyLogo":            h.companyLogoURL(),
+		"AccentColor":            accentColor,
+		"AccentThemes":           accentThemes,
+		"LandingRoute":           landingRoutePref,
+		"LandingRouteIsCustom":   !isPresetLanding(landingRoutePref),
+		"LandingPresets":         landingPresets,
+		"Timezone":               timezonePref,
+		"Timezones":              commonTimezones,
+		"PartCategories":         h.st().partCategories,
+		"PartNumbering":          partNumbering,
+		"PartNumberingPreview":   partNumberingPreview,
+		"NumberingDoc":           numberingDoc,
+		"NumberingDocFailed":     numberingDocErr != nil,
+		"NamedQueries":           namedQueries,
+		"NamedQueriesError":      namedQueriesError,
+		"Users":                  users,
+		"UsersError":             usersError,
+		"CurrentUser":            h.currentUser(r),
+		"ReleaseNotes":           h.releaseNotes,
+		"ActiveTab":              "settings",
+		"CsrfToken":              h.csrfToken(w, r),
 	}
 	if connectionOnly {
 		data["ReleaseNotes"] = ""

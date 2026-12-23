@@ -4,7 +4,6 @@ import (
 	"testing"
 )
 
-
 // snap builds a snapshot row for tests.
 func snap(testID int, result string, pf *bool, comment string) RecordResultSnapshot {
 	return RecordResultSnapshot{FormRowID: testID, Result: result, PassFail: pf, Comment: comment}

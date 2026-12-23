@@ -97,7 +97,7 @@ process.stdout.write(JSON.stringify({Shown: shown, Stored: String(store.whats_ne
 // Dragging a file onto the folder page's upload form submits it (#571).
 func TestUploadDropScript(t *testing.T) {
 	var got struct {
-		Over, Left             string
+		Over, Left              string
 		Prevented, Submits, Set int
 	}
 	runStaticJS(t, pasteJSPrelude+`

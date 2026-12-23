@@ -237,13 +237,13 @@ func (h *Handler) POList(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) PORows(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	type row struct {
-		Num      string  `json:"num"`
-		Status   string  `json:"status"`
-		SID      *int    `json:"sid"`
-		Supplier string  `json:"supplier"`
-		Ordered  string  `json:"ordered"`
-		Closed   string  `json:"closed"`
-		Orderer  string  `json:"orderer"`
+		Num      string          `json:"num"`
+		Status   string          `json:"status"`
+		SID      *int            `json:"sid"`
+		Supplier string          `json:"supplier"`
+		Ordered  string          `json:"ordered"`
+		Closed   string          `json:"closed"`
+		Orderer  string          `json:"orderer"`
 		Cost     decimal.Decimal `json:"cost"`
 	}
 	pos, err := h.purchasing().ListPORows(r.Context())
@@ -1561,7 +1561,9 @@ func (h *Handler) POApprovalAction(w http.ResponseWriter, r *http.Request) {
 
 		next, ok := poApprovalNext(action, st.ApprovalStatus)
 		if !ok {
-			abort = func() { h.renderError(w, r, fmt.Sprintf("Cannot %s a PO whose approval status is %q.", action, st.ApprovalStatus)) }
+			abort = func() {
+				h.renderError(w, r, fmt.Sprintf("Cannot %s a PO whose approval status is %q.", action, st.ApprovalStatus))
+			}
 			return errTxAbort
 		}
 
@@ -1908,7 +1910,7 @@ func (h *Handler) RFQCompareSave(w http.ResponseWriter, r *http.Request) {
 		for _, id := range polIDs {
 			idStr := strconv.Itoa(id)
 			cost := decimal.Zero
-			if v := nullableDecimal(fv(r, "cost_" + idStr)); v != nil {
+			if v := nullableDecimal(fv(r, "cost_"+idStr)); v != nil {
 				cost = *v
 			}
 			if err := pur.SetRFQLineQuote(r.Context(), id, cost, intPtrOrNil(fv(r, "lead_"+idStr))); err != nil {

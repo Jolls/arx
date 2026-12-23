@@ -294,4 +294,3 @@ func (h *Handler) logCompletionSnapshot(ctx context.Context, svc *records.Servic
 	}
 	return h.snapshotRecordResults(ctx, svc, eventID, recordID)
 }
-

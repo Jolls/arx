@@ -185,8 +185,8 @@ func TestIntegration_SaveResults_FailureAfterResultWritesRollsBack(t *testing.T)
 	ctx := context.Background()
 
 	for name, extra := range map[string]url.Values{
-		"foreign lot":     {"lot_id": {"8301"}},                         // 8301 belongs to another part
-		"build, no BOM":   {"build_panel": {"1"}, "qty": {"1"}},         // the record has no part/BOM
+		"foreign lot":   {"lot_id": {"8301"}},                 // 8301 belongs to another part
+		"build, no BOM": {"build_panel": {"1"}, "qty": {"1"}}, // the record has no part/BOM
 	} {
 		t.Run(name, func(t *testing.T) {
 			recordID, testID, cl := seedSRRecord(t, h, ctx)

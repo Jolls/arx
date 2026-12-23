@@ -106,7 +106,7 @@ func TestPODetailTabs_Characterization(t *testing.T) {
 	tabs := [][3]string{{"", "Details", "details"}, {"/edit", "Edit", "edit"}, {"/print", "Print / PDF", "print"}, {"/folder", "Folder", "folder"}}
 	for _, c := range []struct {
 		status, navURL, navLabel, wantHref, wantLabel, active string
-		buttons                                              []string
+		buttons                                               []string
 	}{
 		{"draft", "", "", "/pos", "POs List", "details", []string{
 			`<a href="/po/P1/duplicate" class="btn btn-sm btn-secondary">Duplicate PO</a>`,
