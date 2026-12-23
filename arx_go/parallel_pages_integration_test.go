@@ -50,6 +50,14 @@ func (c faultConn) ExecContext(ctx context.Context, query string, args []driver.
 	return c.Conn.ExecContext(ctx, query, args)
 }
 
+// BeginTx fails when failOn is "BEGIN".
+func (c faultConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	if c.failOn == "BEGIN" {
+		return nil, errInjected
+	}
+	return c.Conn.BeginTx(ctx, opts)
+}
+
 type faultConnector struct {
 	inner  driver.Connector
 	failOn string

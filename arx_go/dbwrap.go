@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"log"
 	"runtime/debug"
@@ -248,10 +247,6 @@ func (h *Handler) inTx(ctx context.Context, fn func(tx *txLogger) error) error {
 	}
 	return tx.Commit()
 }
-
-// errTxAbort is what an inTx closure returns after it stores the response for an early exit in a
-// local `abort` func. The caller writes that response once inTx has rolled back.
-var errTxAbort = errors.New("transaction aborted")
 
 // handlerDB is the dbq.DBTX the sqlc-generated queries run on outside a
 // transaction (#190), routed through the same logging/timing wrappers; inside

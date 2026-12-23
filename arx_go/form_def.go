@@ -524,7 +524,6 @@ func (h *Handler) ArchiveStep(w http.ResponseWriter, r *http.Request) {
 	}
 	archived := r.FormValue("archived") == "1"
 
-	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 		svc := records.New(tx)
 
@@ -533,17 +532,12 @@ func (h *Handler) ArchiveStep(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if err := svc.SetStepArchived(r.Context(), formID, testID, archived); err != nil {
-			abort = func() { serverError(w, "archive error", err) }
-			return errTxAbort
+			return serverErr("archive error", err)
 		}
 
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			serverError(w, "archive error", err)
-		}
+		fail(w, r, err, "archive error")
 		return
 	}
 

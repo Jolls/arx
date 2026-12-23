@@ -161,7 +161,6 @@ func (h *Handler) CreateRecord(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var abort func()
 	var newID int
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 		svc := records.New(tx)
@@ -175,14 +174,12 @@ func (h *Handler) CreateRecord(w http.ResponseWriter, r *http.Request) {
 			// advisory lock is held until tx commit/rollback, so the MAX()+1 read and
 			// the INSERT below are atomic w.r.t. other creates on the same form.
 			if err = svc.LockSerialAllocation(r.Context(), serialAllocLockNS, formID); err != nil {
-				abort = func() { serverError(w, "serial lock error", err) }
-				return errTxAbort
+				return serverErr("serial lock error", err)
 			}
 			// Also skip past the chosen UUT's existing unit serials (#450), so the default never reuses one.
 			serialNumber, err = svc.NextSerial(r.Context(), formID, form.SerialPrefix, form.SerialPad, partNumberID)
 			if err != nil {
-				abort = func() { serverError(w, "serial number error", err) }
-				return errTxAbort
+				return serverErr("serial number error", err)
 			}
 		}
 
@@ -192,8 +189,7 @@ func (h *Handler) CreateRecord(w http.ResponseWriter, r *http.Request) {
 			TestOrder: form.TestOrder, RecordDate: recordDate, FormRevision: form.Revision,
 		})
 		if err != nil {
-			abort = func() { serverError(w, "insert error", err) }
-			return errTxAbort
+			return serverErr("insert error", err)
 		}
 
 		// Freeze the record from the start: materialize a snapshot row per applicable step (#487).
@@ -203,17 +199,12 @@ func (h *Handler) CreateRecord(w http.ResponseWriter, r *http.Request) {
 			InstrumentType: instrumentType, RecordDate: &recordDate, TestOrder: form.TestOrder,
 		}
 		if err := h.materializeRecordSteps(r.Context(), svc, &rec, &form); err != nil {
-			abort = func() { serverError(w, "materialize error", err) }
-			return errTxAbort
+			return serverErr("materialize error", err)
 		}
 
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			serverError(w, "commit error", err)
-		}
+		fail(w, r, err, "commit error")
 		return
 	}
 
@@ -261,7 +252,6 @@ func (h *Handler) DuplicateRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var abort func()
 	var newID int
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 		svc := records.New(tx)
@@ -272,25 +262,18 @@ func (h *Handler) DuplicateRecord(w http.ResponseWriter, r *http.Request) {
 		var err error
 		newID, err = svc.DuplicateRecord(r.Context(), recordID)
 		if errors.Is(err, sql.ErrNoRows) {
-			abort = func() { http.NotFound(w, r) }
-			return errTxAbort
+			return &statusErr{Code: http.StatusNotFound, Msg: "404 page not found"}
 		}
 		if err != nil {
-			abort = func() { serverError(w, "insert error", err) }
-			return errTxAbort
+			return serverErr("insert error", err)
 		}
 		if err := svc.CopyResults(r.Context(), recordID, newID); err != nil {
-			abort = func() { serverError(w, "insert error", err) }
-			return errTxAbort
+			return serverErr("insert error", err)
 		}
 
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			serverError(w, "commit error", err)
-		}
+		fail(w, r, err, "commit error")
 		return
 	}
 
