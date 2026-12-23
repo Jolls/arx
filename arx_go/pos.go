@@ -889,7 +889,7 @@ func (h *Handler) POPrint(w http.ResponseWriter, r *http.Request) {
 		"PO": po, "POItems": items, "LineTotal": lineTotal,
 		"SupplierCode": su.SupplierCode, "TestMode": h.cfg().TestMode,
 		"POFolderPath": folderPath, "IsRFQ": po.Status == "rfq",
-		"CompanyLogo": h.companyLogoURL(),
+		"CompanyLogo": h.companyLogoURL(), "PageSession": h.pageSession(w, r),
 	})
 }
 

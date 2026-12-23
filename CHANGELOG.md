@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.8.205] - 2026-12-23
 ### Changed
 - Posts are protected from other sites by the browser's own `Sec-Fetch-Site` and `Origin` headers (Go's `http.CrossOriginProtection`), so forms and scripts no longer carry a CSRF token ([#648](https://github.com/Jolls/arx/issues/648))
+- A page left open while you sign in as someone else or to another database asks to be reloaded, instead of failing when you save ([#648](https://github.com/Jolls/arx/issues/648))
 ### Fixed
 - A form or upload that is cut off on the way always gets a clear message, and nothing is saved ([#648](https://github.com/Jolls/arx/issues/648))
 

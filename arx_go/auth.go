@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -556,4 +559,25 @@ func (h *Handler) renderLogin(w http.ResponseWriter, data map[string]any) {
 func (h *Handler) session(r *http.Request) *sessions.Session {
 	s, _ := h.store.Get(r, arxbase.SessionCookieName)
 	return s
+}
+
+// pageCookieName holds the current pageSession stamp for stale_page.js, so scripts can read it.
+const pageCookieName = "arx-page"
+
+// pageSession is the stamp of the signed-in user and their database that a page carries, "" when signed
+// out. It also sets the browser's cookie to it. A page whose stamp differs from the cookie was loaded under
+// another user or database, and stale_page.js blocks it (#648).
+func (h *Handler) pageSession(w http.ResponseWriter, r *http.Request) string {
+	u := h.currentUser(r)
+	if u == nil {
+		return ""
+	}
+	target, _ := h.session(r).Values["db_target"].(string)
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d|%s", u.ID, target))
+	stamp := hex.EncodeToString(sum[:8])
+	if c, err := r.Cookie(pageCookieName); err != nil || c.Value != stamp {
+		http.SetCookie(w, &http.Cookie{Name: pageCookieName, Value: stamp, Path: "/",
+			MaxAge: h.store.Options.MaxAge, SameSite: http.SameSiteLaxMode})
+	}
+	return stamp
 }

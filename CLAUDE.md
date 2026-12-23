@@ -109,7 +109,7 @@ JS convention (#516, details in `docs/conventions.md#frontend-javascript-516`):
 - Typeaheads use `data-typeahead` plus the `typeahead:select` event (`static/shared/typeahead.js`).
 
 ## Auth/middleware
-`RequireAuth` redirects all app routes to /settings when h.db==nil. Settings + /static/* always accessible. The session is the gorilla cookie `arx-session`. CSRF: `refuseCrossOrigin` (Go's `http.CrossOriginProtection`, #648) checks every POST by its headers, so forms and scripts carry no token. `parsePostBody` parses every POST's form before the handler and refuses one that is cut off or too large.
+`RequireAuth` redirects all app routes to /settings when h.db==nil. Settings + /static/* always accessible. The session is the gorilla cookie `arx-session`. CSRF: `refuseCrossOrigin` (Go's `http.CrossOriginProtection`, #648) checks every POST by its headers, so forms and scripts carry no token. `parsePostBody` parses every POST's form before the handler and refuses one that is cut off or too large. `stale_page.js` blocks a page loaded under another user or database (`pageSession`); a standalone page that posts must include it.
 Latency principle (#290): DB is remote (~80 ms RTT to Azure), so optimize round trips on GET/HEAD (display) first; POST/PUT/PATCH/DELETE may pay an extra round trip for freshness. Session-user cache (`cachedUserByID`, 60 s TTL, per-process): expired entry is served stale + refreshed in background on GET/HEAD only; mutating requests always look the user up synchronously so writes never use stale permissions. Preserve that split in any auth/cache change.
 
 ## Plans

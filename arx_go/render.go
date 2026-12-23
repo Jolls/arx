@@ -40,6 +40,7 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, da
 	data["TestMode"] = s.cfg.TestMode
 	data["CurrentUser"] = h.currentUser(r)
 	data["UserLoc"] = h.userLocation(r)
+	data["PageSession"] = h.pageSession(w, r)
 	data["CompanyLogo"] = h.companyLogoURL()
 	data["AccentThemeClass"] = h.accentThemeClass(r)
 	data["Title"] = "Arx Parts Master"

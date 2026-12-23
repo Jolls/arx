@@ -24,7 +24,8 @@
     }
   </style>
 </head>
-<body>
+<body data-session="{{.PageSession}}">
+<script src="/static/shared/stale_page.js"></script>
 
 <div class="print-btn">
   <button data-print-po data-po-number="{{.PO.Number}}" data-folder="{{.POFolderPath}}">&#9113; Print / Save PDF</button>
