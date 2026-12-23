@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -75,15 +76,15 @@ func TestIntegration_BulkOrderOptions_NilAndUnknownSupplier(t *testing.T) {
 // The #264 call sites must read only what they need: no ~40-column part select per PO line,
 // no price/EXISTS subquery for the BOM editor, no contact join for a supplier code, no
 // thumbnail/below-min columns for the parts CSV.
-func TestIntegration_SlimQueries_ResolvePolRev(t *testing.T) {
+func TestIntegration_SlimQueries_LineRevision(t *testing.T) {
 	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
-	stmts := captureSQL(t, h, func() { h.resolvePolRev(getReq("/po/x"), h.parts(), "", &f.P1) })
+	stmts := captureSQL(t, h, func() { h.purchasing().LineRevision(context.Background(), "", &f.P1) })
 	if len(stmts) != 1 {
-		t.Fatalf("resolvePolRev ran %d statements, want 1", len(stmts))
+		t.Fatalf("LineRevision ran %d statements, want 1", len(stmts))
 	}
-	assertNoSQLContaining(t, "resolvePolRev", stmts, "JOIN uom")
+	assertNoSQLContaining(t, "LineRevision", stmts, "JOIN uom")
 }
 
 func TestIntegration_SlimQueries_PartBOMEdit(t *testing.T) {

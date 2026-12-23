@@ -666,17 +666,6 @@ func (q *Queries) GetPartPrice(ctx context.Context, arg GetPartPriceParams) (Get
 	return i, err
 }
 
-const getPartRevision = `-- name: GetPartRevision :one
-SELECT revision::text AS revision FROM part WHERE id = $1
-`
-
-func (q *Queries) GetPartRevision(ctx context.Context, id int) (string, error) {
-	row := q.db.QueryRowContext(ctx, getPartRevision, id)
-	var revision string
-	err := row.Scan(&revision)
-	return revision, err
-}
-
 const getPartRollup = `-- name: GetPartRollup :one
 SELECT COALESCE(last_rollup_cost, 0) AS last_rollup_cost, last_rollup_at FROM part WHERE id = $1
 `

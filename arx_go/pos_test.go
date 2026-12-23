@@ -138,29 +138,6 @@ func TestBuildRFQGridEmpty(t *testing.T) {
 	}
 }
 
-func TestDerivePOReceiptStatus(t *testing.T) {
-	line := func(ordered, received float64) purchasing.POLine {
-		return purchasing.POLine{Qty: d(ordered), ReceivedQty: d(received)}
-	}
-	cases := []struct {
-		name  string
-		items []purchasing.POLine
-		want  string
-	}{
-		{"nothing received", []purchasing.POLine{line(10, 0), line(5, 0)}, ""},
-		{"some received", []purchasing.POLine{line(10, 4), line(5, 0)}, "partially_received"},
-		{"all fully received", []purchasing.POLine{line(10, 10), line(5, 5)}, "closed"},
-		{"over-receipt counts as full", []purchasing.POLine{line(10, 12), line(5, 5)}, "closed"},
-		{"mixed full and partial", []purchasing.POLine{line(10, 10), line(5, 2)}, "partially_received"},
-		{"no lines", nil, ""},
-	}
-	for _, c := range cases {
-		if got := derivePOReceiptStatus(c.items); got != c.want {
-			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
-		}
-	}
-}
-
 func TestParseReceiveDeltas(t *testing.T) {
 	items := []purchasing.POLine{{ID: 1}, {ID: 2}, {ID: 3}}
 

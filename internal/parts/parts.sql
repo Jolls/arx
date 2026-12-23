@@ -210,9 +210,6 @@ LEFT JOIN price pr ON pr.id = p.price_id
 LEFT JOIN company pc ON pc.id = pr.supplier_id
 WHERE p.id = $1;
 
--- name: GetPartRevision :one
-SELECT revision::text AS revision FROM part WHERE id = $1;
-
 -- name: CreatePart :one
 -- A blank category is stored as NULL (uncategorized).
 INSERT INTO part (part_number, revision, description, detail, category,
