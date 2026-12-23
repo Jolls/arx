@@ -22,7 +22,7 @@ func (h *Handler) execContext(ctx context.Context, query string, args ...any) (s
 
 // hiddenSummary formats the pool events for the [PROFILE] log line.
 func (s *sqlStats) hiddenSummary() string {
-	return fmt.Sprintf("%d opens, %d prepares, %d pings", s.opens, s.prepares, s.pings)
+	return fmt.Sprintf("%d opens, %d pings", s.opens, s.pings)
 }
 
 // withStats puts a fresh sqlStats on ctx, as profileRequest does in debug mode.

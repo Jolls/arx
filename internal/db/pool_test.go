@@ -69,7 +69,7 @@ func captureEvents(t *testing.T) (events *[]Event, ctxs *[]context.Context) {
 	return events, ctxs
 }
 
-func TestEventTracer_ReportsConnectAndPrepare(t *testing.T) {
+func TestEventTracer_ReportsConnect(t *testing.T) {
 	events, ctxs := captureEvents(t)
 	ctx := context.WithValue(context.Background(), ctxKey{}, "req")
 	tr := eventTracer{}
@@ -77,17 +77,11 @@ func TestEventTracer_ReportsConnectAndPrepare(t *testing.T) {
 	if got := tr.TraceConnectStart(ctx, pgx.TraceConnectStartData{}); got != ctx {
 		t.Error("TraceConnectStart must return the ctx it was given")
 	}
-	tr.TracePrepareEnd(ctx, nil, pgx.TracePrepareEndData{AlreadyPrepared: false})
-	tr.TracePrepareEnd(ctx, nil, pgx.TracePrepareEndData{AlreadyPrepared: true})
-
-	want := []Event{EventConnect, EventPrepare}
-	if len(*events) != len(want) || (*events)[0] != want[0] || (*events)[1] != want[1] {
+	if want := []Event{EventConnect}; !slices.Equal(*events, want) {
 		t.Fatalf("events = %v, want %v", *events, want)
 	}
-	for _, c := range *ctxs {
-		if c.Value(ctxKey{}) != "req" {
-			t.Error("observer did not receive the originating ctx")
-		}
+	if (*ctxs)[0].Value(ctxKey{}) != "req" {
+		t.Error("observer did not receive the originating ctx")
 	}
 }
 

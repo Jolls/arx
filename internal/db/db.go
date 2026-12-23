@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -47,14 +48,51 @@ func OpenReadOnly(dsn string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := pgx.ParseConfig(roDSN)
+	cfg, err := connConfig(roDSN)
+	if err != nil {
+		return nil, err
+	}
+	database := stdlib.OpenDB(*cfg, stdlib.OptionAfterConnect(sendTimesWithOffset))
+	database.SetMaxOpenConns(2)
+	return database, nil
+}
+
+// connConfig is dsn's connection config for both pools. QueryExecModeExec sends each query in one round
+// trip; pgx's default first prepares it, once per connection (#645).
+func connConfig(dsn string) (*pgx.ConnConfig, error) {
+	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open: %w", err)
 	}
 	cfg.Tracer = eventTracer{}
-	database := stdlib.OpenDB(*cfg)
-	database.SetMaxOpenConns(2)
-	return database, nil
+	cfg.DefaultQueryExecMode = pgx.QueryExecModeExec
+	return cfg, nil
+}
+
+// sendTimesWithOffset makes conn send a time.Time as its own clock and offset. In QueryExecModeExec pgx
+// doesn't know the parameter's type and converts to UTC, so 17:00 in Los Angeles would be stored in a DATE
+// as the next day. Postgres reads the text sent here correctly as each type: DATE and TIMESTAMP ignore the
+// offset, TIMESTAMPTZ applies it.
+func sendTimesWithOffset(_ context.Context, conn *pgx.Conn) error {
+	m := conn.TypeMap()
+	m.RegisterType(&pgtype.Type{Name: "timestamptz", OID: pgtype.TimestamptzOID, Codec: offsetTimeCodec{&pgtype.TimestamptzCodec{}}})
+	m.RegisterDefaultPgType(time.Time{}, "timestamptz")
+	return nil
+}
+
+type offsetTimeCodec struct{ *pgtype.TimestamptzCodec }
+
+func (c offsetTimeCodec) PlanEncode(m *pgtype.Map, oid uint32, format int16, value any) pgtype.EncodePlan {
+	if _, ok := value.(time.Time); ok && format == pgtype.TextFormatCode {
+		return offsetTimePlan{}
+	}
+	return c.TimestamptzCodec.PlanEncode(m, oid, format, value)
+}
+
+type offsetTimePlan struct{}
+
+func (offsetTimePlan) Encode(value any, buf []byte) ([]byte, error) {
+	return value.(time.Time).AppendFormat(buf, "2006-01-02 15:04:05.999999Z07:00:00"), nil
 }
 
 const (
@@ -69,7 +107,6 @@ type Event int
 
 const (
 	EventConnect Event = iota + 1 // new connection opened
-	EventPrepare                  // statement prepared on a connection (first use of that SQL there)
 	EventPing                     // idle liveness ping before reusing a connection
 )
 
@@ -103,8 +140,7 @@ var queryObserver atomic.Pointer[QueryObserver]
 
 type queryEndKey struct{}
 
-// eventTracer reports statements, connection opens and statement preparations; pings come from
-// shouldPing.
+// eventTracer reports statements and connection opens; pings come from shouldPing.
 type eventTracer struct{}
 
 func (eventTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
@@ -133,14 +169,6 @@ func (eventTracer) TraceConnectStart(ctx context.Context, _ pgx.TraceConnectStar
 	return ctx
 }
 func (eventTracer) TraceConnectEnd(context.Context, pgx.TraceConnectEndData) {}
-func (eventTracer) TracePrepareStart(ctx context.Context, _ *pgx.Conn, _ pgx.TracePrepareStartData) context.Context {
-	return ctx
-}
-func (eventTracer) TracePrepareEnd(ctx context.Context, _ *pgx.Conn, d pgx.TracePrepareEndData) {
-	if !d.AlreadyPrepared {
-		notify(ctx, EventPrepare)
-	}
-}
 
 // shouldPing replaces pgx's default of pinging any connection idle over 1 s, which
 // costs a round trip on nearly every page (#426). A connection that dies inside the
@@ -155,12 +183,11 @@ func shouldPing(ctx context.Context, p stdlib.ShouldPingParams) bool {
 
 // openPool builds the main pool for dsn without connecting.
 func openPool(dsn string) (*sql.DB, error) {
-	cfg, err := pgx.ParseConfig(dsn)
+	cfg, err := connConfig(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("open: %w", err)
+		return nil, err
 	}
-	cfg.Tracer = eventTracer{}
-	database := stdlib.OpenDB(*cfg, stdlib.OptionShouldPing(shouldPing))
+	database := stdlib.OpenDB(*cfg, stdlib.OptionShouldPing(shouldPing), stdlib.OptionAfterConnect(sendTimesWithOffset))
 	database.SetMaxOpenConns(maxPoolConns)
 	database.SetMaxIdleConns(maxPoolConns)
 	database.SetConnMaxIdleTime(connMaxIdleTime)
