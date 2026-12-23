@@ -421,7 +421,7 @@ func TestSaveSessionUser_StampsEpoch(t *testing.T) {
 	h := testHandler()
 	req := httptest.NewRequest(http.MethodPost, "/login", nil)
 	rec := httptest.NewRecorder()
-	h.saveSessionUser(rec, req, &User{ID: 7, SessionEpoch: 3})
+	h.saveSessionUser(rec, req, &User{ID: 7, SessionEpoch: 3}, "")
 
 	got, ok := sessionValues(h, rec.Result().Cookies())["session_epoch"].(int)
 	if !ok || got != 3 {

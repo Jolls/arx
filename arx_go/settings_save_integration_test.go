@@ -60,6 +60,7 @@ func isolatedIntegrationSettingsHandler(t *testing.T) *Handler {
 		t.Fatalf("initial db.Connect: %v", err)
 	}
 	h := New(database, cfg, templatesFS, nil)
+	h.update(func(s *runtimeState) { s.conn = newDBConn(database, dsn) })
 	if err := h.loadTemplates(); err != nil {
 		panic(err)
 	}

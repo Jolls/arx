@@ -1048,6 +1048,31 @@ func TestIntegration_LoginPost_StampsSessionEpoch(t *testing.T) {
 	}
 }
 
+// A login still running when the database is switched doesn't carry over to the new one (#621).
+func TestIntegration_LoginPost_DatabaseSwitchedMeanwhile(t *testing.T) {
+	h := liveHandler(t)
+	id := seedUser(t, h, context.Background(), "itest-switch-login-", "pw-switch")
+	username := userField[string](t, h, "username", id)
+	defer withSlowQueries(t, h, 300*time.Millisecond)()
+
+	timer := time.AfterFunc(100*time.Millisecond, func() {
+		h.update(func(s *runtimeState) { s.conn = &dbConn{db: s.conn.db, target: "other"} })
+	})
+	defer timer.Stop()
+	cookies := loginCookies(t, h, username, "pw-switch")
+
+	req := httptest.NewRequest(http.MethodGet, "/parts", nil)
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	if h.dbTarget() != "other" {
+		t.Fatal("the database was not switched during the login")
+	}
+	if _, u := h.withUser(httptest.NewRecorder(), req); u != nil {
+		t.Errorf("user = %+v, want nil", u)
+	}
+}
+
 func TestIntegration_ResetPassword_EndsOtherSession(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
