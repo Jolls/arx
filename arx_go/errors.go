@@ -62,3 +62,13 @@ func fail(w http.ResponseWriter, r *http.Request, err error, fallback string) {
 		serverError(w, fallback, err)
 	}
 }
+
+// failPage is fail for a handler that answers with the error page: a *statusErr shows its own text,
+// anything else (BEGIN/COMMIT) "<fallback>: <err>". The page is a 200, so statusErr.Code isn't sent.
+func (h *Handler) failPage(w http.ResponseWriter, r *http.Request, err error, fallback string) {
+	var se *statusErr
+	if !errors.As(err, &se) {
+		err = pageErr(fallback, err)
+	}
+	h.renderError(w, r, err.Error())
+}

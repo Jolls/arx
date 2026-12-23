@@ -175,7 +175,6 @@ func (h *Handler) CreateForm(w http.ResponseWriter, r *http.Request) {
 
 	sourceID, _ := strconv.Atoi(r.FormValue("source_id")) // 0 = blank form
 
-	var abort func()
 	var newID int
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 		svc := records.New(tx)
@@ -184,24 +183,18 @@ func (h *Handler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		var err error
 		newID, err = svc.InsertForm(r.Context(), pnid, sourceID)
 		if err != nil {
-			abort = func() { serverError(w, "create error", err) }
-			return errTxAbort
+			return serverErr("create error", err)
 		}
 
 		if sourceID > 0 {
 			if err := h.copyFormSteps(r.Context(), svc, sourceID, newID); err != nil {
-				abort = func() { serverError(w, "copy error", err) }
-				return errTxAbort
+				return serverErr("copy error", err)
 			}
 		}
 
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			serverError(w, "commit error", err)
-		}
+		fail(w, r, err, "commit error")
 		return
 	}
 
@@ -265,7 +258,6 @@ func (h *Handler) CreateDuplicate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var abort func()
 	var newFormID int
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 		svc := records.New(tx)
@@ -274,22 +266,16 @@ func (h *Handler) CreateDuplicate(w http.ResponseWriter, r *http.Request) {
 		var err error
 		newFormID, err = svc.InsertForm(r.Context(), pnid, sourceID)
 		if err != nil {
-			abort = func() { serverError(w, "insert error", err) }
-			return errTxAbort
+			return serverErr("insert error", err)
 		}
 
 		if err := h.copyFormSteps(r.Context(), svc, sourceID, newFormID); err != nil {
-			abort = func() { serverError(w, "copy error", err) }
-			return errTxAbort
+			return serverErr("copy error", err)
 		}
 
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			serverError(w, "commit error", err)
-		}
+		fail(w, r, err, "commit error")
 		return
 	}
 
