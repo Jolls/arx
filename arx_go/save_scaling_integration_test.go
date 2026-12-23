@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -58,7 +59,7 @@ func TestIntegration_SavesIndependentOfRowCount(t *testing.T) {
 }
 
 func saveCases() []saveCase {
-	return recordSaveCases()
+	return slices.Concat(recordSaveCases(), lineSaveCases())
 }
 
 func saveText(t *testing.T, h *Handler, q string, args ...any) string {
@@ -276,3 +277,155 @@ func recordSaveCases() []saveCase {
 		},
 	}
 }
+
+// saveParts creates n parts with revision "C"; pns are their numbers in id order.
+func saveParts(t *testing.T, h *Handler, n int) (ids []int, pns []string) {
+	t.Helper()
+	base := smokeUniq("ITEST-SAVE")
+	t.Cleanup(func() { smokeExec(context.Background(), h, `DELETE FROM part WHERE part_number LIKE $1`, base+"%") })
+	for k := range n {
+		pns = append(pns, fmt.Sprintf("%s-%d", base, k))
+		ids = append(ids, seedPartRow(t, h, context.Background(), partSeed{pns[k], map[string]any{"category": "BUY", "revision": "C"}}))
+	}
+	return ids, pns
+}
+
+// saveBOM creates an assembly with n lines of qty 1..n.
+func saveBOM(t *testing.T, h *Handler, n int) (parent int, lineIDs, components []int, pns []string) {
+	t.Helper()
+	components, pns = saveParts(t, h, n)
+	parents, _ := saveParts(t, h, 1)
+	parent = parents[0]
+	scaleExec(t, h, `UPDATE part SET category='ASM' WHERE id=$1`, parent)
+	t.Cleanup(func() { smokeExec(context.Background(), h, `DELETE FROM bom WHERE parent_part_id=$1`, parent) })
+	for i, c := range components {
+		lineIDs = append(lineIDs, scaleScan(t, h, `INSERT INTO bom (parent_part_id, component_part_id, line_number, qty) VALUES ($1,$2,$3::int,$3::int) RETURNING id`,
+			parent, c, i+1))
+	}
+	return parent, lineIDs, components, pns
+}
+
+// saveSupplier is a seeded supplier's id.
+func saveSupplier(t *testing.T, h *Handler) string {
+	t.Helper()
+	return saveText(t, h, `SELECT MIN(id)::text FROM company WHERE is_supplier`)
+}
+
+// setPOLine sets the fields of one PO form row, with a blank revision.
+func setPOLine(vals url.Values, name string, line, partID int, pn, qty string) {
+	for f, v := range map[string]string{"POLItem": strconv.Itoa(line), "POLPNPartNumber": pn, "POLRev": "", "POLDesc": "d " + pn,
+		"POLQty": qty, "POLCost": "1.5", "VendorPN": "V-" + pn, "POLPNID": strconv.Itoa(partID)} {
+		vals.Set(name+"["+f+"]", v)
+	}
+}
+
+func lineSaveCases() []saveCase {
+	type checkFunc = func(*testing.T, *httptest.ResponseRecorder)
+	return []saveCase{
+		{
+			// n lines changed, n deleted, n added.
+			name: "save BOM", pattern: "/part/{id}/bom", handler: func(h *Handler) http.HandlerFunc { return h.PartBOMSave },
+			setup: func(t *testing.T, h *Handler, n int) (string, url.Values, checkFunc) {
+				parent, lineIDs, comps, pns := saveBOM(t, h, 2*n)
+				vals := url.Values{}
+				var want []string
+				for i, id := range lineIDs[:n] {
+					name := fmt.Sprintf("pl[%d]", id)
+					vals.Set(name+"[PLItem]", strconv.Itoa(100+i))
+					vals.Set(name+"[PLQty]", "2.5")
+					vals.Set(name+"[PLPNID]", strconv.Itoa(comps[i]))
+					want = append(want, fmt.Sprintf("%d:%d:2.50000", 100+i, comps[i]))
+				}
+				for _, id := range lineIDs[n:] {
+					vals.Add("delete_pl[]", strconv.Itoa(id))
+				}
+				for i := range n { // the part number is typed, not picked
+					name := fmt.Sprintf("new_pl[%d]", i)
+					vals.Set(name+"[PLItem]", "7")
+					vals.Set(name+"[PLQty]", strconv.Itoa(i+1))
+					vals.Set(name+"[PLPartNumber]", pns[n+i])
+					want = append(want, fmt.Sprintf("7:%d:%d.00000", comps[n+i], i+1))
+				}
+				_, otherLines, _, _ := saveBOM(t, h, 1) // another part's line is left alone
+				vals.Add("delete_pl[]", strconv.Itoa(otherLines[0]))
+				return fmt.Sprintf("/part/%d/bom", parent), vals, func(t *testing.T, rec *httptest.ResponseRecorder) {
+					wantRedirect(t, rec)
+					got := saveText(t, h, `SELECT string_agg(line_number || ':' || component_part_id || ':' || qty, ',' ORDER BY id) FROM bom WHERE parent_part_id=$1`, parent)
+					if got != strings.Join(want, ",") {
+						t.Errorf("BOM by id = %s\nwant %v", got, want)
+					}
+					if scaleScan(t, h, `SELECT COUNT(*)::int FROM bom WHERE id=$1`, otherLines[0]) != 1 {
+						t.Error("another part's BOM line was deleted")
+					}
+				}
+			},
+		},
+		{
+			name: "BOM paste preview", pattern: "/part/{id}/bom/preview", handler: func(h *Handler) http.HandlerFunc { return h.PartBOMPastePreview },
+			setup: func(t *testing.T, h *Handler, n int) (string, url.Values, checkFunc) {
+				parent, _, _, pns := saveBOM(t, h, n)
+				paste := strings.Join(pns, "\t99\n") + "\t99\nNO-SUCH-PART\t1"
+				return fmt.Sprintf("/part/%d/bom/preview", parent), url.Values{"paste_text": {paste}}, func(t *testing.T, rec *httptest.ResponseRecorder) {
+					if got := strings.Count(rec.Body.String(), `data-status="update"`); rec.Code != http.StatusOK || got != n {
+						t.Errorf("status %d with %d update rows, want 200 with %d", rec.Code, got, n)
+					}
+				}
+			},
+		},
+		{
+			name: "create PO", pattern: "/pos", handler: func(h *Handler) http.HandlerFunc { return h.POCreate },
+			setup: func(t *testing.T, h *Handler, n int) (string, url.Values, checkFunc) {
+				ids, pns := saveParts(t, h, n)
+				vals := url.Values{"supplier_id": {saveSupplier(t, h)}, "tax1": {"0.25"}}
+				var want []string
+				for i := range n { // line numbers run against the row order
+					setPOLine(vals, fmt.Sprintf("new_pol[%d]", i), n-i, ids[i], pns[i], "2")
+					want = append(want, fmt.Sprintf("%d:%s:C:d %s:2.00:1.50000000:V-%s:%d", n-i, pns[i], pns[i], pns[i], ids[i]))
+				}
+				return "/pos", vals, func(t *testing.T, rec *httptest.ResponseRecorder) {
+					wantRedirect(t, rec)
+					_, id := createdPONumberFromLocation(t, h, rec)
+					t.Cleanup(func() { cleanupPO(context.Background(), h, id) })
+					if got := saveText(t, h, savedPOLines, id); got != strings.Join(want, ",") {
+						t.Errorf("lines by id = %s\nwant %v", got, want)
+					}
+					if got := saveText(t, h, `SELECT (total_cost = 0.25 + 3 * $2::int)::text FROM purchase_order WHERE id=$1`, id, n); got != "true" {
+						t.Error("PO total isn't the lines plus tax")
+					}
+				}
+			},
+		},
+		{
+			// n lines changed, n deleted, n added.
+			name: "save PO", pattern: "/po/{id}", handler: func(h *Handler) http.HandlerFunc { return h.POUpdate },
+			setup: func(t *testing.T, h *Handler, n int) (string, url.Values, checkFunc) {
+				ids, pns := saveParts(t, h, 1)
+				number, poID := createPO(t, h, "", url.Values{"supplier_id": {saveSupplier(t, h)}})
+				vals := url.Values{"supplier_id": {saveSupplier(t, h)}}
+				var want []string
+				for i := range 2 * n {
+					id := scaleScan(t, h, `INSERT INTO po_line (po_id, line_number, qty) VALUES ($1,$2,1) RETURNING id`, poID, i+1)
+					if i >= n {
+						vals.Add("delete_pol[]", strconv.Itoa(id))
+						continue
+					}
+					setPOLine(vals, fmt.Sprintf("pol[%d]", id), 100+i, ids[0], pns[0], "3")
+					want = append(want, fmt.Sprintf("%d:%s:C:d %s:3.00:1.50000000:V-%s:%d", 100+i, pns[0], pns[0], pns[0], ids[0]))
+				}
+				for i := range n {
+					setPOLine(vals, fmt.Sprintf("new_pol[%d]", i), 200+i, ids[0], pns[0], "4")
+					want = append(want, fmt.Sprintf("%d:%s:C:d %s:4.00:1.50000000:V-%s:%d", 200+i, pns[0], pns[0], pns[0], ids[0]))
+				}
+				return "/po/" + number, vals, func(t *testing.T, rec *httptest.ResponseRecorder) {
+					wantRedirect(t, rec)
+					if got := saveText(t, h, savedPOLines, poID); got != strings.Join(want, ",") {
+						t.Errorf("lines by id = %s\nwant %v", got, want)
+					}
+				}
+			},
+		},
+	}
+}
+
+const savedPOLines = `SELECT string_agg(line_number || ':' || part_number_snapshot || ':' || revision_snapshot || ':' || description
+	|| ':' || qty || ':' || unit_cost || ':' || vendor_part_number || ':' || part_id, ',' ORDER BY id) FROM po_line WHERE po_id=$1`

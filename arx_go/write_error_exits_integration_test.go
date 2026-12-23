@@ -65,12 +65,12 @@ func TestIntegration_WriteHandlerErrorExits(t *testing.T) {
 	}{
 		{"POCreate", h.POCreate, poForm(url.Values{"rfq": {"1"}}), nil, true, []exit{
 			{"BEGIN", "Error saving PO"}, {"CreatePO", "Error creating PO"}, {"CreatePOStatusEvent", "Error recording PO status"},
-			{"SetRFQGroup", "Error setting RFQ group"}, {"CreatePOLine", "Error adding PO line"}, {"SetPOTotal", "Error updating PO total"}}},
+			{"SetRFQGroup", "Error setting RFQ group"}, {"InsertPOLines", "Error adding PO line"}, {"SetPOTotal", "Error updating PO total"}}},
 		{"POUpdate", h.POUpdate, poForm(url.Values{
 			"delete_pol[]": {strconv.Itoa(draftLines[1])}, "pol[" + strconv.Itoa(draftLines[0]) + "][POLQty]": {"3"}}),
 			[]string{"id", draftPO}, true, []exit{
-				{"BEGIN", "Error saving PO"}, {"LockPOState", "Error loading PO"}, {"DeletePOLine", "Error deleting PO line"},
-				{"UpdatePOLine", "Error updating PO line"}, {"CreatePOLine", "Error adding PO line"}, {"SumPOLines", "Error recalculating PO total"},
+				{"BEGIN", "Error saving PO"}, {"LockPOState", "Error loading PO"}, {"DeletePOLines", "Error deleting PO line"},
+				{"UpdatePOLines", "Error updating PO line"}, {"InsertPOLines", "Error adding PO line"}, {"SumPOLines", "Error recalculating PO total"},
 				{"UpdatePOHeader", "Error saving PO"}, {"SetPOApproval", "Error resetting approval"}}},
 		{"POStatusTransition", h.POStatusTransition, url.Values{"target": {"open"}}, []string{"id", draftPO}, true, []exit{
 			{"BEGIN", "Error saving status"}, {"LockPOState", "Error loading PO"}, {"SetPOStatus", "Error updating PO status"}}},

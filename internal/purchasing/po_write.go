@@ -30,8 +30,8 @@ func (s *Service) CreatePOWithLines(ctx context.Context, po PO, lines []POLine, 
 			return fmt.Errorf("setting RFQ group: %w", err)
 		}
 	}
-	if err := s.addPOLines(ctx, id, lines); err != nil {
-		return err
+	if err := s.InsertPOLines(ctx, id, lines); err != nil {
+		return fmt.Errorf("adding PO line: %w", err)
 	}
 	var lineSum decimal.Decimal
 	for _, l := range lines {
@@ -56,19 +56,14 @@ type POEdit struct {
 // (#267). Status and is_active are left alone: they change only through ChangeStatus. st must come
 // from LockPOState on the same transaction, so the approval can't go stale (#261).
 func (s *Service) UpdatePOWithLines(ctx context.Context, st POState, in POEdit, actor string) error {
-	for _, id := range in.Delete {
-		if err := s.DeletePOLine(ctx, st.ID, id); err != nil {
-			return fmt.Errorf("deleting PO line: %w", err)
-		}
+	if err := s.DeletePOLines(ctx, st.ID, in.Delete); err != nil {
+		return fmt.Errorf("deleting PO line: %w", err)
 	}
-	for _, l := range in.Update {
-		l.RevisionSnapshot = s.LineRevision(ctx, l.RevisionSnapshot, l.PartID)
-		if err := s.UpdatePOLine(ctx, st.ID, l); err != nil {
-			return fmt.Errorf("updating PO line: %w", err)
-		}
+	if err := s.UpdatePOLines(ctx, st.ID, in.Update); err != nil {
+		return fmt.Errorf("updating PO line: %w", err)
 	}
-	if err := s.addPOLines(ctx, st.ID, in.Add); err != nil {
-		return err
+	if err := s.InsertPOLines(ctx, st.ID, in.Add); err != nil {
+		return fmt.Errorf("adding PO line: %w", err)
 	}
 	// Read inside the transaction, so the sum sees the line changes above.
 	lineSum, err := s.SumPOLines(ctx, st.ID)
@@ -84,26 +79,6 @@ func (s *Service) UpdatePOWithLines(ctx context.Context, st POState, in POEdit, 
 		}
 	}
 	return nil
-}
-
-func (s *Service) addPOLines(ctx context.Context, poID int, lines []POLine) error {
-	for _, l := range lines {
-		l.RevisionSnapshot = s.LineRevision(ctx, l.RevisionSnapshot, l.PartID)
-		if err := s.CreatePOLine(ctx, poID, l); err != nil {
-			return fmt.Errorf("adding PO line: %w", err)
-		}
-	}
-	return nil
-}
-
-// LineRevision returns the revision to store on a PO line: rev if given, else the current revision
-// of partID, so a save always captures the snapshot. "" without a part or for an unknown one.
-func (s *Service) LineRevision(ctx context.Context, rev string, partID *int) string {
-	if rev != "" || partID == nil {
-		return rev
-	}
-	rev, _ = s.q.GetPartRevision(ctx, *partID) // unknown part → ""
-	return rev
 }
 
 // poTotal is the PO total: the line sum plus tax, shipping and misc (nil reads as 0).

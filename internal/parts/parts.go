@@ -13,8 +13,8 @@ package parts
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -182,8 +182,8 @@ type Part struct {
 
 // BOMLine is a bom line plus its component's part data; NULL text reads as "",
 // NULL costs and counts as 0. PreferredPrice is the component's lowest active
-// price from its default supplier, 0 when it has none. It is also the
-// update/create input, which writes LineNumber, Qty and ComponentPartID.
+// price from its default supplier, 0 when it has none. It is also BOMEdit's
+// line.
 type BOMLine struct {
 	ID              int
 	LineNumber      int
@@ -715,11 +715,11 @@ func (s *Service) PartsByNumber(ctx context.Context, partNumbers []string) (map[
 	if len(partNumbers) == 0 {
 		return nil, nil
 	}
-	b, err := json.Marshal(partNumbers)
+	arg, err := db.JSONRows(partNumbers)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListPartsByNumber(ctx, string(b))
+	rows, err := s.q.ListPartsByNumber(ctx, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -737,21 +737,62 @@ func (s *Service) PartByConfigKey(ctx context.Context, key string) (PartRef, err
 	return PartRef{ID: r.ID, PartNumber: r.PartNumber}, err
 }
 
-// DeleteBOMLine deletes line id of parentID; a line of another parent is left alone.
-func (s *Service) DeleteBOMLine(ctx context.Context, id, parentID int) error {
-	return s.q.DeleteBOMLine(ctx, dbq.DeleteBOMLineParams{ID: id, ParentPartID: parentID})
+// BOMEdit is one save of a part's BOM: the lines to delete by id, to update by ID and to add. Only
+// LineNumber, Qty and ComponentPartID are written.
+type BOMEdit struct {
+	Delete []int
+	Update []BOMLine
+	Add    []BOMLine
 }
 
-// UpdateBOMLine rewrites line l.ID of parentID; a line of another parent is left alone.
-func (s *Service) UpdateBOMLine(ctx context.Context, parentID int, l BOMLine) error {
-	return s.q.UpdateBOMLine(ctx, dbq.UpdateBOMLineParams{LineNumber: l.LineNumber, Qty: l.Qty,
-		ComponentPartID: l.ComponentPartID, ID: l.ID, ParentPartID: parentID})
+// SaveBOM writes in to parentID's BOM: deletes, then updates, then inserts (#646). A line of another
+// parent is left alone. Build the service over a tx: the caller owns the commit. Every error names the
+// step that failed, e.g. "updating BOM row: ...".
+func (s *Service) SaveBOM(ctx context.Context, parentID int, in BOMEdit) error {
+	if len(in.Delete) > 0 {
+		ids, err := db.JSONRows(in.Delete)
+		if err == nil {
+			err = s.q.DeleteBOMLines(ctx, dbq.DeleteBOMLinesParams{ParentPartID: parentID, Ids: ids})
+		}
+		if err != nil {
+			return fmt.Errorf("deleting BOM row: %w", err)
+		}
+	}
+	if len(in.Update) > 0 {
+		rows, err := bomRowsJSON(in.Update)
+		if err == nil {
+			err = s.q.UpdateBOMLines(ctx, dbq.UpdateBOMLinesParams{Rows: rows, ParentPartID: parentID})
+		}
+		if err != nil {
+			return fmt.Errorf("updating BOM row: %w", err)
+		}
+	}
+	if len(in.Add) > 0 {
+		rows, err := bomRowsJSON(in.Add)
+		if err == nil {
+			err = s.q.InsertBOMLines(ctx, dbq.InsertBOMLinesParams{ParentPartID: parentID, Rows: rows})
+		}
+		if err != nil {
+			return fmt.Errorf("inserting BOM row: %w", err)
+		}
+	}
+	return nil
 }
 
-// CreateBOMLine adds l to parentID's BOM.
-func (s *Service) CreateBOMLine(ctx context.Context, parentID int, l BOMLine) error {
-	return s.q.CreateBOMLine(ctx, dbq.CreateBOMLineParams{ParentPartID: parentID,
-		ComponentPartID: l.ComponentPartID, LineNumber: l.LineNumber, Qty: l.Qty})
+// bomRowsJSON is lines as the rows argument of UpdateBOMLines and InsertBOMLines.
+func bomRowsJSON(lines []BOMLine) (string, error) {
+	type row struct {
+		Ord             int             `json:"ord"`
+		ID              int             `json:"id"`
+		LineNumber      int             `json:"line_number"`
+		Qty             decimal.Decimal `json:"qty"`
+		ComponentPartID int             `json:"component_part_id"`
+	}
+	rows := make([]row, len(lines))
+	for i, l := range lines {
+		rows[i] = row{i, l.ID, l.LineNumber, l.Qty, l.ComponentPartID}
+	}
+	return db.JSONRows(rows)
 }
 
 // CopyBOM adds every BOM line of srcID to dstID.

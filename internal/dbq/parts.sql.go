@@ -62,28 +62,6 @@ func (q *Queries) CountPartsByCategory(ctx context.Context) ([]CountPartsByCateg
 	return items, nil
 }
 
-const createBOMLine = `-- name: CreateBOMLine :exec
-INSERT INTO bom (parent_part_id, component_part_id, line_number, qty)
-VALUES ($1, $2, $3, $4)
-`
-
-type CreateBOMLineParams struct {
-	ParentPartID    int
-	ComponentPartID int
-	LineNumber      int
-	Qty             decimal.Decimal
-}
-
-func (q *Queries) CreateBOMLine(ctx context.Context, arg CreateBOMLineParams) error {
-	_, err := q.db.ExecContext(ctx, createBOMLine,
-		arg.ParentPartID,
-		arg.ComponentPartID,
-		arg.LineNumber,
-		arg.Qty,
-	)
-	return err
-}
-
 const createImportedAttachment = `-- name: CreateImportedAttachment :exec
 INSERT INTO part_attachment (part_id, file_name, part_revision, category, comment, hash)
 VALUES ($1, $2::text, '', $3::text, $4::text, $5::text)
@@ -295,17 +273,19 @@ func (q *Queries) DeactivatePrices(ctx context.Context, arg DeactivatePricesPara
 	return err
 }
 
-const deleteBOMLine = `-- name: DeleteBOMLine :exec
-DELETE FROM bom WHERE id = $1 AND parent_part_id = $2
+const deleteBOMLines = `-- name: DeleteBOMLines :exec
+DELETE FROM bom WHERE parent_part_id = $1
+  AND id IN (SELECT jsonb_array_elements_text($2::text::jsonb)::int)
 `
 
-type DeleteBOMLineParams struct {
-	ID           int
+type DeleteBOMLinesParams struct {
 	ParentPartID int
+	Ids          string
 }
 
-func (q *Queries) DeleteBOMLine(ctx context.Context, arg DeleteBOMLineParams) error {
-	_, err := q.db.ExecContext(ctx, deleteBOMLine, arg.ID, arg.ParentPartID)
+// ids is a JSON array of numbers.
+func (q *Queries) DeleteBOMLines(ctx context.Context, arg DeleteBOMLinesParams) error {
+	_, err := q.db.ExecContext(ctx, deleteBOMLines, arg.ParentPartID, arg.Ids)
 	return err
 }
 
@@ -839,6 +819,23 @@ func (q *Queries) ImportPrice(ctx context.Context, arg ImportPriceParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const insertBOMLines = `-- name: InsertBOMLines :exec
+INSERT INTO bom (parent_part_id, component_part_id, line_number, qty)
+SELECT $1::int, u.component_part_id, u.line_number, u.qty
+FROM jsonb_to_recordset($2::text::jsonb) AS u(ord int, line_number int, qty numeric, component_part_id int)
+ORDER BY u.ord
+`
+
+type InsertBOMLinesParams struct {
+	ParentPartID int
+	Rows         string
+}
+
+func (q *Queries) InsertBOMLines(ctx context.Context, arg InsertBOMLinesParams) error {
+	_, err := q.db.ExecContext(ctx, insertBOMLines, arg.ParentPartID, arg.Rows)
+	return err
 }
 
 const linkSupplierPN = `-- name: LinkSupplierPN :exec
@@ -2138,27 +2135,19 @@ func (q *Queries) SetPriceActive(ctx context.Context, arg SetPriceActiveParams) 
 	return err
 }
 
-const updateBOMLine = `-- name: UpdateBOMLine :exec
-UPDATE bom SET line_number = $1, qty = $2, component_part_id = $3
-WHERE id = $4 AND parent_part_id = $5
+const updateBOMLines = `-- name: UpdateBOMLines :exec
+UPDATE bom b SET line_number = u.line_number, qty = u.qty, component_part_id = u.component_part_id
+FROM jsonb_to_recordset($2::text::jsonb) AS u(id int, line_number int, qty numeric, component_part_id int)
+WHERE b.id = u.id AND b.parent_part_id = $1
 `
 
-type UpdateBOMLineParams struct {
-	LineNumber      int
-	Qty             decimal.Decimal
-	ComponentPartID int
-	ID              int
-	ParentPartID    int
+type UpdateBOMLinesParams struct {
+	ParentPartID int
+	Rows         string
 }
 
-func (q *Queries) UpdateBOMLine(ctx context.Context, arg UpdateBOMLineParams) error {
-	_, err := q.db.ExecContext(ctx, updateBOMLine,
-		arg.LineNumber,
-		arg.Qty,
-		arg.ComponentPartID,
-		arg.ID,
-		arg.ParentPartID,
-	)
+func (q *Queries) UpdateBOMLines(ctx context.Context, arg UpdateBOMLinesParams) error {
+	_, err := q.db.ExecContext(ctx, updateBOMLines, arg.ParentPartID, arg.Rows)
 	return err
 }
 

@@ -516,27 +516,43 @@ func TestIntegration_POReads_ApplyPODefaults(t *testing.T) {
 	}
 }
 
-// LineRevision: the form value wins; otherwise the part's revision, "" when unknown.
+// A saved line keeps the form's revision; a blank one becomes the part's, "" without a part or for a part
+// that has none.
 func TestIntegration_POReads_LineRevision(t *testing.T) {
 	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
+	ctx := context.Background()
 
-	unknown := 2147483000
-	for _, c := range []struct {
-		form string
-		pnid *int
-		want string
-	}{
-		{"X", &f.P1, "X"},
-		{"", nil, ""},
-		{"", &f.P1, "C"},
-		{"", &f.P2, ""},
-		{"", &unknown, ""},
-	} {
-		if got := h.purchasing().LineRevision(context.Background(), c.form, c.pnid); got != c.want {
-			t.Errorf("LineRevision(%q, %v) = %q, want %q", c.form, c.pnid, got, c.want)
+	const read = `SELECT string_agg('[' || revision_snapshot || ']', '' ORDER BY id) FROM po_line WHERE po_id=$1`
+	lines := func() []purchasing.POLine {
+		return []purchasing.POLine{{LineNumber: 4, RevisionSnapshot: "X", PartID: &f.P1}, {LineNumber: 3},
+			{LineNumber: 2, PartID: &f.P1}, {LineNumber: 1, PartID: &f.P2}}
+	}
+	if err := h.purchasing().InsertPOLines(ctx, f.BareID, lines()); err != nil {
+		t.Fatal(err)
+	}
+	if got := saveText(t, h, read, f.BareID); got != "[X][][C][]" {
+		t.Errorf("inserted revisions = %s, want [X][][C][]", got)
+	}
+
+	rows, err := h.queryContext(ctx, `SELECT id FROM po_line WHERE po_id=$1 ORDER BY id`, f.BareID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	scaleExec(t, h, `UPDATE po_line SET revision_snapshot='old' WHERE po_id=$1`, f.BareID)
+	upd := lines()
+	for i := 0; rows.Next(); i++ {
+		if err := rows.Scan(&upd[i].ID); err != nil {
+			t.Fatal(err)
 		}
+	}
+	if err := h.purchasing().UpdatePOLines(ctx, f.BareID, upd); err != nil {
+		t.Fatal(err)
+	}
+	if got := saveText(t, h, read, f.BareID); got != "[X][][C][]" {
+		t.Errorf("updated revisions = %s, want [X][][C][]", got)
 	}
 }
 
