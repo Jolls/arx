@@ -135,13 +135,26 @@ func TestRecordPages_InCoreSet(t *testing.T) {
 	}
 }
 
-// The records title and script are set only on the records tab.
-func TestRender_NonRecordsTab_NoRecordsScript(t *testing.T) {
-	rec := httptest.NewRecorder()
-	templateHandler(t).render(rec, httptest.NewRequest("GET", "/x", nil), "shared/not_found.html", map[string]any{"ActiveTab": ""})
-	body := rec.Body.String()
-	if !strings.Contains(body, "<title>Arx Parts Master</title>") || strings.Contains(body, "/static/records/app.js") {
-		t.Errorf("non-records page got the records title or script (status %d)", rec.Code)
+// Only record pages get the records title and script. Lots, Units, Builds and Find share
+// their main tab but are core pages (#505).
+func TestRender_NonRecordsPages_NoRecordsScript(t *testing.T) {
+	h := templateHandler(t)
+	for page, tab := range map[string]string{
+		"shared/not_found.html": "",
+		"parts/all_lots.html":   "records",
+		"parts/all_units.html":  "records",
+		"parts/all_builds.html": "records",
+		"parts/find.html":       "records",
+	} {
+		rec := httptest.NewRecorder()
+		h.render(rec, httptest.NewRequest("GET", "/x", nil), page, map[string]any{"ActiveTab": tab})
+		body := rec.Body.String()
+		if !strings.Contains(body, "</html>") {
+			t.Errorf("%s: did not render to the end (status %d)", page, rec.Code)
+		}
+		if !strings.Contains(body, "<title>Arx Parts Master</title>") || strings.Contains(body, "/static/records/app.js") {
+			t.Errorf("%s: got the records title or script", page)
+		}
 	}
 }
 
