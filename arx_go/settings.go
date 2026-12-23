@@ -690,6 +690,7 @@ func (h *Handler) connectAndSwap(ctx context.Context, f *settingsForm, cfg *arxb
 		}
 	})
 	res.swapped = true
+	h.clearUserCache()
 	h.reloadDBState(ctx)
 	old.close()
 	return res

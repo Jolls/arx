@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 	arxdb "arx/internal/db"
 	"arx/internal/dbq"
+	"arx/internal/settings"
 )
 
 func (h *Handler) logSQL(query string, args ...any) {
@@ -24,11 +26,18 @@ func (h *Handler) logSQL(query string, args ...any) {
 	log.Printf("[SQL] %s | args=%v", strings.Join(strings.Fields(query), " "), redactArgs(args))
 }
 
-// redactArgs masks bcrypt hashes so the debug log never prints a password hash (#574).
+// redactArgs masks what the debug log must never print: bcrypt hashes (#574), and every other
+// argument of a statement that names a secret app_config key (#618).
 func redactArgs(args []any) []any {
+	isSecretKey := func(a any) bool {
+		s, ok := a.(string)
+		return ok && strings.HasPrefix(strings.ToLower(s), settings.SecretKeyPrefix)
+	}
+	hasSecret := slices.ContainsFunc(args, isSecretKey)
 	out := make([]any, len(args))
 	for i, a := range args {
-		if s, ok := a.(string); ok && (strings.HasPrefix(s, "$2a$") || strings.HasPrefix(s, "$2b$") || strings.HasPrefix(s, "$2y$")) {
+		s, ok := a.(string)
+		if hasSecret && !isSecretKey(a) || ok && (strings.HasPrefix(s, "$2a$") || strings.HasPrefix(s, "$2b$") || strings.HasPrefix(s, "$2y$")) {
 			a = "[REDACTED]"
 		}
 		out[i] = a

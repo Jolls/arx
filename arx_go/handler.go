@@ -88,6 +88,7 @@ type Handler struct {
 
 	userMu    sync.RWMutex
 	userCache map[int]*userCacheEntry
+	userGen   uint64 // bumped by every invalidation, so a lookup already in flight isn't cached
 
 	loginMu       sync.Mutex
 	loginAttempts map[string]*loginAttempt
