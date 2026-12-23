@@ -8,6 +8,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -55,8 +56,15 @@ func (c faultConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.T
 	if c.failOn == "BEGIN" {
 		return nil, errInjected
 	}
-	return c.Conn.BeginTx(ctx, opts)
+	tx, err := c.Conn.BeginTx(ctx, opts)
+	return faultTx{tx}, err
 }
+
+// faultTx logs how its transaction ended, as "[fault tx] commit" or "[fault tx] rollback".
+type faultTx struct{ driver.Tx }
+
+func (t faultTx) Commit() error   { log.Print("[fault tx] commit"); return t.Tx.Commit() }
+func (t faultTx) Rollback() error { log.Print("[fault tx] rollback"); return t.Tx.Rollback() }
 
 type faultConnector struct {
 	inner  driver.Connector

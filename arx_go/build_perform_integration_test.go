@@ -32,14 +32,14 @@ func undoBuilds(t *testing.T, h *Handler) {
 	})
 }
 
-// sqlNames reduces captured statements to their sqlc query names, plus COMMIT and ROLLBACK.
+// sqlNames reduces captured statements to their sqlc query names, plus COMMIT and ROLLBACK (pgx sends them in lower case).
 func sqlNames(stmts []string) []string {
 	var out []string
 	for _, s := range stmts {
 		if _, rest, ok := strings.Cut(s, "-- name: "); ok {
 			out = append(out, strings.Fields(rest)[0])
-		} else if f := strings.Fields(strings.TrimPrefix(s, "[SQL] ")); len(f) > 0 && (f[0] == "COMMIT" || f[0] == "ROLLBACK") {
-			out = append(out, f[0])
+		} else if f := strings.Fields(strings.TrimPrefix(s, "[SQL] ")); len(f) > 0 && (f[0] == "commit" || f[0] == "rollback") {
+			out = append(out, strings.ToUpper(f[0]))
 		}
 	}
 	return out

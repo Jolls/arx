@@ -116,11 +116,6 @@ func postRollup(h *Handler, ctx context.Context, id int) *httptest.ResponseRecor
 	return rec
 }
 
-func withStats(ctx context.Context) (context.Context, *sqlStats) {
-	st := &sqlStats{}
-	return context.WithValue(ctx, ctxSQLStatsKey, st), st
-}
-
 // ── Characterization: pass before and after the change ───────────────────────
 
 func TestIntegration_RollupCost_RepeatedSubAssembly(t *testing.T) {

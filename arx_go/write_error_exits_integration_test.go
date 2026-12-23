@@ -122,7 +122,13 @@ func TestIntegration_WriteHandlerErrorExits(t *testing.T) {
 				if got := strings.Contains(logs.String(), full); got == c.page {
 					t.Errorf("%q logged = %v, want %v", full, got, !c.page)
 				}
-				assertTxLog(t, logs.String(), false, e.failOn != "BEGIN")
+				wantRollbacks := 1
+				if e.failOn == "BEGIN" {
+					wantRollbacks = 0
+				}
+				if got := strings.Count(logs.String(), "[fault tx] rollback"); got != wantRollbacks || strings.Contains(logs.String(), "[fault tx] commit") {
+					t.Errorf("rollbacks = %d, want %d and no commit; log:\n%s", got, wantRollbacks, logs)
+				}
 			})
 		}
 	}
