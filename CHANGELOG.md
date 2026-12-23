@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.202] - 2026-12-23
+### Changed
+- Creating, saving, completing and updating a test record, duplicating a form and saving its definition take the same time however many steps there are: the rows are written in one statement ([#646](https://github.com/Jolls/arx/issues/646))
+
 ## [0.8.201] - 2026-12-23
 ### Changed
 - Editing a record or a PO and opening a supplier load faster: their independent queries run together, 7 round trips down to 3 for a record and 4 down to 2 for the others ([#647](https://github.com/Jolls/arx/issues/647))

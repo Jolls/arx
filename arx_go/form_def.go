@@ -289,6 +289,7 @@ func saveChangedSteps(ctx context.Context, svc *records.Service, r *http.Request
 			}
 		}
 	}
+	var changed []records.StepUpdate
 	for _, id := range slices.Sorted(maps.Keys(stepIDs)) {
 		d := stepDefFrom(func(f string) string {
 			v := r.FormValue(fmt.Sprintf("%s_%d", f, id))
@@ -300,9 +301,10 @@ func saveChangedSteps(ctx context.Context, svc *records.Service, r *http.Request
 		if d == stepDefFrom(func(f string) string { return r.FormValue(fmt.Sprintf("original_%s_%d", f, id)) }) {
 			continue
 		}
-		if err := svc.UpdateStep(ctx, formID, id, d); err != nil {
-			return serverErr("could not save step", err)
-		}
+		changed = append(changed, records.StepUpdate{ID: id, StepDef: d})
+	}
+	if err := svc.UpdateSteps(ctx, formID, changed); err != nil {
+		return serverErr("could not save step", err)
 	}
 	return nil
 }
@@ -350,18 +352,23 @@ func parseNewRows(form url.Values) map[string]map[string]string {
 // Blank data rows are skipped; headings are kept even with no parameter.
 func insertNewSteps(ctx context.Context, svc *records.Service, form url.Values, formID int) (map[string]int, error) {
 	rows := parseNewRows(form)
-	newIDs := map[string]int{}
+	var kept []string
+	var steps []records.StepDef
 	for _, idx := range sortedRowIdxs(rows) {
 		row := rows[idx]
 		d := stepDefFrom(func(f string) string { return row[f] })
 		if d.Type == 0 && d.Parameter == "" {
 			continue
 		}
-		id, err := svc.InsertStep(ctx, formID, d)
-		if err != nil {
-			return nil, serverErr("could not insert new step", err)
-		}
-		newIDs[idx] = id
+		kept, steps = append(kept, idx), append(steps, d)
+	}
+	ids, err := svc.InsertSteps(ctx, formID, steps)
+	if err != nil {
+		return nil, serverErr("could not insert new step", err)
+	}
+	newIDs := map[string]int{}
+	for i, id := range ids {
+		newIDs[kept[i]] = id
 	}
 	return newIDs, nil
 }

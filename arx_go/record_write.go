@@ -225,6 +225,7 @@ func (h *Handler) materializeRecordSteps(ctx context.Context, svc *records.Servi
 	if len(ids) == 0 {
 		ids = form.OrderedTestIDs()
 	}
+	var rows []records.NewResult
 	for _, tid := range ids {
 		step, ok := steps[tid]
 		if !ok {
@@ -236,11 +237,9 @@ func (h *Handler) materializeRecordSteps(ctx context.Context, svc *records.Servi
 		if step.Type == 0 && !stepAppliesToRecord(step.InstrumentTypes, record.InstrumentType) {
 			continue
 		}
-		if err := svc.InsertResult(ctx, record.ID, tid, resultDef(step), nil, nil, nil); err != nil {
-			return err
-		}
+		rows = append(rows, records.NewResult{StepID: tid, ResultDef: resultDef(step)})
 	}
-	return nil
+	return svc.InsertResults(ctx, record.ID, rows)
 }
 
 // DuplicateRecord — POST /records/{id}/duplicate
@@ -427,6 +426,8 @@ func (h *Handler) persistResults(r *http.Request, svc *records.Service, recordID
 	res := records.NewStepResolver(stepSet, sc)
 	passFailOf := func(id int) *bool { return res.Step(id).PassFail(sc.Values[id], stepSet[id].PFType) }
 
+	var changed []records.ResultValueUpdate
+	var added []records.NewResult
 	for key, vals := range r.Form {
 		if !strings.HasPrefix(key, "result_") {
 			continue
@@ -446,18 +447,21 @@ func (h *Handler) persistResults(r *http.Request, svc *records.Service, recordID
 			// Only UPDATE if result or comment actually changed
 			if result != prev.Result || comment != prev.Comment {
 				// #251: insert into TestResultHistory here when per-result change history is added
-				if err := svc.UpdateResultValue(r.Context(), prev.ID, result, comment, passFailOf(testID)); err != nil {
-					return serverErr("could not save result", err)
-				}
+				changed = append(changed, records.ResultValueUpdate{ID: prev.ID, Result: result, Comment: comment, PassFail: passFailOf(testID)})
 			}
 		} else if result != "" || comment != "" {
 			// Legacy path: a pre-#487 record's previously-unrecorded row gets its first value.
 			// Materialize it now as a frozen snapshot, identical in shape to creation-time
 			// materialization (the definition as-is).
-			if err := svc.InsertResult(r.Context(), recordID, testID, resultDef(step), &result, &comment, passFailOf(testID)); err != nil {
-				return serverErr("could not save result", err)
-			}
+			added = append(added, records.NewResult{StepID: testID, ResultDef: resultDef(step),
+				Result: &result, Comment: &comment, PassFail: passFailOf(testID)})
 		}
+	}
+	if err := svc.UpdateResultValues(r.Context(), changed); err != nil {
+		return serverErr("could not save result", err)
+	}
+	if err := svc.InsertResults(r.Context(), recordID, added); err != nil {
+		return serverErr("could not save result", err)
 	}
 
 	// #468: store what every existing row now evaluates to — its bounds and its P/F, which an
@@ -647,10 +651,8 @@ func (h *Handler) resyncRecord(ctx context.Context, svc *records.Service, record
 	}
 
 	drop, refresh := resyncPlan(form.OrderedTestIDs(), steps, saved, record.InstrumentType)
-	for _, rowID := range drop {
-		if err := svc.DeleteResult(ctx, rowID); err != nil {
-			return serverErr("resync error", err)
-		}
+	if err := svc.DeleteResults(ctx, drop); err != nil {
+		return serverErr("resync error", err)
 	}
 	if err := refreshResults(ctx, svc, &record, &form, steps, saved, refresh); err != nil {
 		return err
@@ -695,8 +697,8 @@ func resyncPlan(order []int, steps map[int]*records.TestStep, saved []records.Te
 }
 
 // refreshResults re-evaluates bounds and P/F (#468) for the refresh steps against their live definition and
-// the record's own results, then writes each in order: RefreshResult for an existing row, an empty
-// InsertResult for a step added to the form since the record was created.
+// the record's own results, then writes them: a refresh for an existing row, an empty row for a step added to
+// the form since the record was created.
 func refreshResults(ctx context.Context, svc *records.Service, record *records.Record, form *records.TestForm,
 	steps map[int]*records.TestStep, saved []records.TestResult, refresh []int) error {
 	existing := map[int]int{} // form_row_id -> result row id
@@ -711,20 +713,24 @@ func refreshResults(ctx context.Context, svc *records.Service, record *records.R
 	rc := records.RecordStepCtx(results, record, form)
 	clearChangedEvals(rc.Stored, results, steps, refresh)
 	res := records.NewStepResolver(stepSet, rc)
+	var updates []records.ResultRefresh
+	var added []records.NewResult
 	for _, tid := range refresh {
 		step := steps[tid]
 		rs := res.Step(tid)
 		if rowID, ok := existing[tid]; ok {
-			passFail := rs.PassFail(results[tid].Result, step.PFType)
-			if err := svc.RefreshResult(ctx, rowID, resultDef(step), records.ResultEvals(rs.Evals), passFail); err != nil {
-				return serverErr("resync error", err)
-			}
+			updates = append(updates, records.ResultRefresh{ID: rowID, ResultDef: resultDef(step),
+				ResultEvals: records.ResultEvals(rs.Evals), PassFail: rs.PassFail(results[tid].Result, step.PFType)})
 		} else {
 			// Step added to the form since this record was created — materialize an empty row.
-			if err := svc.InsertResult(ctx, record.ID, tid, resultDef(step), nil, nil, nil); err != nil {
-				return serverErr("resync error", err)
-			}
+			added = append(added, records.NewResult{StepID: tid, ResultDef: resultDef(step)})
 		}
+	}
+	if err := svc.RefreshResults(ctx, updates); err != nil {
+		return serverErr("resync error", err)
+	}
+	if err := svc.InsertResults(ctx, record.ID, added); err != nil {
+		return serverErr("resync error", err)
 	}
 	return nil
 }

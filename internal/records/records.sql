@@ -332,37 +332,46 @@ SELECT sqlc.arg(to_record_id), s.form_row_id, s.type, s.parameter, s.specificati
 FROM result s
 WHERE s.form_record_id = sqlc.arg(from_record_id);
 
--- name: InsertResult :exec
--- One result row materialized from a (baked) step definition; result / comment / pass_fail NULL for a fresh row.
+-- The multi-row writes below take rows, a JSON array of objects named like the columns, and write them in
+-- one statement (#646). ord numbers the rows whose ids must follow their order.
+
+-- name: InsertResults :exec
+-- Result rows materialized from (baked) step definitions; result / comment / pass_fail NULL for a fresh row.
 INSERT INTO result (form_record_id, form_row_id, type, parameter, specification, spec_min, spec_nom, spec_max,
                     spec_units, pf_type, format, hide_formula, default_result, result, comment, pass_fail, updated_at)
-VALUES (sqlc.arg(record_id), sqlc.arg(step_id), sqlc.arg(type)::int, sqlc.arg(parameter)::text,
-        sqlc.arg(specification)::text, sqlc.arg(spec_min)::text, sqlc.arg(spec_nom)::text, sqlc.arg(spec_max)::text,
-        sqlc.arg(spec_units)::text, sqlc.arg(pf_type)::text, sqlc.arg(format)::text, sqlc.arg(hide_formula)::text,
-        sqlc.arg(default_result)::text, sqlc.narg(result)::text, sqlc.narg(comment)::text, sqlc.narg(pass_fail)::bool,
-        CURRENT_TIMESTAMP);
+SELECT sqlc.arg(record_id)::int, u.form_row_id, u.type, u.parameter, u.specification, u.spec_min, u.spec_nom,
+       u.spec_max, u.spec_units, u.pf_type, u.format, u.hide_formula, u.default_result, u.result, u.comment,
+       u.pass_fail, CURRENT_TIMESTAMP
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb)
+  AS u(ord int, form_row_id int, type int, parameter text, specification text, spec_min text, spec_nom text,
+       spec_max text, spec_units text, pf_type text, format text, hide_formula text, default_result text,
+       result text, comment text, pass_fail boolean)
+ORDER BY u.ord;
 
--- name: RefreshResult :exec
--- Re-pulls a step's live definition into an existing snapshot row (resync) with re-evaluated bounds
+-- name: RefreshResults :exec
+-- Re-pulls live step definitions into existing snapshot rows (resync) with re-evaluated bounds
 -- (#468; '' = not evaluated) and a recomputed pass_fail.
-UPDATE result
-SET type = sqlc.arg(type)::int, parameter = sqlc.arg(parameter)::text, specification = sqlc.arg(specification)::text,
-    spec_min = sqlc.arg(spec_min)::text, spec_nom = sqlc.arg(spec_nom)::text, spec_max = sqlc.arg(spec_max)::text,
-    spec_units = sqlc.arg(spec_units)::text, pf_type = sqlc.arg(pf_type)::text, format = sqlc.arg(format)::text,
-    hide_formula = sqlc.arg(hide_formula)::text, default_result = sqlc.arg(default_result)::text,
-    eval_min = NULLIF(sqlc.arg(eval_min)::text, ''), eval_nom = NULLIF(sqlc.arg(eval_nom)::text, ''),
-    eval_max = NULLIF(sqlc.arg(eval_max)::text, ''),
-    pass_fail = sqlc.narg(pass_fail)::bool, updated_at = CURRENT_TIMESTAMP
-WHERE id = sqlc.arg(id);
+UPDATE result r
+SET type = u.type, parameter = u.parameter, specification = u.specification, spec_min = u.spec_min,
+    spec_nom = u.spec_nom, spec_max = u.spec_max, spec_units = u.spec_units, pf_type = u.pf_type,
+    format = u.format, hide_formula = u.hide_formula, default_result = u.default_result,
+    eval_min = NULLIF(u.eval_min, ''), eval_nom = NULLIF(u.eval_nom, ''), eval_max = NULLIF(u.eval_max, ''),
+    pass_fail = u.pass_fail, updated_at = CURRENT_TIMESTAMP
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb)
+  AS u(id int, type int, parameter text, specification text, spec_min text, spec_nom text, spec_max text,
+       spec_units text, pf_type text, format text, hide_formula text, default_result text, eval_min text,
+       eval_nom text, eval_max text, pass_fail boolean)
+WHERE r.id = u.id;
 
--- name: DeleteResult :exec
-DELETE FROM result WHERE id = sqlc.arg(id);
+-- name: DeleteResults :exec
+-- ids is a JSON array of numbers.
+DELETE FROM result WHERE id IN (SELECT jsonb_array_elements_text(sqlc.arg(ids)::text::jsonb)::int);
 
--- name: UpdateResultValue :exec
-UPDATE result
-SET result = sqlc.arg(result)::text, comment = sqlc.arg(comment)::text, pass_fail = sqlc.narg(pass_fail)::bool,
-    updated_at = CURRENT_TIMESTAMP
-WHERE id = sqlc.arg(id);
+-- name: UpdateResultValues :exec
+UPDATE result r
+SET result = u.result, comment = u.comment, pass_fail = u.pass_fail, updated_at = CURRENT_TIMESTAMP
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb) AS u(id int, result text, comment text, pass_fail boolean)
+WHERE r.id = u.id;
 
 -- name: UpdateResultEvals :exec
 -- Stores re-evaluated bounds and pass_fail for many result rows in one statement (#468). rows is a JSON
@@ -414,10 +423,14 @@ INSERT INTO record_events (form_record_id, event_type, username, event_date, com
 VALUES (sqlc.arg(record_id), sqlc.arg(event_type), sqlc.arg(username)::text, CURRENT_TIMESTAMP, sqlc.narg(comments)::text)
 RETURNING id;
 
--- name: InsertEventResult :exec
+-- name: InsertEventResults :exec
+-- A completion snapshot, in display order: it is shown by id.
 INSERT INTO record_event_results (event_id, form_row_id, parameter, specification, spec_units, result, pass_fail, comment)
-VALUES (sqlc.arg(event_id), sqlc.arg(form_row_id), sqlc.arg(parameter)::text, sqlc.arg(specification)::text,
-        sqlc.arg(spec_units)::text, sqlc.arg(result)::text, sqlc.narg(pass_fail)::bool, sqlc.arg(comment)::text);
+SELECT sqlc.arg(event_id)::int, u.form_row_id, u.parameter, u.specification, u.spec_units, u.result, u.pass_fail, u.comment
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb)
+  AS u(ord int, form_row_id int, parameter text, specification text, spec_units text, result text,
+       pass_fail boolean, comment text)
+ORDER BY u.ord;
 
 -- ── Form writes ──────────────────────────────────────────────────────────────
 
@@ -436,40 +449,63 @@ UPDATE form SET is_locked = FALSE WHERE id = sqlc.arg(id) AND is_locked = TRUE;
 INSERT INTO form_events (form_id, event_type, username, event_date, comments)
 VALUES (sqlc.arg(form_id), sqlc.arg(event_type), sqlc.arg(username)::text, CURRENT_TIMESTAMP, sqlc.narg(comments)::text);
 
--- name: UpdateStep :exec
-UPDATE form_row
-SET type = sqlc.arg(type)::int, parameter = sqlc.arg(parameter)::text, specification = sqlc.arg(specification)::text,
-    spec_nom = sqlc.narg(spec_nom)::text, spec_min = sqlc.narg(spec_min)::text, spec_max = sqlc.narg(spec_max)::text,
-    spec_units = sqlc.narg(spec_units)::text, pf_type = sqlc.narg(pf_type)::text,
-    default_result = sqlc.narg(default_result)::text, hide_formula = sqlc.narg(hide_formula)::text,
-    category = sqlc.narg(category)::text, sheet_name = sqlc.narg(sheet_name)::text,
-    instrument_types = sqlc.narg(instrument_types)::text, format = sqlc.narg(format)::text,
-    comment = sqlc.narg(comment)::text, updated_at = CURRENT_TIMESTAMP
-WHERE id = sqlc.arg(id) AND form_id = sqlc.arg(form_id);
+-- name: UpdateSteps :exec
+-- Saves many steps of a form. Run LockSteps first: this statement doesn't lock in a fixed order.
+UPDATE form_row f
+SET type = u.type, parameter = u.parameter, specification = u.specification,
+    spec_nom = NULLIF(u.spec_nom, ''), spec_min = NULLIF(u.spec_min, ''), spec_max = NULLIF(u.spec_max, ''),
+    spec_units = NULLIF(u.spec_units, ''), pf_type = NULLIF(u.pf_type, ''),
+    default_result = NULLIF(u.default_result, ''), hide_formula = NULLIF(u.hide_formula, ''),
+    category = NULLIF(u.category, ''), sheet_name = NULLIF(u.sheet_name, ''),
+    instrument_types = NULLIF(u.instrument_types, ''), format = NULLIF(u.format, ''),
+    comment = NULLIF(u.comment, ''), updated_at = CURRENT_TIMESTAMP
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb)
+  AS u(id int, type int, parameter text, specification text, spec_nom text, spec_min text, spec_max text,
+       spec_units text, pf_type text, default_result text, hide_formula text, category text, sheet_name text,
+       instrument_types text, format text, comment text)
+WHERE f.id = u.id AND f.form_id = sqlc.arg(form_id);
 
--- name: InsertStep :one
+-- name: LockSteps :exec
+-- Locks steps in id order, so two form saves can't deadlock. ids is a JSON array of numbers.
+SELECT id FROM form_row
+WHERE form_id = sqlc.arg(form_id) AND id IN (SELECT jsonb_array_elements_text(sqlc.arg(ids)::text::jsonb)::int)
+ORDER BY id
+FOR UPDATE;
+
+-- name: InsertSteps :many
+-- Adds steps to a form; their ids ascend in ord order.
 INSERT INTO form_row (form_id, type, parameter, specification, spec_nom, spec_min, spec_max, spec_units, pf_type,
                       default_result, hide_formula, category, sheet_name, instrument_types, format, comment,
                       created_at, updated_at)
-VALUES (sqlc.arg(form_id), sqlc.arg(type)::int, sqlc.arg(parameter)::text, sqlc.narg(specification)::text,
-        sqlc.narg(spec_nom)::text, sqlc.narg(spec_min)::text, sqlc.narg(spec_max)::text, sqlc.narg(spec_units)::text,
-        sqlc.narg(pf_type)::text, sqlc.narg(default_result)::text, sqlc.narg(hide_formula)::text,
-        sqlc.narg(category)::text, sqlc.narg(sheet_name)::text, sqlc.narg(instrument_types)::text,
-        sqlc.narg(format)::text, sqlc.narg(comment)::text, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+SELECT sqlc.arg(form_id)::int, u.type, u.parameter, NULLIF(u.specification, ''), NULLIF(u.spec_nom, ''),
+       NULLIF(u.spec_min, ''), NULLIF(u.spec_max, ''), NULLIF(u.spec_units, ''), NULLIF(u.pf_type, ''),
+       NULLIF(u.default_result, ''), NULLIF(u.hide_formula, ''), NULLIF(u.category, ''), NULLIF(u.sheet_name, ''),
+       NULLIF(u.instrument_types, ''), NULLIF(u.format, ''), NULLIF(u.comment, ''), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb)
+  AS u(ord int, type int, parameter text, specification text, spec_nom text, spec_min text, spec_max text,
+       spec_units text, pf_type text, default_result text, hide_formula text, category text, sheet_name text,
+       instrument_types text, format text, comment text)
+ORDER BY u.ord
 RETURNING id;
 
--- name: CopyStep :one
--- Copies one step of from_form_id into another form (no row when the step isn't one of from_form_id's). archived
--- is not copied (a copy starts active); a NULL type / parameter / specification becomes 0 / ''.
-INSERT INTO form_row (form_id, type, parameter, specification, spec_nom, spec_min, spec_max, spec_units, pf_type,
-                      default_result, hide_formula, category, sheet_name, instrument_types, format, comment,
-                      archive_id, revision)
-SELECT sqlc.arg(to_form_id), COALESCE(s.type, 0), COALESCE(s.parameter, ''), COALESCE(s.specification, ''),
-       s.spec_nom, s.spec_min, s.spec_max, s.spec_units, s.pf_type, s.default_result, s.hide_formula, s.category,
-       s.sheet_name, s.instrument_types, s.format, s.comment, s.archive_id, s.revision
-FROM form_row s
-WHERE s.id = sqlc.arg(step_id) AND s.form_id = sqlc.arg(from_form_id)
-RETURNING id;
+-- name: CopySteps :exec
+-- Copies steps of from_form_id into another form and sets that form's step order to the copies. step_ids is a
+-- JSON array of numbers in step order; ids that aren't from_form_id's are skipped. archived is not copied (a
+-- copy starts active); a NULL type / parameter / specification becomes 0 / ''.
+WITH copied AS (
+    INSERT INTO form_row (form_id, type, parameter, specification, spec_nom, spec_min, spec_max, spec_units, pf_type,
+                          default_result, hide_formula, category, sheet_name, instrument_types, format, comment,
+                          archive_id, revision)
+    SELECT sqlc.arg(to_form_id)::int, COALESCE(s.type, 0), COALESCE(s.parameter, ''), COALESCE(s.specification, ''),
+           s.spec_nom, s.spec_min, s.spec_max, s.spec_units, s.pf_type, s.default_result, s.hide_formula, s.category,
+           s.sheet_name, s.instrument_types, s.format, s.comment, s.archive_id, s.revision
+    FROM jsonb_array_elements_text(sqlc.arg(step_ids)::text::jsonb) WITH ORDINALITY AS o(step_id, ord)
+    JOIN form_row s ON s.id = o.step_id::int AND s.form_id = sqlc.arg(from_form_id)
+    ORDER BY o.ord
+    RETURNING id
+)
+UPDATE form SET test_order = COALESCE((SELECT string_agg(copied.id::text, ',' ORDER BY copied.id) FROM copied), '')
+WHERE form.id = sqlc.arg(to_form_id)::int;
 
 -- name: SetStepArchived :exec
 -- No-op when the flag already matches, so a repeat request writes no form_row_history row (#484).

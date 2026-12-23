@@ -79,31 +79,35 @@ func (q *Queries) CopyRecordResults(ctx context.Context, arg CopyRecordResultsPa
 	return err
 }
 
-const copyStep = `-- name: CopyStep :one
-INSERT INTO form_row (form_id, type, parameter, specification, spec_nom, spec_min, spec_max, spec_units, pf_type,
-                      default_result, hide_formula, category, sheet_name, instrument_types, format, comment,
-                      archive_id, revision)
-SELECT $1, COALESCE(s.type, 0), COALESCE(s.parameter, ''), COALESCE(s.specification, ''),
-       s.spec_nom, s.spec_min, s.spec_max, s.spec_units, s.pf_type, s.default_result, s.hide_formula, s.category,
-       s.sheet_name, s.instrument_types, s.format, s.comment, s.archive_id, s.revision
-FROM form_row s
-WHERE s.id = $2 AND s.form_id = $3
-RETURNING id
+const copySteps = `-- name: CopySteps :exec
+WITH copied AS (
+    INSERT INTO form_row (form_id, type, parameter, specification, spec_nom, spec_min, spec_max, spec_units, pf_type,
+                          default_result, hide_formula, category, sheet_name, instrument_types, format, comment,
+                          archive_id, revision)
+    SELECT $1::int, COALESCE(s.type, 0), COALESCE(s.parameter, ''), COALESCE(s.specification, ''),
+           s.spec_nom, s.spec_min, s.spec_max, s.spec_units, s.pf_type, s.default_result, s.hide_formula, s.category,
+           s.sheet_name, s.instrument_types, s.format, s.comment, s.archive_id, s.revision
+    FROM jsonb_array_elements_text($2::text::jsonb) WITH ORDINALITY AS o(step_id, ord)
+    JOIN form_row s ON s.id = o.step_id::int AND s.form_id = $3
+    ORDER BY o.ord
+    RETURNING id
+)
+UPDATE form SET test_order = COALESCE((SELECT string_agg(copied.id::text, ',' ORDER BY copied.id) FROM copied), '')
+WHERE form.id = $1::int
 `
 
-type CopyStepParams struct {
+type CopyStepsParams struct {
 	ToFormID   int
-	StepID     int
+	StepIds    string
 	FromFormID int
 }
 
-// Copies one step of from_form_id into another form (no row when the step isn't one of from_form_id's). archived
-// is not copied (a copy starts active); a NULL type / parameter / specification becomes 0 / ”.
-func (q *Queries) CopyStep(ctx context.Context, arg CopyStepParams) (int, error) {
-	row := q.db.QueryRowContext(ctx, copyStep, arg.ToFormID, arg.StepID, arg.FromFormID)
-	var id int
-	err := row.Scan(&id)
-	return id, err
+// Copies steps of from_form_id into another form and sets that form's step order to the copies. step_ids is a
+// JSON array of numbers in step order; ids that aren't from_form_id's are skipped. archived is not copied (a
+// copy starts active); a NULL type / parameter / specification becomes 0 / ”.
+func (q *Queries) CopySteps(ctx context.Context, arg CopyStepsParams) error {
+	_, err := q.db.ExecContext(ctx, copySteps, arg.ToFormID, arg.StepIds, arg.FromFormID)
+	return err
 }
 
 const countFormSteps = `-- name: CountFormSteps :one
@@ -117,12 +121,13 @@ func (q *Queries) CountFormSteps(ctx context.Context, formID int) (int, error) {
 	return column_1, err
 }
 
-const deleteResult = `-- name: DeleteResult :exec
-DELETE FROM result WHERE id = $1
+const deleteResults = `-- name: DeleteResults :exec
+DELETE FROM result WHERE id IN (SELECT jsonb_array_elements_text($1::text::jsonb)::int)
 `
 
-func (q *Queries) DeleteResult(ctx context.Context, id int) error {
-	_, err := q.db.ExecContext(ctx, deleteResult, id)
+// ids is a JSON array of numbers.
+func (q *Queries) DeleteResults(ctx context.Context, ids string) error {
+	_, err := q.db.ExecContext(ctx, deleteResults, ids)
 	return err
 }
 
@@ -424,34 +429,23 @@ func (q *Queries) GetRecordNeighbors(ctx context.Context, arg GetRecordNeighbors
 	return i, err
 }
 
-const insertEventResult = `-- name: InsertEventResult :exec
+const insertEventResults = `-- name: InsertEventResults :exec
 INSERT INTO record_event_results (event_id, form_row_id, parameter, specification, spec_units, result, pass_fail, comment)
-VALUES ($1, $2, $3::text, $4::text,
-        $5::text, $6::text, $7::bool, $8::text)
+SELECT $1::int, u.form_row_id, u.parameter, u.specification, u.spec_units, u.result, u.pass_fail, u.comment
+FROM jsonb_to_recordset($2::text::jsonb)
+  AS u(ord int, form_row_id int, parameter text, specification text, spec_units text, result text,
+       pass_fail boolean, comment text)
+ORDER BY u.ord
 `
 
-type InsertEventResultParams struct {
-	EventID       int
-	FormRowID     int
-	Parameter     string
-	Specification string
-	SpecUnits     string
-	Result        string
-	PassFail      *bool
-	Comment       string
+type InsertEventResultsParams struct {
+	EventID int
+	Rows    string
 }
 
-func (q *Queries) InsertEventResult(ctx context.Context, arg InsertEventResultParams) error {
-	_, err := q.db.ExecContext(ctx, insertEventResult,
-		arg.EventID,
-		arg.FormRowID,
-		arg.Parameter,
-		arg.Specification,
-		arg.SpecUnits,
-		arg.Result,
-		arg.PassFail,
-		arg.Comment,
-	)
+// A completion snapshot, in display order: it is shown by id.
+func (q *Queries) InsertEventResults(ctx context.Context, arg InsertEventResultsParams) error {
+	_, err := q.db.ExecContext(ctx, insertEventResults, arg.EventID, arg.Rows)
 	return err
 }
 
@@ -601,111 +595,76 @@ func (q *Queries) InsertRecordEvent(ctx context.Context, arg InsertRecordEventPa
 	return id, err
 }
 
-const insertResult = `-- name: InsertResult :exec
+const insertResults = `-- name: InsertResults :exec
+
 INSERT INTO result (form_record_id, form_row_id, type, parameter, specification, spec_min, spec_nom, spec_max,
                     spec_units, pf_type, format, hide_formula, default_result, result, comment, pass_fail, updated_at)
-VALUES ($1, $2, $3::int, $4::text,
-        $5::text, $6::text, $7::text, $8::text,
-        $9::text, $10::text, $11::text, $12::text,
-        $13::text, $14::text, $15::text, $16::bool,
-        CURRENT_TIMESTAMP)
+SELECT $1::int, u.form_row_id, u.type, u.parameter, u.specification, u.spec_min, u.spec_nom,
+       u.spec_max, u.spec_units, u.pf_type, u.format, u.hide_formula, u.default_result, u.result, u.comment,
+       u.pass_fail, CURRENT_TIMESTAMP
+FROM jsonb_to_recordset($2::text::jsonb)
+  AS u(ord int, form_row_id int, type int, parameter text, specification text, spec_min text, spec_nom text,
+       spec_max text, spec_units text, pf_type text, format text, hide_formula text, default_result text,
+       result text, comment text, pass_fail boolean)
+ORDER BY u.ord
 `
 
-type InsertResultParams struct {
-	RecordID      int
-	StepID        int
-	Type          int
-	Parameter     string
-	Specification string
-	SpecMin       string
-	SpecNom       string
-	SpecMax       string
-	SpecUnits     string
-	PfType        string
-	Format        string
-	HideFormula   string
-	DefaultResult string
-	Result        sql.NullString
-	Comment       sql.NullString
-	PassFail      *bool
+type InsertResultsParams struct {
+	RecordID int
+	Rows     string
 }
 
-// One result row materialized from a (baked) step definition; result / comment / pass_fail NULL for a fresh row.
-func (q *Queries) InsertResult(ctx context.Context, arg InsertResultParams) error {
-	_, err := q.db.ExecContext(ctx, insertResult,
-		arg.RecordID,
-		arg.StepID,
-		arg.Type,
-		arg.Parameter,
-		arg.Specification,
-		arg.SpecMin,
-		arg.SpecNom,
-		arg.SpecMax,
-		arg.SpecUnits,
-		arg.PfType,
-		arg.Format,
-		arg.HideFormula,
-		arg.DefaultResult,
-		arg.Result,
-		arg.Comment,
-		arg.PassFail,
-	)
+// The multi-row writes below take rows, a JSON array of objects named like the columns, and write them in
+// one statement (#646). ord numbers the rows whose ids must follow their order.
+// Result rows materialized from (baked) step definitions; result / comment / pass_fail NULL for a fresh row.
+func (q *Queries) InsertResults(ctx context.Context, arg InsertResultsParams) error {
+	_, err := q.db.ExecContext(ctx, insertResults, arg.RecordID, arg.Rows)
 	return err
 }
 
-const insertStep = `-- name: InsertStep :one
+const insertSteps = `-- name: InsertSteps :many
 INSERT INTO form_row (form_id, type, parameter, specification, spec_nom, spec_min, spec_max, spec_units, pf_type,
                       default_result, hide_formula, category, sheet_name, instrument_types, format, comment,
                       created_at, updated_at)
-VALUES ($1, $2::int, $3::text, $4::text,
-        $5::text, $6::text, $7::text, $8::text,
-        $9::text, $10::text, $11::text,
-        $12::text, $13::text, $14::text,
-        $15::text, $16::text, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+SELECT $1::int, u.type, u.parameter, NULLIF(u.specification, ''), NULLIF(u.spec_nom, ''),
+       NULLIF(u.spec_min, ''), NULLIF(u.spec_max, ''), NULLIF(u.spec_units, ''), NULLIF(u.pf_type, ''),
+       NULLIF(u.default_result, ''), NULLIF(u.hide_formula, ''), NULLIF(u.category, ''), NULLIF(u.sheet_name, ''),
+       NULLIF(u.instrument_types, ''), NULLIF(u.format, ''), NULLIF(u.comment, ''), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+FROM jsonb_to_recordset($2::text::jsonb)
+  AS u(ord int, type int, parameter text, specification text, spec_nom text, spec_min text, spec_max text,
+       spec_units text, pf_type text, default_result text, hide_formula text, category text, sheet_name text,
+       instrument_types text, format text, comment text)
+ORDER BY u.ord
 RETURNING id
 `
 
-type InsertStepParams struct {
-	FormID          int
-	Type            int
-	Parameter       string
-	Specification   sql.NullString
-	SpecNom         sql.NullString
-	SpecMin         sql.NullString
-	SpecMax         sql.NullString
-	SpecUnits       sql.NullString
-	PfType          sql.NullString
-	DefaultResult   sql.NullString
-	HideFormula     sql.NullString
-	Category        sql.NullString
-	SheetName       sql.NullString
-	InstrumentTypes sql.NullString
-	Format          sql.NullString
-	Comment         sql.NullString
+type InsertStepsParams struct {
+	FormID int
+	Rows   string
 }
 
-func (q *Queries) InsertStep(ctx context.Context, arg InsertStepParams) (int, error) {
-	row := q.db.QueryRowContext(ctx, insertStep,
-		arg.FormID,
-		arg.Type,
-		arg.Parameter,
-		arg.Specification,
-		arg.SpecNom,
-		arg.SpecMin,
-		arg.SpecMax,
-		arg.SpecUnits,
-		arg.PfType,
-		arg.DefaultResult,
-		arg.HideFormula,
-		arg.Category,
-		arg.SheetName,
-		arg.InstrumentTypes,
-		arg.Format,
-		arg.Comment,
-	)
-	var id int
-	err := row.Scan(&id)
-	return id, err
+// Adds steps to a form; their ids ascend in ord order.
+func (q *Queries) InsertSteps(ctx context.Context, arg InsertStepsParams) ([]int, error) {
+	rows, err := q.db.QueryContext(ctx, insertSteps, arg.FormID, arg.Rows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const isFormPart = `-- name: IsFormPart :one
@@ -1990,6 +1949,24 @@ func (q *Queries) LockSerialAllocation(ctx context.Context, arg LockSerialAlloca
 	return err
 }
 
+const lockSteps = `-- name: LockSteps :exec
+SELECT id FROM form_row
+WHERE form_id = $1 AND id IN (SELECT jsonb_array_elements_text($2::text::jsonb)::int)
+ORDER BY id
+FOR UPDATE
+`
+
+type LockStepsParams struct {
+	FormID int
+	Ids    string
+}
+
+// Locks steps in id order, so two form saves can't deadlock. ids is a JSON array of numbers.
+func (q *Queries) LockSteps(ctx context.Context, arg LockStepsParams) error {
+	_, err := q.db.ExecContext(ctx, lockSteps, arg.FormID, arg.Ids)
+	return err
+}
+
 const newestFormRecordID = `-- name: NewestFormRecordID :one
 SELECT id FROM form_record
 WHERE form_id = $1 AND is_active = TRUE
@@ -2035,58 +2012,24 @@ func (q *Queries) NextFormSerial(ctx context.Context, arg NextFormSerialParams) 
 	return next_serial, err
 }
 
-const refreshResult = `-- name: RefreshResult :exec
-UPDATE result
-SET type = $1::int, parameter = $2::text, specification = $3::text,
-    spec_min = $4::text, spec_nom = $5::text, spec_max = $6::text,
-    spec_units = $7::text, pf_type = $8::text, format = $9::text,
-    hide_formula = $10::text, default_result = $11::text,
-    eval_min = NULLIF($12::text, ''), eval_nom = NULLIF($13::text, ''),
-    eval_max = NULLIF($14::text, ''),
-    pass_fail = $15::bool, updated_at = CURRENT_TIMESTAMP
-WHERE id = $16
+const refreshResults = `-- name: RefreshResults :exec
+UPDATE result r
+SET type = u.type, parameter = u.parameter, specification = u.specification, spec_min = u.spec_min,
+    spec_nom = u.spec_nom, spec_max = u.spec_max, spec_units = u.spec_units, pf_type = u.pf_type,
+    format = u.format, hide_formula = u.hide_formula, default_result = u.default_result,
+    eval_min = NULLIF(u.eval_min, ''), eval_nom = NULLIF(u.eval_nom, ''), eval_max = NULLIF(u.eval_max, ''),
+    pass_fail = u.pass_fail, updated_at = CURRENT_TIMESTAMP
+FROM jsonb_to_recordset($1::text::jsonb)
+  AS u(id int, type int, parameter text, specification text, spec_min text, spec_nom text, spec_max text,
+       spec_units text, pf_type text, format text, hide_formula text, default_result text, eval_min text,
+       eval_nom text, eval_max text, pass_fail boolean)
+WHERE r.id = u.id
 `
 
-type RefreshResultParams struct {
-	Type          int
-	Parameter     string
-	Specification string
-	SpecMin       string
-	SpecNom       string
-	SpecMax       string
-	SpecUnits     string
-	PfType        string
-	Format        string
-	HideFormula   string
-	DefaultResult string
-	EvalMin       string
-	EvalNom       string
-	EvalMax       string
-	PassFail      *bool
-	ID            int
-}
-
-// Re-pulls a step's live definition into an existing snapshot row (resync) with re-evaluated bounds
+// Re-pulls live step definitions into existing snapshot rows (resync) with re-evaluated bounds
 // (#468; ” = not evaluated) and a recomputed pass_fail.
-func (q *Queries) RefreshResult(ctx context.Context, arg RefreshResultParams) error {
-	_, err := q.db.ExecContext(ctx, refreshResult,
-		arg.Type,
-		arg.Parameter,
-		arg.Specification,
-		arg.SpecMin,
-		arg.SpecNom,
-		arg.SpecMax,
-		arg.SpecUnits,
-		arg.PfType,
-		arg.Format,
-		arg.HideFormula,
-		arg.DefaultResult,
-		arg.EvalMin,
-		arg.EvalNom,
-		arg.EvalMax,
-		arg.PassFail,
-		arg.ID,
-	)
+func (q *Queries) RefreshResults(ctx context.Context, rows string) error {
+	_, err := q.db.ExecContext(ctx, refreshResults, rows)
 	return err
 }
 
@@ -2317,81 +2260,41 @@ func (q *Queries) UpdateResultEvals(ctx context.Context, rows string) error {
 	return err
 }
 
-const updateResultValue = `-- name: UpdateResultValue :exec
-UPDATE result
-SET result = $1::text, comment = $2::text, pass_fail = $3::bool,
-    updated_at = CURRENT_TIMESTAMP
-WHERE id = $4
+const updateResultValues = `-- name: UpdateResultValues :exec
+UPDATE result r
+SET result = u.result, comment = u.comment, pass_fail = u.pass_fail, updated_at = CURRENT_TIMESTAMP
+FROM jsonb_to_recordset($1::text::jsonb) AS u(id int, result text, comment text, pass_fail boolean)
+WHERE r.id = u.id
 `
 
-type UpdateResultValueParams struct {
-	Result   string
-	Comment  string
-	PassFail *bool
-	ID       int
-}
-
-func (q *Queries) UpdateResultValue(ctx context.Context, arg UpdateResultValueParams) error {
-	_, err := q.db.ExecContext(ctx, updateResultValue,
-		arg.Result,
-		arg.Comment,
-		arg.PassFail,
-		arg.ID,
-	)
+func (q *Queries) UpdateResultValues(ctx context.Context, rows string) error {
+	_, err := q.db.ExecContext(ctx, updateResultValues, rows)
 	return err
 }
 
-const updateStep = `-- name: UpdateStep :exec
-UPDATE form_row
-SET type = $1::int, parameter = $2::text, specification = $3::text,
-    spec_nom = $4::text, spec_min = $5::text, spec_max = $6::text,
-    spec_units = $7::text, pf_type = $8::text,
-    default_result = $9::text, hide_formula = $10::text,
-    category = $11::text, sheet_name = $12::text,
-    instrument_types = $13::text, format = $14::text,
-    comment = $15::text, updated_at = CURRENT_TIMESTAMP
-WHERE id = $16 AND form_id = $17
+const updateSteps = `-- name: UpdateSteps :exec
+UPDATE form_row f
+SET type = u.type, parameter = u.parameter, specification = u.specification,
+    spec_nom = NULLIF(u.spec_nom, ''), spec_min = NULLIF(u.spec_min, ''), spec_max = NULLIF(u.spec_max, ''),
+    spec_units = NULLIF(u.spec_units, ''), pf_type = NULLIF(u.pf_type, ''),
+    default_result = NULLIF(u.default_result, ''), hide_formula = NULLIF(u.hide_formula, ''),
+    category = NULLIF(u.category, ''), sheet_name = NULLIF(u.sheet_name, ''),
+    instrument_types = NULLIF(u.instrument_types, ''), format = NULLIF(u.format, ''),
+    comment = NULLIF(u.comment, ''), updated_at = CURRENT_TIMESTAMP
+FROM jsonb_to_recordset($2::text::jsonb)
+  AS u(id int, type int, parameter text, specification text, spec_nom text, spec_min text, spec_max text,
+       spec_units text, pf_type text, default_result text, hide_formula text, category text, sheet_name text,
+       instrument_types text, format text, comment text)
+WHERE f.id = u.id AND f.form_id = $1
 `
 
-type UpdateStepParams struct {
-	Type            int
-	Parameter       string
-	Specification   string
-	SpecNom         sql.NullString
-	SpecMin         sql.NullString
-	SpecMax         sql.NullString
-	SpecUnits       sql.NullString
-	PfType          sql.NullString
-	DefaultResult   sql.NullString
-	HideFormula     sql.NullString
-	Category        sql.NullString
-	SheetName       sql.NullString
-	InstrumentTypes sql.NullString
-	Format          sql.NullString
-	Comment         sql.NullString
-	ID              int
-	FormID          int
+type UpdateStepsParams struct {
+	FormID int
+	Rows   string
 }
 
-func (q *Queries) UpdateStep(ctx context.Context, arg UpdateStepParams) error {
-	_, err := q.db.ExecContext(ctx, updateStep,
-		arg.Type,
-		arg.Parameter,
-		arg.Specification,
-		arg.SpecNom,
-		arg.SpecMin,
-		arg.SpecMax,
-		arg.SpecUnits,
-		arg.PfType,
-		arg.DefaultResult,
-		arg.HideFormula,
-		arg.Category,
-		arg.SheetName,
-		arg.InstrumentTypes,
-		arg.Format,
-		arg.Comment,
-		arg.ID,
-		arg.FormID,
-	)
+// Saves many steps of a form. Run LockSteps first: this statement doesn't lock in a fixed order.
+func (q *Queries) UpdateSteps(ctx context.Context, arg UpdateStepsParams) error {
+	_, err := q.db.ExecContext(ctx, updateSteps, arg.FormID, arg.Rows)
 	return err
 }
