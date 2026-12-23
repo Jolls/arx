@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Handlers that save POs, RFQs, records and forms return their errors from the transaction and write the response in one place; messages are unchanged ([#624](https://github.com/Jolls/arx/issues/624))
 
+## [0.8.189] - 2026-12-22
+### Changed
+- CI runs `golangci-lint`, and its first findings are fixed ([#625](https://github.com/Jolls/arx/issues/625))
+
 ## [0.8.188] - 2026-12-22
 ### Changed
 - Four database helpers that only tests use moved out of production code ([#628](https://github.com/Jolls/arx/issues/628))
