@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+
+	"arx/SQL/migrations"
 )
 
 // unreachable DSNs fail fast at connect, so a "connect:" error proves the
@@ -140,7 +142,7 @@ func TestNewProvider_ListsEmbeddedMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	p, err := NewProvider(db)
+	p, err := NewProvider(db, migrations.FS)
 	if err != nil {
 		t.Fatalf("NewProvider: %v", err)
 	}

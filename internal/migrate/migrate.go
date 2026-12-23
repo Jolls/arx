@@ -19,6 +19,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -39,6 +40,11 @@ var errUsage = errors.New("usage: migrate status | migrate up [--yes]")
 
 // Run executes `status` or `up` (args excludes the program name).
 func Run(ctx context.Context, args []string, getenv func(string) string, in io.Reader, out io.Writer) error {
+	return run(ctx, args, getenv, in, out, migrations.FS)
+}
+
+// run is Run with the migrations taken from fsys, so tests can pass their own.
+func run(ctx context.Context, args []string, getenv func(string) string, in io.Reader, out io.Writer, fsys fs.FS) error {
 	if len(args) == 0 || (args[0] != "status" && args[0] != "up") {
 		return errUsage
 	}
@@ -82,7 +88,7 @@ func Run(ctx context.Context, args []string, getenv func(string) string, in io.R
 	if err := checkLedger(ctx, db); err != nil {
 		return err
 	}
-	p, err := NewProvider(db)
+	p, err := NewProvider(db, fsys)
 	if err != nil {
 		return err
 	}
@@ -138,8 +144,8 @@ func checkLedger(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// NewProvider returns a goose provider over the embedded migrations, recording
+// NewProvider returns a goose provider over the migrations in fsys, recording
 // into schema_migrations.
-func NewProvider(db *sql.DB) (*goose.Provider, error) {
-	return goose.NewProvider(goose.DialectPostgres, db, migrations.FS, goose.WithTableName("schema_migrations"))
+func NewProvider(db *sql.DB, fsys fs.FS) (*goose.Provider, error) {
+	return goose.NewProvider(goose.DialectPostgres, db, fsys, goose.WithTableName("schema_migrations"))
 }

@@ -38,6 +38,8 @@ Then in Settings, turn on Test Mode, set DB Server to `127.0.0.1:55432` (the fie
 
 `go test -tags integration ./arx_go/...` needs `ARX_TEST_DSN` pointing at a seeded test database (or `ARX_TEST_FROM_CONFIG=1` to use the test-mode connection saved via Settings). Against the local container above (about a minute): `ARX_TEST_DSN=postgres://postgres:postgres@127.0.0.1:55432/ArxDev?sslmode=require`. Run `restart db` between runs, since rows left by one run can fail the next. The database must be named `ArxDev` (any case); anything else, and anything containing `arxprod`, is refused. The seed data uses fixed IDs that the tests assert against (e.g. part `3005`), so don't renumber seed rows. They are excluded from the default `go test ./...`.
 
+`go test -tags integration ./internal/migrate/...` tests the migration runner with the same `ARX_TEST_DSN`, in scratch databases it creates and drops. It runs only against the container from `SQL/compose.yml` and refuses any other server.
+
 ## Dev container
 
 `.devcontainer/` gives a Go toolchain, `sqlc`, `psql` and the seeded `ArxDev` database from `SQL/compose.yml` (reachable as `db:5432`), with no manual setup. In VS Code use "Reopen in Container". `go build ./...`, `go test ./...` and `go test -tags integration ./arx_go/...` work as-is. The dev container and the local test database recipe above share a container name, so run one at a time.

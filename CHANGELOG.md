@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.198] - 2026-12-23
+### Added
+- Tests apply migrations to a scratch database, covering a failing migration, the ledger checks and `NOTICE` output; CI runs them ([#641](https://github.com/Jolls/arx/issues/641))
+
 ## [0.8.197] - 2026-12-23
 ### Fixed
 - A save in progress while an admin switches to another database fails with an error, instead of landing in the new database under whoever has the same user id there ([#640](https://github.com/Jolls/arx/issues/640))
