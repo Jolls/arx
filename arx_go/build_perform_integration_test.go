@@ -46,13 +46,10 @@ func sqlNames(stmts []string) []string {
 }
 
 // build3012SQL is what building the lot-tracked part 3012 writes: its components 3001, 3002 and
-// 3007 (lot-tracked) in ascending id order, then the receipt.
+// 3007 (lot-tracked) in ascending id order and the receipt, all in one ledger write.
 var build3012SQL = []string{
 	"CreateBuild", "CreateLot", "SetLotNumber", "SetBuildOutputLot",
-	"CreateInventoryTxn", "AddPartStock",
-	"CreateInventoryTxn", "AddPartStock",
-	"CountActivePartLot", "CreateInventoryTxn", "AddPartStock", "CreateGenealogyEdge",
-	"CreateInventoryTxn", "AddPartStock",
+	"ListActiveLotParts", "LockParts", "InsertInventoryTxns", "InsertGenealogyEdges",
 }
 
 // seedBuildRecord inserts a WIP record on partID, deleted at the end of the test.

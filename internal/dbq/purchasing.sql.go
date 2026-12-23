@@ -1673,19 +1673,19 @@ func (q *Queries) NextQuoteNumber(ctx context.Context, groupID int) (NextQuoteNu
 	return i, err
 }
 
-const receivePOLine = `-- name: ReceivePOLine :exec
-UPDATE po_line SET received_qty = received_qty + $1::numeric, date_received = $2
-WHERE id = $3
+const receivePOLines = `-- name: ReceivePOLines :exec
+UPDATE po_line l SET received_qty = l.received_qty + u.qty, date_received = $1
+FROM jsonb_to_recordset($2::text::jsonb) AS u(id int, qty numeric)
+WHERE l.id = u.id
 `
 
-type ReceivePOLineParams struct {
-	Qty          decimal.Decimal
+type ReceivePOLinesParams struct {
 	DateReceived *time.Time
-	ID           int
+	Rows         string
 }
 
-func (q *Queries) ReceivePOLine(ctx context.Context, arg ReceivePOLineParams) error {
-	_, err := q.db.ExecContext(ctx, receivePOLine, arg.Qty, arg.DateReceived, arg.ID)
+func (q *Queries) ReceivePOLines(ctx context.Context, arg ReceivePOLinesParams) error {
+	_, err := q.db.ExecContext(ctx, receivePOLines, arg.DateReceived, arg.Rows)
 	return err
 }
 

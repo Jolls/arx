@@ -59,7 +59,7 @@ func TestIntegration_SavesIndependentOfRowCount(t *testing.T) {
 }
 
 func saveCases() []saveCase {
-	return slices.Concat(recordSaveCases(), lineSaveCases())
+	return slices.Concat(recordSaveCases(), lineSaveCases(), stockSaveCases())
 }
 
 func saveText(t *testing.T, h *Handler, q string, args ...any) string {
@@ -282,7 +282,18 @@ func recordSaveCases() []saveCase {
 func saveParts(t *testing.T, h *Handler, n int) (ids []int, pns []string) {
 	t.Helper()
 	base := smokeUniq("ITEST-SAVE")
-	t.Cleanup(func() { smokeExec(context.Background(), h, `DELETE FROM part WHERE part_number LIKE $1`, base+"%") })
+	t.Cleanup(func() {
+		const parts = `(SELECT id FROM part WHERE part_number LIKE $1)`
+		for _, q := range []string{
+			`DELETE FROM genealogy WHERE child_lot_id IN (SELECT id FROM lot WHERE part_id IN ` + parts + `)`,
+			`DELETE FROM inventory_transaction WHERE part_id IN ` + parts + ` OR build_id IN (SELECT id FROM build WHERE part_id IN ` + parts + `)`,
+			`DELETE FROM build WHERE part_id IN ` + parts,
+			`DELETE FROM lot WHERE part_id IN ` + parts,
+			`DELETE FROM part WHERE part_number LIKE $1`,
+		} {
+			smokeExec(context.Background(), h, q, base+"%")
+		}
+	})
 	for k := range n {
 		pns = append(pns, fmt.Sprintf("%s-%d", base, k))
 		ids = append(ids, seedPartRow(t, h, context.Background(), partSeed{pns[k], map[string]any{"category": "BUY", "revision": "C"}}))
@@ -429,3 +440,108 @@ func lineSaveCases() []saveCase {
 
 const savedPOLines = `SELECT string_agg(line_number || ':' || part_number_snapshot || ':' || revision_snapshot || ':' || description
 	|| ':' || qty || ':' || unit_cost || ':' || vendor_part_number || ':' || part_id, ',' ORDER BY id) FROM po_line WHERE po_id=$1`
+
+// stockMatchesLedger fails when a part's cached on-hand isn't the sum of its ledger rows.
+func stockMatchesLedger(t *testing.T, h *Handler, partIDs ...int) {
+	t.Helper()
+	for _, id := range partIDs {
+		if got := saveText(t, h, `SELECT stock_on_hand || ' ' || COALESCE((SELECT SUM(qty) FROM inventory_transaction WHERE part_id = p.id), 0)
+			FROM part p WHERE id=$1`, id); strings.Fields(got)[0] != strings.Fields(got)[1] {
+			t.Errorf("part %d: stock and ledger sum = %s, want the same", id, got)
+		}
+	}
+}
+
+func stockSaveCases() []saveCase {
+	type checkFunc = func(*testing.T, *httptest.ResponseRecorder)
+	return []saveCase{
+		{
+			// A lot-tracked output; every component is lot-tracked, and the first is on two BOM lines.
+			name: "build", pattern: "/part/{id}/build", handler: func(h *Handler) http.HandlerFunc { return h.PartBuildCreate },
+			setup: func(t *testing.T, h *Handler, n int) (string, url.Values, checkFunc) {
+				parent, _, comps, _ := saveBOM(t, h, n)
+				scaleExec(t, h, `INSERT INTO bom (parent_part_id, component_part_id, line_number, qty) VALUES ($1,$2,900,0.5)`, parent, comps[0])
+				vals := url.Values{"qty": {"2"}}
+				want := []string{fmt.Sprintf("%d:-2.00000000:issue", comps[0]), fmt.Sprintf("%d:-1.00000000:issue", comps[0])}
+				for i, c := range comps {
+					lot := scaleScan(t, h, `INSERT INTO lot (part_id, lot_number) VALUES ($1,'L') RETURNING id`, c)
+					vals.Set(fmt.Sprintf("lot[%d]", c), strconv.Itoa(lot))
+					if i > 0 {
+						want = append(want, fmt.Sprintf("%d:%d.00000000:issue", c, -2*(i+1)))
+					}
+				}
+				want = append(want, fmt.Sprintf("%d:2.00000000:receipt", parent))
+				scaleExec(t, h, `UPDATE part SET tracking_mode='lot' WHERE id=$1 OR id IN (SELECT component_part_id FROM bom WHERE parent_part_id=$1)`, parent)
+				return fmt.Sprintf("/part/%d/build", parent), vals, func(t *testing.T, rec *httptest.ResponseRecorder) {
+					wantRedirect(t, rec)
+					got := saveText(t, h, `SELECT string_agg(part_id || ':' || qty || ':' || txn_type, ',' ORDER BY id) FROM inventory_transaction
+						WHERE build_id = (SELECT id FROM build WHERE part_id=$1)`, parent)
+					if got != strings.Join(want, ",") {
+						t.Errorf("ledger by id = %s\nwant %v", got, want)
+					}
+					stockMatchesLedger(t, h, append(comps, parent)...)
+					// One edge per issue, from the picked lot, with the quantity consumed.
+					if got := scaleScan(t, h, `SELECT COUNT(*)::int FROM genealogy g JOIN build b ON b.output_lot_id = g.child_lot_id
+						JOIN inventory_transaction it ON it.build_id = b.id AND it.lot_id = g.parent_lot_id AND it.qty = -g.qty_consumed
+						WHERE b.part_id=$1`, parent); got != n+1 {
+						t.Errorf("%d genealogy edges match an issue, want %d", got, n+1)
+					}
+				}
+			},
+		},
+		{
+			// n lines of one lot-tracked part, n of an untracked one, one without a part.
+			name: "receive PO", pattern: "/po/{id}/receive", handler: func(h *Handler) http.HandlerFunc { return h.POReceive },
+			setup: func(t *testing.T, h *Handler, n int) (string, url.Values, checkFunc) {
+				ids, _ := saveParts(t, h, 2)
+				scaleExec(t, h, `UPDATE part SET tracking_mode='lot' WHERE id=$1`, ids[0])
+				number, poID := createPO(t, h, "", url.Values{"supplier_id": {saveSupplier(t, h)}})
+				t.Cleanup(func() { // before createPO's cleanup deletes the lines
+					for _, tbl := range []string{"inventory_transaction", "lot"} {
+						smokeExec(context.Background(), h, `DELETE FROM `+tbl+` WHERE po_line_id IN (SELECT id FROM po_line WHERE po_id=$1)`, poID)
+					}
+				})
+				vals := url.Values{"txn_date": {"2026-03-04"}}
+				line := func(num int, part *int, qty int) {
+					id := scaleScan(t, h, `INSERT INTO po_line (po_id, line_number, part_id, qty) VALUES ($1,$2,$3,1000) RETURNING id`, poID, num, part)
+					vals.Set(fmt.Sprintf("recv[%d]", id), strconv.Itoa(qty))
+					vals.Set(fmt.Sprintf("vlot[%d]", id), fmt.Sprintf("V%d", num))
+				}
+				for i := range n {
+					line(2*i+1, &ids[0], i+1)
+					line(2*i+2, &ids[1], i+1)
+				}
+				line(2*n+1, nil, 7)
+				scaleExec(t, h, `UPDATE purchase_order SET status='sent', approval_status='approved' WHERE id=$1`, poID)
+				return "/po/" + number + "/receive", vals, func(t *testing.T, rec *httptest.ResponseRecorder) {
+					wantRedirect(t, rec)
+					if got := scaleScan(t, h, `SELECT COUNT(*)::int FROM po_line WHERE po_id=$1 AND date_received='2026-03-04'
+						AND received_qty = CASE WHEN part_id IS NULL THEN 7 ELSE (line_number+1)/2 END`, poID); got != 2*n+1 {
+						t.Errorf("%d lines received, want %d", got, 2*n+1)
+					}
+					// Every catalog line has one ledger row, in line order; a lot-tracked line's points at that line's own lot.
+					got := saveText(t, h, `SELECT string_agg(l.line_number::text, ',' ORDER BY it.id) FROM inventory_transaction it
+						JOIN po_line l ON l.id = it.po_line_id LEFT JOIN lot ON lot.id = it.lot_id
+						WHERE l.po_id=$1 AND it.qty = l.received_qty AND it.txn_type='receipt' AND it.reference = '`+number+`' AND it.part_id = l.part_id
+						AND CASE WHEN l.line_number % 2 = 0 THEN it.lot_id IS NULL
+						    ELSE lot.po_line_id = l.id AND lot.part_id = l.part_id AND lot.lot_number = lot.id::text
+						      AND lot.vendor_lot_number = 'V' || l.line_number AND lot.lot_description = 'PO `+number+`' END`, poID)
+					var want []string
+					for i := range 2 * n {
+						want = append(want, strconv.Itoa(i+1))
+					}
+					if got != strings.Join(want, ",") {
+						t.Errorf("ledger rows as expected for lines %s, want %v", got, want)
+					}
+					if got := saveText(t, h, `SELECT string_agg(l.line_number::text, ',' ORDER BY lot.id) FROM lot JOIN po_line l ON l.id = lot.po_line_id WHERE l.po_id=$1`, poID); strings.Count(got, ",") != n-1 || !strings.HasPrefix(got, "1,3,5,") {
+						t.Errorf("lots by id are for lines %s, want one per odd line in order", got)
+					}
+					stockMatchesLedger(t, h, ids...)
+					if got := scaleScan(t, h, `SELECT stock_on_hand::int FROM part WHERE id=$1`, ids[1]); got != n*(n+1)/2 {
+						t.Errorf("stock of a part on %d lines = %d, want %d", n, got, n*(n+1)/2)
+					}
+				}
+			},
+		},
+	}
+}

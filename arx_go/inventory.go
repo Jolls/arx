@@ -20,10 +20,10 @@ import (
 // buildID (#677) is the build that wrote this row (component issue / output receipt),
 // nil for movements not driven by a build.
 func (h *Handler) recordInventoryTxn(r *http.Request, tx *txLogger, partID int, txnType string, qty decimal.Decimal, txnDate time.Time, reference, note string, poLineID, lotID, buildID *int) error {
-	return inventory.New(tx).RecordTxn(r.Context(), inventory.Txn{
+	return inventory.New(tx).RecordTxns(r.Context(), []inventory.Txn{{
 		PartID: partID, Type: txnType, Qty: qty, Date: txnDate, Username: h.actorName(r),
 		Reference: reference, Note: note, POLineID: poLineID, LotID: lotID, BuildID: buildID,
-	})
+	}})
 }
 
 // InventoryTxnView is one ledger row for the Transactions tab, with the running

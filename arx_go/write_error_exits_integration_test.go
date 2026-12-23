@@ -75,8 +75,9 @@ func TestIntegration_WriteHandlerErrorExits(t *testing.T) {
 		{"POStatusTransition", h.POStatusTransition, url.Values{"target": {"open"}}, []string{"id", draftPO}, true, []exit{
 			{"BEGIN", "Error saving status"}, {"LockPOState", "Error loading PO"}, {"SetPOStatus", "Error updating PO status"}}},
 		{"POReceive", h.POReceive, url.Values{"recv[" + strconv.Itoa(sentLines[0]) + "]": {"5"}}, []string{"id", sentPO}, true, []exit{
-			{"BEGIN", "Error saving receipt"}, {"LockPOState", "Error loading PO"}, {"CreateLot", "Error creating lot"},
-			{"CreateInventoryTxn", "Error recording receipt"}, {"ReceivePOLine", "Error updating line item"},
+			{"BEGIN", "Error saving receipt"}, {"LockPOState", "Error loading PO"}, {"CreateReceiptLots", "Error creating lot"},
+			{"LockParts", "Error recording receipt"},
+			{"InsertInventoryTxns", "Error recording receipt"}, {"ReceivePOLines", "Error updating line item"},
 			{"ListPOLineQtys", "Error reloading PO lines"}, {"SetPOStatus", "Error updating PO status"}}},
 		{"POApprovalAction", h.POApprovalAction, url.Values{"action": {"submit"}}, []string{"id", rfqPO}, true, []exit{
 			{"BEGIN", "Error saving approval"}, {"LockPOState", "Error loading PO"}, {"CreatePOApprovalEvent", "Error recording approval"},

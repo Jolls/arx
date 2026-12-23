@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.204] - 2026-12-23
+### Changed
+- Recording a build and receiving a PO take the same time however many lines there are ([#646](https://github.com/Jolls/arx/issues/646))
+### Fixed
+- Two builds or PO receipts at the same time could block each other when they shared parts, and one of them failed ([#646](https://github.com/Jolls/arx/issues/646))
+
 ## [0.8.203] - 2026-12-23
 ### Changed
 - Creating and saving a PO, saving a BOM and previewing a pasted BOM take the same time however many lines there are ([#646](https://github.com/Jolls/arx/issues/646))

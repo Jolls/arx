@@ -3,14 +3,28 @@
 
 -- ── Ledger ─────────────────────────────────────────────────────────────────────
 
--- name: CreateInventoryTxn :exec
-INSERT INTO inventory_transaction (part_id, txn_type, qty, txn_date, username, reference, note, po_line_id, lot_id, build_id)
-VALUES (sqlc.arg(part_id), sqlc.arg(txn_type), sqlc.arg(qty), sqlc.arg(txn_date), sqlc.arg(username),
-        sqlc.narg(reference)::text, sqlc.narg(note)::text, sqlc.narg(po_line_id), sqlc.narg(lot_id), sqlc.narg(build_id));
+-- name: LockParts :exec
+-- Locks the parts for a stock write, ascending by id, so two writes that share parts can't deadlock
+-- (#268). ids is a JSON array of numbers.
+SELECT id FROM part WHERE id IN (SELECT jsonb_array_elements_text(sqlc.arg(ids)::text::jsonb)::int)
+ORDER BY id FOR NO KEY UPDATE;
 
--- name: AddPartStock :exec
--- The part's cached on-hand, moved by the same signed qty as its ledger row.
-UPDATE part SET stock_on_hand = stock_on_hand + sqlc.arg(qty) WHERE id = sqlc.arg(id);
+-- name: InsertInventoryTxns :exec
+-- The ledger rows, and each part's cached on-hand moved by the sum of its rows (a part can have several).
+-- Run LockParts first: this statement doesn't lock in a fixed order.
+WITH ledger AS (
+  INSERT INTO inventory_transaction (part_id, txn_type, qty, txn_date, username, reference, note, po_line_id, lot_id, build_id)
+  SELECT u.part_id, u.txn_type, u.qty, u.txn_date, u.username, NULLIF(u.reference, ''), NULLIF(u.note, ''),
+         u.po_line_id, u.lot_id, u.build_id
+  FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb)
+    AS u(ord int, part_id int, txn_type text, qty numeric, txn_date date, username text, reference text, note text,
+         po_line_id int, lot_id int, build_id int)
+  ORDER BY u.ord
+  RETURNING part_id, qty
+)
+UPDATE part p SET stock_on_hand = p.stock_on_hand + s.qty
+FROM (SELECT part_id, SUM(qty) AS qty FROM ledger GROUP BY part_id) s
+WHERE p.id = s.part_id;
 
 -- name: ListPartLedger :many
 -- Oldest first; the caller accumulates the running balance.
@@ -49,6 +63,20 @@ RETURNING id;
 -- name: SetLotNumber :exec
 UPDATE lot SET lot_number = sqlc.arg(lot_number) WHERE id = sqlc.arg(id);
 
+-- name: CreateReceiptLots :many
+-- One lot per PO line received, numbered with its own id like CreateLot's, in the order of rows.
+INSERT INTO lot (id, part_id, lot_number, lot_description, vendor_lot_number, po_line_id, is_active)
+SELECT n.id, n.part_id, n.id::text, sqlc.arg(lot_description)::text, NULLIF(n.vendor_lot_number, ''), n.po_line_id, TRUE
+FROM (
+  SELECT nextval('trace_id_seq')::int AS id, u.part_id, u.vendor_lot_number, u.po_line_id
+  FROM (
+    SELECT r.part_id, r.vendor_lot_number, r.po_line_id
+    FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb) AS r(ord int, part_id int, vendor_lot_number text, po_line_id int)
+    ORDER BY r.ord
+  ) u
+) n
+RETURNING id, COALESCE(po_line_id, 0)::int AS po_line_id;
+
 -- name: ListActiveLots :many
 SELECT id, lot_number, COALESCE(vendor_lot_number, '') AS vendor_lot
 FROM lot WHERE part_id = sqlc.arg(part_id) AND is_active = TRUE
@@ -58,6 +86,11 @@ ORDER BY created_at DESC, id DESC;
 -- Whether the lot is an active lot of the part (the build/adjustment forged-selection guard).
 SELECT COUNT(*) FROM lot WHERE id = sqlc.arg(id) AND part_id = sqlc.arg(part_id) AND is_active = TRUE;
 
+-- name: ListActiveLotParts :many
+-- The part of each of the lots that is active. ids is a JSON array of numbers.
+SELECT id, part_id FROM lot
+WHERE id IN (SELECT jsonb_array_elements_text(sqlc.arg(ids)::text::jsonb)::int) AND is_active = TRUE;
+
 -- name: CountPartLot :one
 -- Ownership only: a test record may reference a since-retired lot.
 SELECT COUNT(*) FROM lot WHERE id = sqlc.arg(id) AND part_id = sqlc.arg(part_id);
@@ -65,10 +98,12 @@ SELECT COUNT(*) FROM lot WHERE id = sqlc.arg(id) AND part_id = sqlc.arg(part_id)
 -- name: CountPartBuild :one
 SELECT COUNT(*) FROM build WHERE id = sqlc.arg(id) AND part_id = sqlc.arg(part_id);
 
--- name: CreateGenealogyEdge :exec
--- Lot→lot edge; unit endpoints are written by the record/unit flows.
+-- name: InsertGenealogyEdges :exec
+-- Lot→lot edges into one lot; unit endpoints are written by the record/unit flows.
 INSERT INTO genealogy (parent_lot_id, child_lot_id, qty_consumed)
-VALUES (sqlc.arg(parent_lot_id), sqlc.arg(child_lot_id), sqlc.arg(qty_consumed));
+SELECT u.parent_lot_id, sqlc.arg(child_lot_id)::int, u.qty_consumed
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb) AS u(ord int, parent_lot_id int, qty_consumed numeric)
+ORDER BY u.ord;
 
 -- name: ListLots :many
 -- Newest first. A NULL id or part_id leaves that filter off; a NULL n means no limit. total_count is the
@@ -233,8 +268,7 @@ WHERE b.parent_part_id = sqlc.arg(parent_part_id)
 ORDER BY b.line_number;
 
 -- name: ListBuildLines :many
--- Ascending component id: the build locks each component's part row in this order, so two builds that share
--- components can't lock them in opposite orders and deadlock (#268).
+-- Ascending component id, the order of the build's ledger rows.
 SELECT b.component_part_id, COALESCE(p.part_number, '') AS part_number, b.qty,
        COALESCE(p.category, '') AS category, p.tracking_mode
 FROM bom b JOIN part p ON b.component_part_id = p.id

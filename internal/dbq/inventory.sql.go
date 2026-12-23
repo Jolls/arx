@@ -13,21 +13,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-const addPartStock = `-- name: AddPartStock :exec
-UPDATE part SET stock_on_hand = stock_on_hand + $1 WHERE id = $2
-`
-
-type AddPartStockParams struct {
-	Qty decimal.Decimal
-	ID  int
-}
-
-// The part's cached on-hand, moved by the same signed qty as its ledger row.
-func (q *Queries) AddPartStock(ctx context.Context, arg AddPartStockParams) error {
-	_, err := q.db.ExecContext(ctx, addPartStock, arg.Qty, arg.ID)
-	return err
-}
-
 const appendLotNote = `-- name: AppendLotNote :exec
 UPDATE lot SET notes = CASE WHEN COALESCE(notes, '') = '' THEN $1::text
                             ELSE CONCAT(notes, $2::text) END
@@ -147,63 +132,6 @@ func (q *Queries) CreateBuild(ctx context.Context, arg CreateBuildParams) (int, 
 	return id, err
 }
 
-const createGenealogyEdge = `-- name: CreateGenealogyEdge :exec
-INSERT INTO genealogy (parent_lot_id, child_lot_id, qty_consumed)
-VALUES ($1, $2, $3)
-`
-
-type CreateGenealogyEdgeParams struct {
-	ParentLotID *int
-	ChildLotID  *int
-	QtyConsumed decimal.Decimal
-}
-
-// Lot→lot edge; unit endpoints are written by the record/unit flows.
-func (q *Queries) CreateGenealogyEdge(ctx context.Context, arg CreateGenealogyEdgeParams) error {
-	_, err := q.db.ExecContext(ctx, createGenealogyEdge, arg.ParentLotID, arg.ChildLotID, arg.QtyConsumed)
-	return err
-}
-
-const createInventoryTxn = `-- name: CreateInventoryTxn :exec
-
-
-INSERT INTO inventory_transaction (part_id, txn_type, qty, txn_date, username, reference, note, po_line_id, lot_id, build_id)
-VALUES ($1, $2, $3, $4, $5,
-        $6::text, $7::text, $8, $9, $10)
-`
-
-type CreateInventoryTxnParams struct {
-	PartID    int
-	TxnType   string
-	Qty       decimal.Decimal
-	TxnDate   time.Time
-	Username  string
-	Reference sql.NullString
-	Note      sql.NullString
-	PoLineID  *int
-	LotID     *int
-	BuildID   *int
-}
-
-// Inventory domain (#190, #222): the stock ledger, lots, builds, units and genealogy. sqlc
-// generates internal/dbq/inventory.sql.go from this file; the service is inventory.go.
-// ── Ledger ─────────────────────────────────────────────────────────────────────
-func (q *Queries) CreateInventoryTxn(ctx context.Context, arg CreateInventoryTxnParams) error {
-	_, err := q.db.ExecContext(ctx, createInventoryTxn,
-		arg.PartID,
-		arg.TxnType,
-		arg.Qty,
-		arg.TxnDate,
-		arg.Username,
-		arg.Reference,
-		arg.Note,
-		arg.PoLineID,
-		arg.LotID,
-		arg.BuildID,
-	)
-	return err
-}
-
 const createLot = `-- name: CreateLot :one
 
 INSERT INTO lot (part_id, lot_number, lot_description, vendor_lot_number, po_line_id, is_active)
@@ -258,6 +186,54 @@ func (q *Queries) CreateManualUnit(ctx context.Context, arg CreateManualUnitPara
 	var id int
 	err := row.Scan(&id)
 	return id, err
+}
+
+const createReceiptLots = `-- name: CreateReceiptLots :many
+INSERT INTO lot (id, part_id, lot_number, lot_description, vendor_lot_number, po_line_id, is_active)
+SELECT n.id, n.part_id, n.id::text, $1::text, NULLIF(n.vendor_lot_number, ''), n.po_line_id, TRUE
+FROM (
+  SELECT nextval('trace_id_seq')::int AS id, u.part_id, u.vendor_lot_number, u.po_line_id
+  FROM (
+    SELECT r.part_id, r.vendor_lot_number, r.po_line_id
+    FROM jsonb_to_recordset($2::text::jsonb) AS r(ord int, part_id int, vendor_lot_number text, po_line_id int)
+    ORDER BY r.ord
+  ) u
+) n
+RETURNING id, COALESCE(po_line_id, 0)::int AS po_line_id
+`
+
+type CreateReceiptLotsParams struct {
+	LotDescription string
+	Rows           string
+}
+
+type CreateReceiptLotsRow struct {
+	ID       int
+	PoLineID int
+}
+
+// One lot per PO line received, numbered with its own id like CreateLot's, in the order of rows.
+func (q *Queries) CreateReceiptLots(ctx context.Context, arg CreateReceiptLotsParams) ([]CreateReceiptLotsRow, error) {
+	rows, err := q.db.QueryContext(ctx, createReceiptLots, arg.LotDescription, arg.Rows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CreateReceiptLotsRow
+	for rows.Next() {
+		var i CreateReceiptLotsRow
+		if err := rows.Scan(&i.ID, &i.PoLineID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findTraceRecords = `-- name: FindTraceRecords :many
@@ -489,6 +465,47 @@ func (q *Queries) GetUnitProvenance(ctx context.Context, id int) (GetUnitProvena
 	return i, err
 }
 
+const insertGenealogyEdges = `-- name: InsertGenealogyEdges :exec
+INSERT INTO genealogy (parent_lot_id, child_lot_id, qty_consumed)
+SELECT u.parent_lot_id, $1::int, u.qty_consumed
+FROM jsonb_to_recordset($2::text::jsonb) AS u(ord int, parent_lot_id int, qty_consumed numeric)
+ORDER BY u.ord
+`
+
+type InsertGenealogyEdgesParams struct {
+	ChildLotID int
+	Rows       string
+}
+
+// Lot→lot edges into one lot; unit endpoints are written by the record/unit flows.
+func (q *Queries) InsertGenealogyEdges(ctx context.Context, arg InsertGenealogyEdgesParams) error {
+	_, err := q.db.ExecContext(ctx, insertGenealogyEdges, arg.ChildLotID, arg.Rows)
+	return err
+}
+
+const insertInventoryTxns = `-- name: InsertInventoryTxns :exec
+WITH ledger AS (
+  INSERT INTO inventory_transaction (part_id, txn_type, qty, txn_date, username, reference, note, po_line_id, lot_id, build_id)
+  SELECT u.part_id, u.txn_type, u.qty, u.txn_date, u.username, NULLIF(u.reference, ''), NULLIF(u.note, ''),
+         u.po_line_id, u.lot_id, u.build_id
+  FROM jsonb_to_recordset($1::text::jsonb)
+    AS u(ord int, part_id int, txn_type text, qty numeric, txn_date date, username text, reference text, note text,
+         po_line_id int, lot_id int, build_id int)
+  ORDER BY u.ord
+  RETURNING part_id, qty
+)
+UPDATE part p SET stock_on_hand = p.stock_on_hand + s.qty
+FROM (SELECT part_id, SUM(qty) AS qty FROM ledger GROUP BY part_id) s
+WHERE p.id = s.part_id
+`
+
+// The ledger rows, and each part's cached on-hand moved by the sum of its rows (a part can have several).
+// Run LockParts first: this statement doesn't lock in a fixed order.
+func (q *Queries) InsertInventoryTxns(ctx context.Context, rows string) error {
+	_, err := q.db.ExecContext(ctx, insertInventoryTxns, rows)
+	return err
+}
+
 const insertTestUnitIfAbsent = `-- name: InsertTestUnitIfAbsent :one
 INSERT INTO unit (part_id, serial_number, source)
 VALUES ($1, $2, 'test')
@@ -536,6 +553,40 @@ func (q *Queries) LinkRecordToBuild(ctx context.Context, arg LinkRecordToBuildPa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listActiveLotParts = `-- name: ListActiveLotParts :many
+SELECT id, part_id FROM lot
+WHERE id IN (SELECT jsonb_array_elements_text($1::text::jsonb)::int) AND is_active = TRUE
+`
+
+type ListActiveLotPartsRow struct {
+	ID     int
+	PartID int
+}
+
+// The part of each of the lots that is active. ids is a JSON array of numbers.
+func (q *Queries) ListActiveLotParts(ctx context.Context, ids string) ([]ListActiveLotPartsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveLotParts, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActiveLotPartsRow
+	for rows.Next() {
+		var i ListActiveLotPartsRow
+		if err := rows.Scan(&i.ID, &i.PartID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listActiveLots = `-- name: ListActiveLots :many
@@ -756,8 +807,7 @@ type ListBuildLinesRow struct {
 	TrackingMode    string
 }
 
-// Ascending component id: the build locks each component's part row in this order, so two builds that share
-// components can't lock them in opposite orders and deadlock (#268).
+// Ascending component id, the order of the build's ledger rows.
 func (q *Queries) ListBuildLines(ctx context.Context, parentPartID int) ([]ListBuildLinesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listBuildLines, parentPartID)
 	if err != nil {
@@ -1355,6 +1405,23 @@ func (q *Queries) ListUnits(ctx context.Context, arg ListUnitsParams) ([]ListUni
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockParts = `-- name: LockParts :exec
+
+
+SELECT id FROM part WHERE id IN (SELECT jsonb_array_elements_text($1::text::jsonb)::int)
+ORDER BY id FOR NO KEY UPDATE
+`
+
+// Inventory domain (#190, #222): the stock ledger, lots, builds, units and genealogy. sqlc
+// generates internal/dbq/inventory.sql.go from this file; the service is inventory.go.
+// ── Ledger ─────────────────────────────────────────────────────────────────────
+// Locks the parts for a stock write, ascending by id, so two writes that share parts can't deadlock
+// (#268). ids is a JSON array of numbers.
+func (q *Queries) LockParts(ctx context.Context, ids string) error {
+	_, err := q.db.ExecContext(ctx, lockParts, ids)
+	return err
 }
 
 const lockRecord = `-- name: LockRecord :one
