@@ -680,7 +680,7 @@ function loadListRows() {
             const tbody = table.querySelector('tbody');
             const cols  = table.querySelectorAll('thead tr:first-child th').length;
             if (tbody) tbody.innerHTML =
-                `<tr><td colspan="${cols}" class="no-results">Error loading data: ${err.message}</td></tr>`;
+                `<tr><td colspan="${cols}" class="no-results">Error loading data: ${escHtml(err.message)}</td></tr>`;
         });
 }
 
