@@ -158,14 +158,14 @@ func TestMigrationProblems(t *testing.T) {
 		t.Errorf("valid body: %q", p)
 	}
 	for name, body := range map[string]string{
-		"missing Up":            "-- +goose StatementBegin\nSELECT 1;\n-- +goose StatementEnd\n",
-		"SQL before Up":         "SELECT 1;\n-- +goose Up\n-- +goose StatementBegin\nSELECT 1;\n-- +goose StatementEnd\n",
-		"missing StatementEnd":  "-- +goose Up\n-- +goose StatementBegin\nSELECT 1;\n",
-		"Down section":          "-- +goose Up\n-- +goose StatementBegin\nSELECT 1;\n-- +goose StatementEnd\n-- +goose Down\nSELECT 1;\n",
-		"NO TRANSACTION":        "-- +goose NO TRANSACTION\n-- +goose Up\n-- +goose StatementBegin\nSELECT 1;\n-- +goose StatementEnd\n",
-		"BEGIN;":                "-- +goose Up\n-- +goose StatementBegin\nBEGIN;\nSELECT 1;\n-- +goose StatementEnd\n",
-		"COMMIT;":               "-- +goose Up\n-- +goose StatementBegin\nSELECT 1;\nCOMMIT;\n-- +goose StatementEnd\n",
-		"self-register INSERT":  "-- +goose Up\n-- +goose StatementBegin\nINSERT INTO schema_migrations (version_id, is_applied) SELECT 1, TRUE;\n-- +goose StatementEnd\n",
+		"missing Up":             "-- +goose StatementBegin\nSELECT 1;\n-- +goose StatementEnd\n",
+		"SQL before Up":          "SELECT 1;\n-- +goose Up\n-- +goose StatementBegin\nSELECT 1;\n-- +goose StatementEnd\n",
+		"missing StatementEnd":   "-- +goose Up\n-- +goose StatementBegin\nSELECT 1;\n",
+		"Down section":           "-- +goose Up\n-- +goose StatementBegin\nSELECT 1;\n-- +goose StatementEnd\n-- +goose Down\nSELECT 1;\n",
+		"NO TRANSACTION":         "-- +goose NO TRANSACTION\n-- +goose Up\n-- +goose StatementBegin\nSELECT 1;\n-- +goose StatementEnd\n",
+		"BEGIN;":                 "-- +goose Up\n-- +goose StatementBegin\nBEGIN;\nSELECT 1;\n-- +goose StatementEnd\n",
+		"COMMIT;":                "-- +goose Up\n-- +goose StatementBegin\nSELECT 1;\nCOMMIT;\n-- +goose StatementEnd\n",
+		"self-register INSERT":   "-- +goose Up\n-- +goose StatementBegin\nINSERT INTO schema_migrations (version_id, is_applied) SELECT 1, TRUE;\n-- +goose StatementEnd\n",
 		"current_database guard": "-- +goose Up\n-- +goose StatementBegin\nDO $$ BEGIN IF current_database() <> 'x' THEN RAISE EXCEPTION 'no'; END IF; END $$;\n-- +goose StatementEnd\n",
 	} {
 		if len(migrationProblems(body)) == 0 {

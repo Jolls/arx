@@ -14,10 +14,10 @@ import (
 	"github.com/gorilla/sessions"
 
 	"arx/internal/appconfig"
-	"arx/internal/digikey"
-	"arx/internal/parts"
 	arxbase "arx/internal/config"
 	arxdb "arx/internal/db"
+	"arx/internal/digikey"
+	"arx/internal/parts"
 )
 
 // dbConn is an immutable snapshot of the active connection,
@@ -68,12 +68,12 @@ type runtimeState struct {
 }
 
 type Handler struct {
-	state          atomic.Pointer[runtimeState]
-	stateMu        sync.Mutex // serializes update()'s copy-and-swap
-	store          *sessions.CookieStore
-	tmplFS         ioFS.FS
-	tmpls          map[string]*template.Template // parsed once by loadTemplates
-	releaseNotes   string
+	state        atomic.Pointer[runtimeState]
+	stateMu      sync.Mutex // serializes update()'s copy-and-swap
+	store        *sessions.CookieStore
+	tmplFS       ioFS.FS
+	tmpls        map[string]*template.Template // parsed once by loadTemplates
+	releaseNotes string
 
 	// connectDB opens a new DB connection; defaults to arxdb.Connect in New().
 	// Overridable in tests so SettingsSave's failure path needs no real dial.
@@ -93,7 +93,7 @@ type Handler struct {
 	loginMu       sync.Mutex
 	loginAttempts map[string]*loginAttempt
 
-	dk           digikey.Client
+	dk digikey.Client
 }
 
 // st returns the current runtime snapshot. A zero-value Handler (tests) yields

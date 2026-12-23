@@ -306,7 +306,7 @@ func (h *Handler) RecordDetail(w http.ResponseWriter, r *http.Request) {
 	// Independent reads (#426); record is read-only until parallel returns. Prev/next IDs are
 	// 0 when the record isn't an active record of the form, same ordering as the records list.
 	var (
-		form            records.TestForm
+		form           records.TestForm
 		results        map[int]*records.TestResult
 		liveSteps      map[int]*records.TestStep
 		prevID, nextID int
@@ -315,9 +315,18 @@ func (h *Handler) RecordDetail(w http.ResponseWriter, r *http.Request) {
 		trace          *RecordTrace
 	)
 	err = parallel(r.Context(),
-		func(ctx context.Context) (err error) { form, err = h.records().GetFormHeader(ctx, record.FormID); return },
-		func(ctx context.Context) (err error) { results, err = h.loadRecordResults(ctx, h.records(), record.ID); return },
-		func(ctx context.Context) (err error) { liveSteps, err = h.loadSteps(ctx, h.records(), record.FormID); return },
+		func(ctx context.Context) (err error) {
+			form, err = h.records().GetFormHeader(ctx, record.FormID)
+			return
+		},
+		func(ctx context.Context) (err error) {
+			results, err = h.loadRecordResults(ctx, h.records(), record.ID)
+			return
+		},
+		func(ctx context.Context) (err error) {
+			liveSteps, err = h.loadSteps(ctx, h.records(), record.FormID)
+			return
+		},
 		func(ctx context.Context) error {
 			prevID, nextID, _ = h.records().Neighbors(ctx, record.FormID, recordID)
 			return nil
@@ -436,15 +445,15 @@ func resultDef(s *records.TestStep) records.ResultDef {
 type RecordTrace struct {
 	PartID        int
 	IsLotTracked  bool
-	TracksSerials bool             // the record's part is serial/lot_serial → tested records mint a unit (#745)
-	Buildable     bool             // the record's part has a BOM → offer "Build this unit"
-	LinkedLot     *inventory.LotRow        // currently linked lot, nil if none
-	LinkedBuild   *inventory.BuildOption   // currently linked build, nil if none
-	SelectedLot   int                      // record.LotID (0 = none) — for the picker's selected option
-	SelectedBuild int                      // record.BuildID (0 = none)
-	Lots          []inventory.LotOption    // active lots to pick (editable view only)
-	Builds        []inventory.BuildOption  // builds to pick (editable view only)
-	Components    []buildComponent // BOM lines for the inline build-at-test-time panel (#747; editable + Buildable)
+	TracksSerials bool                    // the record's part is serial/lot_serial → tested records mint a unit (#745)
+	Buildable     bool                    // the record's part has a BOM → offer "Build this unit"
+	LinkedLot     *inventory.LotRow       // currently linked lot, nil if none
+	LinkedBuild   *inventory.BuildOption  // currently linked build, nil if none
+	SelectedLot   int                     // record.LotID (0 = none) — for the picker's selected option
+	SelectedBuild int                     // record.BuildID (0 = none)
+	Lots          []inventory.LotOption   // active lots to pick (editable view only)
+	Builds        []inventory.BuildOption // builds to pick (editable view only)
+	Components    []buildComponent        // BOM lines for the inline build-at-test-time panel (#747; editable + Buildable)
 }
 
 // loadRecordTrace builds the traceability view for a record's tested part (#677).

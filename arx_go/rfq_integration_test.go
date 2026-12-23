@@ -518,9 +518,9 @@ func TestIntegration_RFQCompare_BuildsGridWithBestMarkers(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
 
-	acmeID, _ := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.75)         // Acme, total 27.50
+	acmeID, _ := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.75) // Acme, total 27.50
 	defer cleanupPO(ctx, h, acmeID)
-	pmcID, _ := seedRFQQuote(t, h, ctx, 1002, acmeID, 10, 2.40)     // Precision, total 24.00 (cheaper)
+	pmcID, _ := seedRFQQuote(t, h, ctx, 1002, acmeID, 10, 2.40) // Precision, total 24.00 (cheaper)
 	defer cleanupPO(ctx, h, pmcID)
 
 	req := withGroupParam(httptest.NewRequest(http.MethodGet, "/rfq/{group}/compare", nil), strconv.Itoa(acmeID))

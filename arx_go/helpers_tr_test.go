@@ -174,7 +174,6 @@ func TestStepVisibleOnRecord(t *testing.T) {
 	}
 }
 
-
 func TestImageResult(t *testing.T) {
 	cases := []struct {
 		val  string

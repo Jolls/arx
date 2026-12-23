@@ -1,8 +1,8 @@
 package db
 
 import (
-	"strings"
 	"net/url"
+	"strings"
 	"testing"
 )
 

@@ -32,9 +32,11 @@ type FilterRow struct {
 }
 
 // ftext is a text filter and fselect a select; name completes the aria-label ("Filter <name>").
-func ftext(key, name string) FilterCol { return FilterCol{Key: key, Kind: "text", Aria: "Filter " + name} }
-func fdate(key string) FilterCol       { return FilterCol{Key: key, Kind: "date"} }
-func fnone(key string) FilterCol       { return FilterCol{Key: key, Kind: "none"} }
+func ftext(key, name string) FilterCol {
+	return FilterCol{Key: key, Kind: "text", Aria: "Filter " + name}
+}
+func fdate(key string) FilterCol { return FilterCol{Key: key, Kind: "date"} }
+func fnone(key string) FilterCol { return FilterCol{Key: key, Kind: "none"} }
 func fselect(key, name string, opts ...FilterOption) FilterCol {
 	return FilterCol{Key: key, Kind: "select", Aria: "Filter " + name, Options: opts}
 }
@@ -89,7 +91,7 @@ var filterRows = map[string][]FilterCol{
 			Options: []FilterOption{{Value: "wip", Label: "WIP", Selected: true}, {Value: "complete", Label: "Complete"},
 				{Value: "approved", Label: "Approved"}, {Value: "", Label: "All"}}},
 		fnone("col-form-rev")},
-	"part_records":    scopedRecordCols("type-options"),
+	"part_records": scopedRecordCols("type-options"),
 	"supplier_parts_ordered": {ftext("col-po", "PO number"), ftext("col-line", "line number"), ftext("col-pn", "internal part number"), ftext("col-vpn", "vendor part number"), ftext("col-desc", "description"),
 		ftext("col-qty", "quantity"), ftext("col-cost", "unit cost"), fdate("col-ordered"), fdate("col-closed"),
 		fselect("col-status", "status", append(fopts("", "All", "rfq", "RFQ"), poStatusOptions...)...)},

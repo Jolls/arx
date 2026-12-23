@@ -76,7 +76,10 @@ func (h *Handler) ReportsDashboard(w http.ResponseWriter, r *http.Request) {
 	var openPOs, receivedThisMonth int
 	err := parallel(r.Context(),
 		func(ctx context.Context) (err error) { openPOs, err = h.reports().OpenPOCount(ctx); return },
-		func(ctx context.Context) (err error) { receivedThisMonth, err = h.dashboardPOsReceivedThisMonth(ctx); return },
+		func(ctx context.Context) (err error) {
+			receivedThisMonth, err = h.dashboardPOsReceivedThisMonth(ctx)
+			return
+		},
 	)
 	if err != nil {
 		h.renderError(w, r, "Error loading dashboard: "+err.Error())

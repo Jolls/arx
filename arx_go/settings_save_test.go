@@ -132,8 +132,8 @@ func TestSettingsSave_FieldSemantics(t *testing.T) {
 // uses posted-test, then stored-test, then posted-prod, then stored-prod.
 func TestSelectConnectPassword_Precedence(t *testing.T) {
 	cases := []struct {
-		name                                          string
-		testMode, allowStored                         bool
+		name                                           string
+		testMode, allowStored                          bool
 		testPosted, storedTest, posted, storedDB, want string
 	}{
 		{"prod: posted wins", false, true, "", "", "newpw", "oldpw", "newpw"},

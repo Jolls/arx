@@ -52,7 +52,9 @@ globalThis.attId = function (mode, name) {
 // Both paths, so the characterization tests run before and after the move to static/shared.
 var pasteHelperFiles = []string{"static/clipboard_paste.js", "static/shared/clipboard_paste.js"}
 
-func pasteFiles(script string) []string { return append(append([]string{}, pasteHelperFiles...), script) }
+func pasteFiles(script string) []string {
+	return append(append([]string{}, pasteHelperFiles...), script)
+}
 
 // Parts Ctrl+V uploads the first image, only while the Add form's category is Photo (#517).
 func TestPasteCtrlV_Parts(t *testing.T) {

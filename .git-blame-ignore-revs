@@ -1,0 +1,5 @@
+# Formatting-only commits, skipped by GitHub's blame view.
+# Locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# gofmt on every Go file (#628)
+0cc2857d8d72786afccb32241a92bef8a16e5a22

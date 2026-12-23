@@ -55,12 +55,12 @@ func TestBreadcrumbPartial(t *testing.T) {
 		}
 		return renderToString(t, m["popouts"], partial, cs)
 	}
-	requireAll(t, "block", render("breadcrumb","Forms", "/records", "A<1>", "/forms/1/records", "Edit"), []string{
+	requireAll(t, "block", render("breadcrumb", "Forms", "/records", "A<1>", "/forms/1/records", "Edit"), []string{
 		`<nav aria-label="breadcrumb" class="mb-3">`, `<ol class="breadcrumb">`,
 		`<li class="breadcrumb-item"><a href="/records">Forms</a></li>`,
 		`<li class="breadcrumb-item"><a href="/forms/1/records">A&lt;1&gt;</a></li>`,
 		`<li class="breadcrumb-item active">Edit</li>`}, nil)
-	requireAll(t, "inline", render("breadcrumb_inline","Forms", "/records", nil),
+	requireAll(t, "inline", render("breadcrumb_inline", "Forms", "/records", nil),
 		[]string{`<nav aria-label="breadcrumb">`, `<ol class="breadcrumb mb-0">`, `<li class="breadcrumb-item active"></li>`}, nil)
 	if _, err := crumbs("Forms", "/records"); err == nil {
 		t.Error("crumbs without a current page: want an error")

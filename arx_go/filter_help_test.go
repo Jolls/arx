@@ -40,13 +40,13 @@ func TestFilterHelp_EveryFilterRowHasHelpButton(t *testing.T) {
 
 func TestFilterHelp_SearchBoxFilesHaveHelpButton(t *testing.T) {
 	want := map[string]int{
-		"templates/parts/part_bom_edit.html":        1,
-		"templates/pos/po_edit.html":                3,
-		"templates/parts/part_sourcing.html":        2,
-		"templates/parts/part_pricing.html":         1,
-		"templates/parts/part_pricing_form.html":    1,
-		"templates/contacts/contact_edit.html":      1,
-		"templates/settings/_tab_preferences.html":  1,
+		"templates/parts/part_bom_edit.html":       1,
+		"templates/pos/po_edit.html":               3,
+		"templates/parts/part_sourcing.html":       2,
+		"templates/parts/part_pricing.html":        1,
+		"templates/parts/part_pricing_form.html":   1,
+		"templates/contacts/contact_edit.html":     1,
+		"templates/settings/_tab_preferences.html": 1,
 	}
 	for f, n := range want {
 		got := strings.Count(readTemplate(t, f), `{{template "search_help_btn"}}`)

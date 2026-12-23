@@ -60,29 +60,29 @@ type stepFormJSON struct {
 // (steps, record, form, stored) plus the live values; the definition editor sends its rows plus form_id
 // and, for a preview, a sample record_id (-1 = the form's newest record) whose results fill in values.
 type stepResolveRequest struct {
-	Steps      []stepDefJSON        `json:"steps"`
-	Show       []int                `json:"show"` // ids to return; empty = every step
-	Values     map[int]string       `json:"values"`
+	Steps      []stepDefJSON             `json:"steps"`
+	Show       []int                     `json:"show"` // ids to return; empty = every step
+	Values     map[int]string            `json:"values"`
 	Stored     map[int]records.StepEvals `json:"stored"`
-	Record     *stepRecordJSON      `json:"record"`
-	Form       *stepFormJSON        `json:"form"`
-	FormID     int                  `json:"form_id"`
-	RecordID   int                  `json:"record_id"`
-	Queries    map[string]string    `json:"queries"`        // queries already run (earlier responses')
-	Failed     []string             `json:"failed_queries"` // queries that failed earlier: not retried
-	RunQueries bool                 `json:"run_queries"`    // false = no query runs (definition-editor lint)
-	Lint       bool                 `json:"lint"`           // return definition warnings (definition editor)
+	Record     *stepRecordJSON           `json:"record"`
+	Form       *stepFormJSON             `json:"form"`
+	FormID     int                       `json:"form_id"`
+	RecordID   int                       `json:"record_id"`
+	Queries    map[string]string         `json:"queries"`        // queries already run (earlier responses')
+	Failed     []string                  `json:"failed_queries"` // queries that failed earlier: not retried
+	RunQueries bool                      `json:"run_queries"`    // false = no query runs (definition-editor lint)
+	Lint       bool                      `json:"lint"`           // return definition warnings (definition editor)
 }
 
 type stepResolvedJSON struct {
-	Parameter     string        `json:"parameter"`
-	Specification string        `json:"specification"`
-	SpecNom       string        `json:"spec_nom"`
-	SpecMin       string        `json:"spec_min"`
-	SpecMax       string        `json:"spec_max"`
-	SpecUnits     string        `json:"spec_units"`
-	DefaultResult string        `json:"default_result"`
-	Hidden        bool          `json:"hidden"`
+	Parameter     string                `json:"parameter"`
+	Specification string                `json:"specification"`
+	SpecNom       string                `json:"spec_nom"`
+	SpecMin       string                `json:"spec_min"`
+	SpecMax       string                `json:"spec_max"`
+	SpecUnits     string                `json:"spec_units"`
+	DefaultResult string                `json:"default_result"`
+	Hidden        bool                  `json:"hidden"`
 	Warnings      []records.StepWarning `json:"warnings,omitempty"`
 }
 
@@ -96,11 +96,11 @@ type stepResolveResponse struct {
 // stepPageCtx is the edit page's embedded resolution context (record_edit.html), posted back with the live
 // values on every change.
 type stepPageCtx struct {
-	Steps  []stepDefJSON        `json:"steps"`
-	Show   []int                `json:"show"`
+	Steps  []stepDefJSON             `json:"steps"`
+	Show   []int                     `json:"show"`
 	Stored map[int]records.StepEvals `json:"stored"`
-	Record stepRecordJSON       `json:"record"`
-	Form   stepFormJSON         `json:"form"`
+	Record stepRecordJSON            `json:"record"`
+	Form   stepFormJSON              `json:"form"`
 }
 
 // maxResolveSteps caps a resolve request; a form has far fewer steps.

@@ -14,14 +14,14 @@ import (
 // settingsPageData is a connected admin's settings page with a little of everything.
 func settingsPageData(extra map[string]any) map[string]any {
 	data := map[string]any{
-		"Connected":         true,
-		"CanEditConnection": true,
-		"ActiveDBName":      "ArxDev",
-		"DBServer":          "db.example.test",
-		"DBName":            "ArxProd",
-		"DBUser":            "arxuser",
-		"TestDBName":        "ArxDev",
-		"DocControlRoot":    `C:\DocControl`,
+		"Connected":             true,
+		"CanEditConnection":     true,
+		"ActiveDBName":          "ArxDev",
+		"DBServer":              "db.example.test",
+		"DBName":                "ArxProd",
+		"DBUser":                "arxuser",
+		"TestDBName":            "ArxDev",
+		"DocControlRoot":        `C:\DocControl`,
 		"PODefaultReceiverID":   7,
 		"PODefaultReceiverName": "Acme Receiving",
 		"PODefaultContactID":    3,

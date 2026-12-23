@@ -13,7 +13,7 @@ type HistoryPoint struct {
 	IsLock  bool
 	Query   string  // FormDefHistory query: at=<day>, or at=<lock instant>&since=<previous lock|"">
 	Title   string  // tooltip, also the "Showing state after:" label
-	PctLeft float64   // position along timeline bar (5–95%)
+	PctLeft float64 // position along timeline bar (5–95%)
 }
 
 // BuildTimeline turns ListFormTimeline rows (oldest first) into timeline points (#481). Edit rows are
@@ -32,7 +32,7 @@ func BuildTimeline(rows []TimelineRow, loc *time.Location, currentRev int) []His
 		}
 	}
 	var points []HistoryPoint
-	prevLock := "" // the previous release's `at`, "" before the first
+	prevLock := ""                         // the previous release's `at`, "" before the first
 	curDay, steps := "", map[int]bool(nil) // rows arrive oldest first, so a day's edits are contiguous: its point is the last one
 	for _, row := range rows {
 		if row.EventType != "" && !row.IsLock {

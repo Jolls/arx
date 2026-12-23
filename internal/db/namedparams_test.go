@@ -42,12 +42,12 @@ func TestNamedParamRefs(t *testing.T) {
 
 func TestScanNamedParams_EdgeCases(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
-		{"'abc @pn", "'abc @pn"},     // unterminated string
-		{"/* @pn", "/* @pn"},         // unterminated block comment
-		{"-- @pn", "-- @pn"},         // line comment at EOF
+		{"'abc @pn", "'abc @pn"},      // unterminated string
+		{"/* @pn", "/* @pn"},          // unterminated block comment
+		{"-- @pn", "-- @pn"},          // line comment at EOF
 		{"-- @pn\n@pn", "-- @pn\n$1"}, // comment ends at the newline
-		{"@ x @", "@ x @"},           // lone @
-		{`"a""b @pn"`, `"a""b @pn"`}, // doubled-quote escape
+		{"@ x @", "@ x @"},            // lone @
+		{`"a""b @pn"`, `"a""b @pn"`},  // doubled-quote escape
 		{"@@pn @pn", "@@pn $1"},
 		{"a / b - c @pn", "a / b - c $1"}, // single / and - are not comments
 		{"@pn@pn", "$1$1"},

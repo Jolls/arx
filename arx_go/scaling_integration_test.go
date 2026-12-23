@@ -21,7 +21,7 @@ const scaleBaseRows, scaleExtraRows = 2, 10 // baseline is non-empty so empty-li
 // scaleFixture is a page with a growable set of child rows.
 type scaleFixture struct {
 	target   string
-	children func() int        // COUNT(*) of the page's child rows
+	children func() int         // COUNT(*) of the page's child rows
 	grow     func(n int)        // insert n more child rows, each marker-unique
 	marker   func(k int) string // text the page shows for child k (1-based); nil when the page repeats a value
 }

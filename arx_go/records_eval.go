@@ -45,7 +45,7 @@ func (h *Handler) saveQueryValues(ctx context.Context, recordID int, form url.Va
 		record.RecordType = strings.TrimSpace(form.Get("record_type"))
 	}
 	var (
-		f       records.TestForm
+		f         records.TestForm
 		liveSteps map[int]*records.TestStep
 	)
 	err = parallel(ctx,

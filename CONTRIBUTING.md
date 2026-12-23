@@ -10,6 +10,8 @@ The repo is a single Go module rooted at the repo root. From the root:
 go vet ./... && go build ./... && go test ./...
 ```
 
+CI also fails on Go files that aren't `gofmt`-formatted.
+
 Windows-only source files need a `!windows`-tagged counterpart so the Linux CI job compiles.
 
 ## Database and migrations

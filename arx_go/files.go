@@ -109,19 +109,19 @@ func (h *Handler) serveRootFile(fr fileRoot) http.HandlerFunc {
 // dirListingParams parameterizes renderDirListing by root resolution and URL
 // prefixes — the only real variation across the directory-listing handlers (#864).
 type dirListingParams struct {
-	Path          string // absolute path to list; caller has validated existence/is-dir/containment
-	RelParts      []string
-	DirURLPrefix  string // no trailing slash
-	FileURLPrefix string // no trailing slash
-	DirName       string
-	ParentURL     string
-	PO            *purchasing.PO       // set only for PO-folder listings
-	Supplier      *purchasing.Supplier // set only for supplier-folder listings
-	ActiveTab     string
-	SectionTab    string
-	ActiveDetailTab  string
-	NavBackURL    string
-	NavBackLabel  string
+	Path            string // absolute path to list; caller has validated existence/is-dir/containment
+	RelParts        []string
+	DirURLPrefix    string // no trailing slash
+	FileURLPrefix   string // no trailing slash
+	DirName         string
+	ParentURL       string
+	PO              *purchasing.PO       // set only for PO-folder listings
+	Supplier        *purchasing.Supplier // set only for supplier-folder listings
+	ActiveTab       string
+	SectionTab      string
+	ActiveDetailTab string
+	NavBackURL      string
+	NavBackLabel    string
 	UploadURLPrefix string // no trailing slash; empty disables the upload form (#36)
 }
 
@@ -202,7 +202,7 @@ func (h *Handler) renderDirListing(w http.ResponseWriter, r *http.Request, p dir
 		"NumFiles":         numFiles,
 		"ActiveTab":        p.ActiveTab,
 		"SectionTab":       p.SectionTab,
-		"ActiveDetailTab":     p.ActiveDetailTab,
+		"ActiveDetailTab":  p.ActiveDetailTab,
 		"NavBackURL":       p.NavBackURL,
 		"NavBackLabel":     p.NavBackLabel,
 		"UploadFormAction": uploadURL,

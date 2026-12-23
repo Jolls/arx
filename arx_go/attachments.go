@@ -139,7 +139,7 @@ func (h *Handler) resolveAttachmentFileInput(ctx context.Context, r *http.Reques
 		}
 		if existed {
 			return attachmentFileInput{Collision: map[string]string{
-				"Name": name,
+				"Name":     name,
 				"Category": category, "Rev": rev, "OrderID": fv(r, "order_id"),
 				"Comment": comment, "VendorScope": fv(r, "vendor_scope"),
 			}}

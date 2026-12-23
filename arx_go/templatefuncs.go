@@ -13,9 +13,9 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"arx/internal/records"
 	"arx/internal/docfiles"
 	"arx/internal/parts"
+	"arx/internal/records"
 	"arx/internal/urlutil"
 )
 
@@ -61,18 +61,18 @@ func coreTemplateFuncs() template.FuncMap {
 			}
 			return m, nil
 		},
-		"formatDate":           formatDate,
-		"fileIcon":             urlutil.FileIcon,
-		"isHTTPURL":            urlutil.IsHTTPURL,
-		"isLocalDir":           urlutil.IsLocalDir,
-		"isLocalFile":          urlutil.IsLocalFile,
-		"localFileURL":         func(val string) string { return urlutil.LocalFileURL(val, "/local/") },
-		"fileBaseName":         urlutil.FileBaseName,
-		"displayLink":          urlutil.StripLocalPrefix,
-		"attachLabel":          attachLabel,
-		"attachHref":           attachHref,
-		"isPDF":                urlutil.IsPDF,
-		"isImage":              urlutil.IsImage,
+		"formatDate":   formatDate,
+		"fileIcon":     urlutil.FileIcon,
+		"isHTTPURL":    urlutil.IsHTTPURL,
+		"isLocalDir":   urlutil.IsLocalDir,
+		"isLocalFile":  urlutil.IsLocalFile,
+		"localFileURL": func(val string) string { return urlutil.LocalFileURL(val, "/local/") },
+		"fileBaseName": urlutil.FileBaseName,
+		"displayLink":  urlutil.StripLocalPrefix,
+		"attachLabel":  attachLabel,
+		"attachHref":   attachHref,
+		"isPDF":        urlutil.IsPDF,
+		"isImage":      urlutil.IsImage,
 		"deref": func(d *decimal.Decimal) decimal.Decimal {
 			if d == nil {
 				return decimal.Zero

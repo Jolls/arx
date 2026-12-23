@@ -371,7 +371,7 @@ func (h *Handler) renderSupplierAttachments(w http.ResponseWriter, r *http.Reque
 		"EditingAtt":  editingAtt,
 		"ActiveTab":   "suppliers", "ActiveDetailTab": "attachments",
 		"NavBackURL": backURL, "NavBackLabel": backLabel,
-		"NextOrderID":              nextOrderID,
+		"NextOrderID":             nextOrderID,
 		"SupplierFilesConfigured": h.cfg().SupplierFilesRoot != "",
 	}
 	maps.Copy(data, extra)
