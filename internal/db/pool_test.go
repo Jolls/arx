@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -121,4 +122,35 @@ func TestSetObserver_NilStopsReports(t *testing.T) {
 	if n.Load() != 1 {
 		t.Errorf("observer count = %d after SetObserver(nil), want 1", n.Load())
 	}
+}
+
+// The observer gets the caller's ctx, the statement and its arguments without pgx's own option, and
+// its end func runs once the result has been read.
+func TestEventTracer_ReportsQuery(t *testing.T) {
+	t.Cleanup(func() { queryObserver.Store(nil) })
+	ctx := context.WithValue(context.Background(), ctxKey{}, "req")
+	ended := 0
+	SetQueryObserver(func(got context.Context, query string, args []any) func() {
+		if got.Value(ctxKey{}) != "req" || query != "SELECT $1" || !slices.Equal(args, []any{7}) {
+			t.Errorf("observer got ctx value %v, query %q, args %v", got.Value(ctxKey{}), query, args)
+		}
+		return func() { ended++ }
+	})
+	for _, args := range [][]any{{7}, {pgx.QueryResultFormatsByOID{}, 7}} { // as Exec and Query pass them
+		ended = 0
+		qctx := eventTracer{}.TraceQueryStart(ctx, nil, pgx.TraceQueryStartData{SQL: "SELECT $1", Args: args})
+		if ended != 0 {
+			t.Error("end ran before the query ended")
+		}
+		eventTracer{}.TraceQueryEnd(qctx, nil, pgx.TraceQueryEndData{})
+		if ended != 1 {
+			t.Errorf("end ran %d times, want 1", ended)
+		}
+	}
+
+	SetQueryObserver(func(context.Context, string, []any) func() { return nil })
+	if got := (eventTracer{}).TraceQueryStart(ctx, nil, pgx.TraceQueryStartData{}); got != ctx {
+		t.Error("no end func: want the ctx unchanged")
+	}
+	eventTracer{}.TraceQueryEnd(ctx, nil, pgx.TraceQueryEndData{})
 }

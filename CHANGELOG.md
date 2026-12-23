@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Error messages say in plain words what went wrong, such as "that part number is already in use", instead of showing database or file system text; the detail is in the server log, and on screen in debug mode ([#626](https://github.com/Jolls/arx/issues/626))
 
+## [0.8.193] - 2026-12-22
+### Added
+- Tests for write paths and gates that neither suite covered: the PO print approval gate, refused build quantities, first-run admin creation, PO and supplier folder uploads, DigiKey credential saving, the attachment batch staging check and the record date on a build at test time ([#627](https://github.com/Jolls/arx/issues/627))
+
+## [0.8.192] - 2026-12-22
+### Changed
+- Debug mode logs and times SQL through pgx's query tracer, so every statement on the app's connections is covered, including `begin`; times now include reading the rows but not waiting for a connection ([#629](https://github.com/Jolls/arx/issues/629))
+
 ## [0.8.191] - 2026-12-22
 ### Changed
 - Creating and updating a PO, setting its status after a receipt and declining an RFQ's other quotes moved from the page handlers into `internal/purchasing` ([#624](https://github.com/Jolls/arx/issues/624))

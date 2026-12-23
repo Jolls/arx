@@ -42,16 +42,17 @@ func ReadOnlyDSN(dsn string) (string, error) {
 // default to read-only transactions with a statement timeout, so the database
 // itself refuses writes (including from functions called in a SELECT). No
 // connection is made until first use. Used for admin-authored named queries.
-// Its pool is not observed (SetObserver covers pools built by Connect only).
 func OpenReadOnly(dsn string) (*sql.DB, error) {
 	roDSN, err := ReadOnlyDSN(dsn)
 	if err != nil {
 		return nil, err
 	}
-	database, err := sql.Open("pgx", roDSN)
+	cfg, err := pgx.ParseConfig(roDSN)
 	if err != nil {
 		return nil, fmt.Errorf("open: %w", err)
 	}
+	cfg.Tracer = eventTracer{}
+	database := stdlib.OpenDB(*cfg)
 	database.SetMaxOpenConns(2)
 	return database, nil
 }
@@ -73,7 +74,7 @@ const (
 )
 
 // SetObserver registers fn to be told, with the originating request's ctx, of each Event on
-// pools built by Connect. nil clears it. Safe for concurrent use.
+// pools built by Connect or OpenReadOnly. nil clears it. Safe for concurrent use.
 func SetObserver(fn func(context.Context, Event)) {
 	if fn == nil {
 		observer.Store(nil)
@@ -90,13 +91,43 @@ func notify(ctx context.Context, e Event) {
 	}
 }
 
-// eventTracer reports connection opens and statement preparations; pings come from shouldPing.
+// QueryObserver is called with the caller's ctx as a statement is sent (begin, commit and rollback
+// included). The func it returns, if any, runs when the statement's result has been read.
+type QueryObserver func(ctx context.Context, query string, args []any) (end func())
+
+// SetQueryObserver registers fn for every statement on pools built by Connect or OpenReadOnly.
+// Safe for concurrent use.
+func SetQueryObserver(fn QueryObserver) { queryObserver.Store(&fn) }
+
+var queryObserver atomic.Pointer[QueryObserver]
+
+type queryEndKey struct{}
+
+// eventTracer reports statements, connection opens and statement preparations; pings come from
+// shouldPing.
 type eventTracer struct{}
 
-func (eventTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+func (eventTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	fn := queryObserver.Load()
+	if fn == nil {
+		return ctx
+	}
+	args := d.Args
+	if len(args) > 0 {
+		if _, ok := args[0].(pgx.QueryResultFormatsByOID); ok { // option pgx's stdlib puts before a query's arguments
+			args = args[1:]
+		}
+	}
+	if end := (*fn)(ctx, d.SQL, args); end != nil {
+		return context.WithValue(ctx, queryEndKey{}, end)
+	}
 	return ctx
 }
-func (eventTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+func (eventTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	if end, ok := ctx.Value(queryEndKey{}).(func()); ok {
+		end()
+	}
+}
 func (eventTracer) TraceConnectStart(ctx context.Context, _ pgx.TraceConnectStartData) context.Context {
 	notify(ctx, EventConnect)
 	return ctx

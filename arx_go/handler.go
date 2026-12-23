@@ -161,6 +161,7 @@ func New(db *sql.DB, cfg *arxbase.Config, tmplFS ioFS.FS, releaseNotes []byte) *
 		conn = newDBConn(db, dsn)
 	}
 	h.state.Store(&runtimeState{cfg: cfg, conn: conn})
+	arxdb.SetQueryObserver(h.observeSQL)
 	return h
 }
 
