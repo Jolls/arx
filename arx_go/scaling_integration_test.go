@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"net/http"
 	"os"
@@ -410,8 +409,7 @@ func TestIntegration_HiddenEvents_FreshPool(t *testing.T) {
 	run := func(ctx context.Context, q string) {
 		t.Helper()
 		var one int
-		err := timeQuery(ctx, q, func() *sql.Row { return db.QueryRowContext(ctx, q) }).Scan(&one)
-		if err != nil {
+		if err := db.QueryRowContext(ctx, q).Scan(&one); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}

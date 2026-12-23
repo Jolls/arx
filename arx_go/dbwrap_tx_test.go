@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,7 +19,10 @@ import (
 )
 
 // txFakeDriver is a database/sql driver whose only working operations are BEGIN/COMMIT/ROLLBACK.
-type txFakeDriver struct{ beginErr, commitErr error }
+type txFakeDriver struct {
+	beginErr, commitErr error
+	ended               []string // COMMITs and ROLLBACKs since the last txFakeHandler
+}
 type txFakeConn struct{ d *txFakeDriver }
 type txFakeTx struct{ d *txFakeDriver }
 
@@ -33,8 +37,8 @@ func (c txFakeConn) Begin() (driver.Tx, error) {
 	}
 	return txFakeTx{c.d}, nil
 }
-func (t txFakeTx) Commit() error   { return t.d.commitErr }
-func (t txFakeTx) Rollback() error { return nil }
+func (t txFakeTx) Commit() error   { t.d.ended = append(t.d.ended, "COMMIT"); return t.d.commitErr }
+func (t txFakeTx) Rollback() error { t.d.ended = append(t.d.ended, "ROLLBACK"); return nil }
 
 func init() {
 	sql.Register("tx-fake", &txFakeDriver{})
@@ -50,6 +54,7 @@ func txFakeHandler(t *testing.T, driverName string) *Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
+	db.Driver().(*txFakeDriver).ended = nil
 	cfg := &arxbase.Config{}
 	cfg.SessionSecret, cfg.DebugMode = "test-secret", true
 	return New(db, cfg, nil, nil)
@@ -65,35 +70,16 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-func assertTxLog(t *testing.T, logs string, wantCommit, wantRollback bool) {
+// assertTxEnd checks the only COMMIT or ROLLBACK that reached the driver.
+func assertTxEnd(t *testing.T, h *Handler, want string) {
 	t.Helper()
-	if got := strings.Contains(logs, "COMMIT"); got != wantCommit {
-		t.Errorf("COMMIT logged = %v, want %v; log:\n%s", got, wantCommit, logs)
+	if got := h.database().Driver().(*txFakeDriver).ended; !slices.Equal(got, []string{want}) {
+		t.Errorf("driver saw %v, want [%s]", got, want)
 	}
-	if got := strings.Contains(logs, "ROLLBACK"); got != wantRollback {
-		t.Errorf("ROLLBACK logged = %v, want %v; log:\n%s", got, wantRollback, logs)
-	}
-}
-
-func TestTxLogger_RollbackAfterCommitIsSilentNoop(t *testing.T) {
-	h := txFakeHandler(t, "tx-fake")
-	logs := captureLog(t)
-	tx, err := h.beginTx(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
-	if err := tx.Rollback(); err != nil {
-		t.Errorf("Rollback after Commit = %v, want nil", err)
-	}
-	assertTxLog(t, logs.String(), true, false)
 }
 
 func TestInTx_CommitsWhenFnReturnsNil(t *testing.T) {
 	h := txFakeHandler(t, "tx-fake")
-	logs := captureLog(t)
 	calls := 0
 	err := h.inTx(context.Background(), func(tx *txLogger) error {
 		calls++
@@ -108,18 +94,17 @@ func TestInTx_CommitsWhenFnReturnsNil(t *testing.T) {
 	if calls != 1 {
 		t.Errorf("fn called %d times, want 1", calls)
 	}
-	assertTxLog(t, logs.String(), true, false)
+	assertTxEnd(t, h, "COMMIT")
 }
 
 func TestInTx_RollsBackWhenFnErrors(t *testing.T) {
 	h := txFakeHandler(t, "tx-fake")
-	logs := captureLog(t)
 	sentinel := errors.New("step failed")
 	err := h.inTx(context.Background(), func(*txLogger) error { return sentinel })
 	if !errors.Is(err, sentinel) {
 		t.Errorf("inTx = %v, want %v", err, sentinel)
 	}
-	assertTxLog(t, logs.String(), false, true)
+	assertTxEnd(t, h, "ROLLBACK")
 }
 
 func TestInTx_BeginErrorSkipsFn(t *testing.T) {
@@ -136,12 +121,11 @@ func TestInTx_BeginErrorSkipsFn(t *testing.T) {
 
 func TestInTx_CommitErrorNoFalseRollback(t *testing.T) {
 	h := txFakeHandler(t, "tx-fake-commitfail")
-	logs := captureLog(t)
 	err := h.inTx(context.Background(), func(*txLogger) error { return nil })
 	if err == nil || !strings.Contains(err.Error(), "commit boom") {
 		t.Errorf("inTx = %v, want an error containing %q", err, "commit boom")
 	}
-	assertTxLog(t, logs.String(), true, false)
+	assertTxEnd(t, h, "COMMIT")
 }
 
 // TestTxBeginFailure_Responses pins what a handler renders when BEGIN fails. Since #509 a BEGIN
@@ -220,7 +204,7 @@ func TestTxScaffoldsUseInTx(t *testing.T) {
 // and answers with the claim's 500 message (#524).
 func TestResyncRecord_StatementErrorResponse(t *testing.T) {
 	h := txFakeHandler(t, "tx-fake")
-	logs := captureLog(t)
+	captureLog(t)
 	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(""))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetPathValue("id", "5")
@@ -229,5 +213,5 @@ func TestResyncRecord_StatementErrorResponse(t *testing.T) {
 	if rec.Code != http.StatusInternalServerError || rec.Body.String() != "resync error\n" {
 		t.Errorf("response = %d %q, want 500 %q", rec.Code, rec.Body.String(), "resync error\n")
 	}
-	assertTxLog(t, logs.String(), false, true)
+	assertTxEnd(t, h, "ROLLBACK")
 }

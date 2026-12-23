@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.194] - 2026-12-22
+### Changed
+- Debug mode logs and times SQL through pgx's query tracer, so every statement on the app's connections is covered, including `begin`; times now include reading the rows but not waiting for a connection ([#629](https://github.com/Jolls/arx/issues/629))
+
 ## [0.8.188] - 2026-12-22
 ### Changed
 - Four database helpers that only tests use moved out of production code ([#628](https://github.com/Jolls/arx/issues/628))

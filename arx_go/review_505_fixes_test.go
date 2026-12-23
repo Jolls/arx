@@ -67,7 +67,7 @@ func TestCachedUserByID_SyncResultDroppedAfterInvalidation(t *testing.T) {
 func TestLogSQL_RedactsAppConfigSecret(t *testing.T) {
 	h := txFakeHandler(t, "tx-fake")
 	buf := captureLog(t)
-	h.logSQL("INSERT INTO app_config (setting_key, setting_value) VALUES ($1, $2)", digikeyClientSecretKey, "dk-s3cret")
+	h.observeSQL(context.Background(), "INSERT INTO app_config (setting_key, setting_value) VALUES ($1, $2)", []any{digikeyClientSecretKey, "dk-s3cret"})
 	if want := "args=[" + settings.SecretKeyPrefix + "digikey_client [REDACTED]]"; strings.Contains(buf.String(), "dk-s3cret") || !strings.Contains(buf.String(), want) {
 		t.Errorf("log = %q, want %q", buf.String(), want)
 	}
