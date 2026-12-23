@@ -404,7 +404,7 @@ func (h *Handler) PODetail(w http.ResponseWriter, r *http.Request) {
 	for _, item := range items {
 		lineTotal = lineTotal.Add(item.Qty.Mul(item.UnitCost))
 	}
-	h.setNavContext(w, r, fmt.Sprintf("/po/%s", po.Number), "PO #"+po.Number)
+	h.setNavContext(w, r, "/po/"+po.Number, "PO #"+po.Number)
 	sess := h.session(r)
 	backURL, backLabel := navBack(sess)
 	canApprove := false
@@ -682,7 +682,7 @@ func (h *Handler) POEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error loading PO items: "+err.Error())
 		return
 	}
-	h.setNavContext(w, r, fmt.Sprintf("/po/%s", po.Number), "PO #"+po.Number)
+	h.setNavContext(w, r, "/po/"+po.Number, "PO #"+po.Number)
 	sess := h.session(r)
 	backURL, backLabel := navBack(sess)
 	h.renderPOForm(w, r, po, map[string]any{
@@ -922,7 +922,7 @@ func (h *Handler) PONote(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.setNavContext(w, r, fmt.Sprintf("/po/%s", po.Number), "PO #"+po.Number)
+	h.setNavContext(w, r, "/po/"+po.Number, "PO #"+po.Number)
 	sess := h.session(r)
 	backURL, backLabel := navBack(sess)
 	h.render(w, r, "pos/po_note.html", map[string]any{
@@ -1103,7 +1103,7 @@ func (h *Handler) POFolder(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.setNavContext(w, r, fmt.Sprintf("/po/%s", po.Number), "PO #"+po.Number)
+	h.setNavContext(w, r, "/po/"+po.Number, "PO #"+po.Number)
 	h.renderPOFolder(w, r, po, nil)
 }
 
@@ -1113,7 +1113,7 @@ func (h *Handler) POFolderSub(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.setNavContext(w, r, fmt.Sprintf("/po/%s", po.Number), "PO #"+po.Number)
+	h.setNavContext(w, r, "/po/"+po.Number, "PO #"+po.Number)
 	splat := strings.TrimPrefix(r.URL.Path, fmt.Sprintf("/po/%s/folder/", num))
 	h.renderPOFolder(w, r, po, docfiles.SplatParts(splat))
 }

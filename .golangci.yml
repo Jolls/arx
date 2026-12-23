@@ -15,11 +15,6 @@ linters:
     - unused
   exclusions:
     generated: strict # skips sqlc's internal/dbq
-    rules:
-      # Temporary: pos.go is being rewritten on another branch (#624). Fix these lines and drop the rule after it merges.
-      - linters: [perfsprint]
-        path: arx_go/pos\.go
-        source: setNavContext\(w, r, fmt\.Sprintf\("/po/%s"
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
