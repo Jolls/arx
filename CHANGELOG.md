@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Tests apply migrations to a scratch database, covering a failing migration, the ledger checks and `NOTICE` output; CI runs them ([#641](https://github.com/Jolls/arx/issues/641))
 
+## [0.8.197] - 2026-12-23
+### Fixed
+- A save in progress while an admin switches to another database fails with an error, instead of landing in the new database under whoever has the same user id there ([#640](https://github.com/Jolls/arx/issues/640))
+
 ## [0.8.196] - 2026-12-23
 ### Security
 - The error shown when a list fails to load is escaped, so it can't be read as HTML
