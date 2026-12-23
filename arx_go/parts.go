@@ -165,7 +165,7 @@ func (h *Handler) PartDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.setNavContext(w, r, fmt.Sprintf("/part/%d", p.ID), p.PartNumber)
-	h.applyCategoryTabs(r.Context(), &p)
+	h.applyCategoryTabs(&p)
 	sess := h.session(r)
 	backURL, backLabel := navBack(sess)
 
@@ -428,7 +428,7 @@ func (h *Handler) PartDetails(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error retrieving part: "+err.Error())
 		return
 	}
-	h.applyCategoryTabs(r.Context(), &full)
+	h.applyCategoryTabs(&full)
 	full.ThumbnailURL = p.ThumbnailURL
 	data["Part"] = full
 	h.render(w, r, "parts/part_details.html", data)
@@ -447,7 +447,7 @@ func (h *Handler) PartEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error retrieving part: "+err.Error())
 		return
 	}
-	h.applyCategoryTabs(r.Context(), &full) // resolve tabs for the part_detail_tabs partial
+	h.applyCategoryTabs(&full) // resolve tabs for the part_detail_tabs partial
 	// GetPart doesn't select this (#56); carry it over from the
 	// fetchPartBasic-backed p above rather than a third query.
 	full.ThumbnailURL = p.ThumbnailURL
@@ -487,7 +487,7 @@ func (h *Handler) renderPartEditError(w http.ResponseWriter, r *http.Request, ms
 	}
 	units, _ := h.parts().ListUOMs(r.Context())
 	pf := partFromForm(r)
-	h.applyCategoryTabs(r.Context(), &pf)
+	h.applyCategoryTabs(&pf)
 	pf.ThumbnailURL = p.ThumbnailURL
 	data["Part"] = pf
 	data["IsNew"] = false
@@ -824,7 +824,7 @@ func (h *Handler) PartBOMPastePreview(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "Error retrieving part", err)
 		return
 	}
-	h.applyCategoryTabs(r.Context(), &p)
+	h.applyCategoryTabs(&p)
 	if !tabVisible(p, "bom") {
 		http.Error(w, "The bom section does not apply to "+p.Category+" parts.", http.StatusBadRequest)
 		return

@@ -37,8 +37,8 @@ func ftext(key, name string) FilterCol {
 }
 func fdate(key string) FilterCol { return FilterCol{Key: key, Kind: "date"} }
 func fnone(key string) FilterCol { return FilterCol{Key: key, Kind: "none"} }
-func fselect(key, name string, opts ...FilterOption) FilterCol {
-	return FilterCol{Key: key, Kind: "select", Aria: "Filter " + name, Options: opts}
+func fselect(key string, opts ...FilterOption) FilterCol {
+	return FilterCol{Key: key, Kind: "select", Aria: "Filter status", Options: opts}
 }
 
 func fopts(pairs ...string) []FilterOption {
@@ -55,7 +55,7 @@ var poStatusOptions = fopts("draft", "Draft", "open", "Open", "sent", "Sent", "p
 
 // recordStatusSelect is the WIP/Complete/Approved status filter shared by the records tables.
 func recordStatusSelect(key string) FilterCol {
-	return fselect(key, "status", fopts("", "All", "wip", "WIP", "complete", "Complete", "approved", "Approved")...)
+	return fselect(key, fopts("", "All", "wip", "WIP", "complete", "Complete", "approved", "Approved")...)
 }
 
 func recordTypeFilter(key, listID string) FilterCol {
@@ -78,9 +78,9 @@ var filterRows = map[string][]FilterCol{
 	"parts": {ftext("col-pn", "part number"), ftext("col-rev", "rev"), ftext("col-title", "description"), ftext("col-detail", "detail"), ftext("col-reqby", "originator"), fdate("col-date"),
 		{Key: "col-cat", Kind: "dynselect", Aria: "Filter type"}, fdate("col-modified"), ftext("col-attach", "attachments"), ftext("col-polines", "PO lines")},
 	"pos": {ftext("col-num", "PO number"),
-		fselect("col-status", "status", append(fopts("", "All"), poStatusOptions...)...),
+		fselect("col-status", append(fopts("", "All"), poStatusOptions...)...),
 		ftext("col-vendor", "vendor"), fdate("col-ordered"), fdate("col-closed"), ftext("col-orderer", "orderer"), ftext("col-cost", "total cost")},
-	"rfqs": {ftext("col-num", "RFQ number"), fselect("col-status", "status", fopts("", "All", "open", "Open", "awarded", "Awarded", "declined", "Declined")...),
+	"rfqs": {ftext("col-num", "RFQ number"), fselect("col-status", fopts("", "All", "open", "Open", "awarded", "Awarded", "declined", "Declined")...),
 		ftext("col-quotes", "quotes"), ftext("col-vendors", "vendors"), fdate("col-requested"), ftext("col-cost", "quoted cost")},
 	"forms": {ftext("col-pn", "part number"), ftext("col-desc", "description"), ftext("col-rev", "rev"), ftext("col-status", "status")},
 	"test_report": {ftext("col-sn", "serial number"), ftext("col-pn", "part number"), fdate("col-record-date"), fdate("col-result-date"),
@@ -94,14 +94,14 @@ var filterRows = map[string][]FilterCol{
 	"part_records": scopedRecordCols("type-options"),
 	"supplier_parts_ordered": {ftext("col-po", "PO number"), ftext("col-line", "line number"), ftext("col-pn", "internal part number"), ftext("col-vpn", "vendor part number"), ftext("col-desc", "description"),
 		ftext("col-qty", "quantity"), ftext("col-cost", "unit cost"), fdate("col-ordered"), fdate("col-closed"),
-		fselect("col-status", "status", append(fopts("", "All", "rfq", "RFQ"), poStatusOptions...)...)},
+		fselect("col-status", append(fopts("", "All", "rfq", "RFQ"), poStatusOptions...)...)},
 	"part_lot_trace":  scopedRecordCols("lot-type-options"),
 	"part_unit_trace": scopedRecordCols("unit-type-options"),
 	"lots": {ftext("col-lot", "lot number"), ftext("col-vendorlot", "vendor lot"), ftext("col-lotdesc", "lot description"), ftext("col-pn", "part number"), ftext("col-partdesc", "part description"), ftext("col-notes", "notes"),
 		// "active*" is a whole-field glob: a plain "active" substring would also match "inactive".
-		fdate("col-created"), fselect("col-status", "status", fopts("", "All", "active*", "Active", "inactive", "Inactive")...)},
+		fdate("col-created"), fselect("col-status", fopts("", "All", "active*", "Active", "inactive", "Inactive")...)},
 	"units": {ftext("col-sn", "serial number"), ftext("col-pn", "part number"), ftext("col-partdesc", "description"), ftext("col-lot", "lot"), fdate("col-created"),
-		fselect("col-status", "status", fopts("", "All", "active", "Active", "scrapped", "Scrapped")...)},
+		fselect("col-status", fopts("", "All", "active", "Active", "scrapped", "Scrapped")...)},
 	"builds": {ftext("col-build", "build"), ftext("col-pn", "part number"), ftext("col-partdesc", "description"), ftext("col-qty", "quantity"), fdate("col-date"), ftext("col-lot", "output lot"), ftext("col-note", "note")},
 }
 

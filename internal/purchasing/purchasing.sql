@@ -341,6 +341,9 @@ WHERE number = sqlc.arg(number) AND (status = 'rfq' OR approval_status = 'approv
 INSERT INTO purchase_order_history (po_id, event_type, from_status, to_status, note, changed_by)
 VALUES (sqlc.arg(po_id), 'status', sqlc.narg(from_status)::text, sqlc.arg(to_status)::text, sqlc.narg(note)::text, sqlc.arg(changed_by));
 
+-- name: GetPartRevision :one
+SELECT revision::text AS revision FROM part WHERE id = $1;
+
 -- name: CreatePOLine :exec
 INSERT INTO po_line (po_id, line_number, part_number_snapshot, revision_snapshot, description, qty, unit_cost, vendor_part_number, part_id)
 VALUES (sqlc.arg(po_id), sqlc.arg(line_number), sqlc.arg(part_number)::text, sqlc.arg(revision)::text, sqlc.arg(description)::text,

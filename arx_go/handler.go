@@ -227,7 +227,7 @@ func (h *Handler) appConfigGet(ctx context.Context, key string) (string, error) 
 }
 
 // appConfigGetOr reads a single key from app_config and returns def on any error or missing key.
-func (h *Handler) appConfigGetOr(ctx context.Context, key, def string) string {
+func (h *Handler) appConfigGetOr(ctx context.Context, key, def string) string { //nolint:unparam // tests pass a sentinel def to tell a missing key from an empty one
 	val, err := h.appConfigGet(ctx, key)
 	if err != nil {
 		return def

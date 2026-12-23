@@ -3,6 +3,7 @@ package purchasing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 )
@@ -58,6 +59,52 @@ func (s *Service) ChangeStatus(ctx context.Context, st POState, target, actor st
 	return nil
 }
 
+// UpdateReceiptStatus moves the sent or partially received PO in st to the status its lines'
+// receipts call for (receiptStatus), if that differs. st must come from LockPOState on the
+// transaction that recorded the receipts.
+func (s *Service) UpdateReceiptStatus(ctx context.Context, st POState, actor string, now time.Time) error {
+	lines, err := s.ListPOLineQtys(ctx, st.ID)
+	if err != nil {
+		return fmt.Errorf("reloading PO lines: %w", err)
+	}
+	target := receiptStatus(lines)
+	if target == "" || target == st.Status {
+		return nil
+	}
+	// From sent or partially_received, every derived target is an allowed transition.
+	if err := s.ChangeStatus(ctx, st, target, actor, now); err != nil {
+		return fmt.Errorf("updating PO status: %w", err)
+	}
+	return nil
+}
+
+// receiptStatus returns the status a sent / partially-received PO should
+// hold given its current lines: "closed" when every line is fully received
+// (received >= ordered), "partially_received" when any qty has been received, or
+// "" (no change) when nothing has been received.
+func receiptStatus(items []POLine) string {
+	if len(items) == 0 {
+		return ""
+	}
+	anyReceived, allFull := false, true
+	for _, it := range items {
+		if it.ReceivedQty.IsPositive() {
+			anyReceived = true
+		}
+		if it.ReceivedQty.LessThan(it.Qty) {
+			allFull = false
+		}
+	}
+	switch {
+	case allFull:
+		return "closed"
+	case anyReceived:
+		return "partially_received"
+	default:
+		return ""
+	}
+}
+
 // ResetApproval clears PO poID's approval back to not_submitted and logs a
 // 'reset' approval event with note. Used when an edit or a cancellation
 // invalidates a prior approval decision (#267).
@@ -66,4 +113,27 @@ func (s *Service) ResetApproval(ctx context.Context, poID int, note, actor strin
 		return err
 	}
 	return s.CreatePOApprovalEvent(ctx, poID, "reset", &note, actor)
+}
+
+// DeclineRFQSiblings cancels group groupID's quotes other than awardedID (retained, not deleted) and
+// records note on each. A quote no longer in 'rfq', e.g. changed meanwhile, is left alone (#191).
+func (s *Service) DeclineRFQSiblings(ctx context.Context, groupID, awardedID int, note, actor string) error {
+	ids, err := s.ListOpenRFQSiblings(ctx, groupID, awardedID)
+	if err != nil {
+		return fmt.Errorf("finding sibling quotes: %w", err)
+	}
+	rfq := "rfq"
+	for _, id := range ids {
+		declined, err := s.DeclineRFQQuote(ctx, id)
+		if err != nil {
+			return fmt.Errorf("declining quote: %w", err)
+		}
+		if !declined {
+			continue
+		}
+		if err := s.CreatePOStatusEventNote(ctx, id, &rfq, "cancelled", note, actor); err != nil {
+			return fmt.Errorf("recording decline: %w", err)
+		}
+	}
+	return nil
 }

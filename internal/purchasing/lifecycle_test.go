@@ -1,6 +1,10 @@
 package purchasing
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/shopspring/decimal"
+)
 
 func TestApprovalAllowsSend(t *testing.T) {
 	if !ApprovalAllowsSend("approved") {
@@ -47,6 +51,29 @@ func TestCanTransition(t *testing.T) {
 	for _, c := range disallowed {
 		if CanTransition(c.from, c.to) {
 			t.Errorf("CanTransition(%q,%q) = true, want false", c.from, c.to)
+		}
+	}
+}
+
+func TestReceiptStatus(t *testing.T) {
+	line := func(ordered, received float64) POLine {
+		return POLine{Qty: decimal.NewFromFloat(ordered), ReceivedQty: decimal.NewFromFloat(received)}
+	}
+	cases := []struct {
+		name  string
+		items []POLine
+		want  string
+	}{
+		{"nothing received", []POLine{line(10, 0), line(5, 0)}, ""},
+		{"some received", []POLine{line(10, 4), line(5, 0)}, "partially_received"},
+		{"all fully received", []POLine{line(10, 10), line(5, 5)}, "closed"},
+		{"over-receipt counts as full", []POLine{line(10, 12), line(5, 5)}, "closed"},
+		{"mixed full and partial", []POLine{line(10, 10), line(5, 2)}, "partially_received"},
+		{"no lines", nil, ""},
+	}
+	for _, c := range cases {
+		if got := receiptStatus(c.items); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}
 }

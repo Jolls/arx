@@ -174,14 +174,42 @@ func poLinesFromForm(form url.Values, prefix string) []polFormLine {
 	return out
 }
 
-// poTotal is the PO total: the line sum plus tax, shipping and misc (nil reads as 0).
-func poTotal(lineSum decimal.Decimal, po purchasing.PO) decimal.Decimal {
-	for _, d := range []*decimal.Decimal{po.Tax1, po.ShippingCost, po.MiscCost} {
-		if d != nil {
-			lineSum = lineSum.Add(*d)
+// newPOLines returns the PO form's non-blank "new_pol" rows.
+func newPOLines(form url.Values) []purchasing.POLine {
+	var out []purchasing.POLine
+	for _, l := range poLinesFromForm(form, "new_pol") {
+		if !l.Blank {
+			out = append(out, l.POLine)
 		}
 	}
-	return lineSum
+	return out
+}
+
+// poEditFromForm reads the edit form of PO num. A line id that isn't a number is an error. An
+// existing row is dropped as deleted only when delete_pol[] spells its key the same.
+func poEditFromForm(r *http.Request, num string) (purchasing.POEdit, error) {
+	edit := purchasing.POEdit{PO: poFromForm(r), Add: newPOLines(r.Form)}
+	edit.PO.Number = num
+	deleted := r.Form["delete_pol[]"]
+	for _, idStr := range deleted {
+		id, err := strconv.Atoi(idStr)
+		if err != nil {
+			return edit, serverErr("Error deleting PO line", err)
+		}
+		edit.Delete = append(edit.Delete, id)
+	}
+	for _, l := range poLinesFromForm(r.Form, "pol") {
+		if slices.Contains(deleted, l.Key) {
+			continue
+		}
+		id, err := strconv.Atoi(l.Key)
+		if err != nil {
+			return edit, serverErr("Error updating PO line", err)
+		}
+		l.ID = id
+		edit.Update = append(edit.Update, l.POLine)
+	}
+	return edit, nil
 }
 
 // poFromForm reads the PO edit form's header fields; empty or invalid ids,
@@ -404,7 +432,7 @@ func (h *Handler) PODetail(w http.ResponseWriter, r *http.Request) {
 	for _, item := range items {
 		lineTotal = lineTotal.Add(item.Qty.Mul(item.UnitCost))
 	}
-	h.setNavContext(w, r, fmt.Sprintf("/po/%s", po.Number), "PO #"+po.Number)
+	h.setNavContext(w, r, "/po/"+po.Number, "PO #"+po.Number)
 	sess := h.session(r)
 	backURL, backLabel := navBack(sess)
 	canApprove := false
@@ -593,70 +621,17 @@ func (h *Handler) POCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var abort func()
+	// New POs start as 'draft'; RFQs (#270) start as 'rfq'. Later status changes go
+	// through POStatusTransition.
+	po := poFromForm(r)
+	po.Number, po.Status = newNumber, "draft"
+	if isRFQ {
+		po.Status, po.RfqGroupID = "rfq", intPtrOrNil(rfqGroup)
+	}
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
-
-		// New POs start as 'draft'; RFQs (#270) start as 'rfq'. Later status changes go
-		// through POStatusTransition.
-		newStatus := "draft"
-		if isRFQ {
-			newStatus = "rfq"
-		}
-		pur := purchasing.New(tx)
-		partsSvc := parts.New(tx)
-		po := poFromForm(r)
-		po.Number, po.Status = newNumber, newStatus
-		newID, err := pur.CreatePO(r.Context(), po)
-		if err != nil {
-			abort = func() { h.renderError(w, r, "Error creating PO: "+err.Error()) }
-			return errTxAbort
-		}
-
-		// Record the creation as the first history entry (status event, from_status NULL).
-		if err := pur.CreatePOStatusEvent(r.Context(), newID, nil, newStatus, h.actorName(r)); err != nil {
-			abort = func() { h.renderError(w, r, "Error recording PO status: "+err.Error()) }
-			return errTxAbort
-		}
-
-		// RFQ grouping (#270): join an existing group when adding another supplier's quote,
-		// otherwise anchor a new group to this RFQ's own id.
-		if isRFQ {
-			groupID := newID
-			if g := intPtrOrNil(fv(r, "rfq_group_id")); g != nil {
-				groupID = *g
-			}
-			if err := pur.SetRFQGroup(r.Context(), newID, groupID); err != nil {
-				abort = func() { h.renderError(w, r, "Error setting RFQ group: "+err.Error()) }
-				return errTxAbort
-			}
-		}
-
-		var lineTotal decimal.Decimal
-		for _, l := range poLinesFromForm(r.Form, "new_pol") {
-			if l.Blank {
-				continue
-			}
-			l.RevisionSnapshot = h.resolvePolRev(r, partsSvc, l.RevisionSnapshot, l.PartID)
-			if err := pur.CreatePOLine(r.Context(), newID, l.POLine); err != nil {
-				abort = func() { h.renderError(w, r, "Error adding PO line: "+err.Error()) }
-				return errTxAbort
-			}
-			lineTotal = lineTotal.Add(l.Qty.Mul(l.UnitCost))
-		}
-
-		totalCost := poTotal(lineTotal, po)
-		if err := pur.SetPOTotal(r.Context(), newID, totalCost); err != nil {
-			abort = func() { h.renderError(w, r, "Error updating PO total: "+err.Error()) }
-			return errTxAbort
-		}
-
-		return nil
+		return stepErr(purchasing.New(tx).CreatePOWithLines(r.Context(), po, newPOLines(r.Form), h.actorName(r)))
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderError(w, r, "Error saving PO: "+err.Error())
-		}
+		h.failPage(w, r, err, "Error saving PO")
 		return
 	}
 
@@ -682,7 +657,7 @@ func (h *Handler) POEdit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error loading PO items: "+err.Error())
 		return
 	}
-	h.setNavContext(w, r, fmt.Sprintf("/po/%s", po.Number), "PO #"+po.Number)
+	h.setNavContext(w, r, "/po/"+po.Number, "PO #"+po.Number)
 	sess := h.session(r)
 	backURL, backLabel := navBack(sess)
 	h.renderPOForm(w, r, po, map[string]any{
@@ -701,95 +676,19 @@ func (h *Handler) POUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
-
-		// Editing a PO that was already approved (or awaiting approval) invalidates
-		// that decision (#267) — capture the current state so we can reset it below.
 		pur := purchasing.New(tx)
-		partsSvc := parts.New(tx)
-		state, err := pur.LockPOState(r.Context(), num) // #261: lock so the approval read can't go stale
+		st, err := pur.LockPOState(r.Context(), num) // #261: lock so the approval read can't go stale
 		if err != nil {
-			abort = func() { h.renderError(w, r, "Error loading PO: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error loading PO", err)
 		}
-		poID, priorApproval := state.ID, state.ApprovalStatus
-		po := poFromForm(r)
-
-		// Delete flagged line items. deleteSet holds the raw form values, so an
-		// existing row is skipped below only when its key is spelled the same.
-		deleteSet := map[string]bool{}
-		for _, idStr := range r.Form["delete_pol[]"] {
-			id, err := strconv.Atoi(idStr)
-			if err == nil {
-				err = pur.DeletePOLine(r.Context(), poID, id)
-			}
-			if err != nil {
-				abort = func() { h.renderError(w, r, "Error deleting PO line: "+err.Error()) }
-				return errTxAbort
-			}
-			deleteSet[idStr] = true
-		}
-
-		// Update existing line items
-		for _, l := range poLinesFromForm(r.Form, "pol") {
-			if deleteSet[l.Key] {
-				continue
-			}
-			id, err := strconv.Atoi(l.Key)
-			if err == nil {
-				l.ID = id
-				l.RevisionSnapshot = h.resolvePolRev(r, partsSvc, l.RevisionSnapshot, l.PartID)
-				err = pur.UpdatePOLine(r.Context(), poID, l.POLine)
-			}
-			if err != nil {
-				abort = func() { h.renderError(w, r, "Error updating PO line: "+err.Error()) }
-				return errTxAbort
-			}
-		}
-
-		// Insert new line items (poID resolved above)
-		for _, l := range poLinesFromForm(r.Form, "new_pol") {
-			if l.Blank {
-				continue
-			}
-			l.RevisionSnapshot = h.resolvePolRev(r, partsSvc, l.RevisionSnapshot, l.PartID)
-			if err := pur.CreatePOLine(r.Context(), poID, l.POLine); err != nil {
-				abort = func() { h.renderError(w, r, "Error adding PO line: "+err.Error()) }
-				return errTxAbort
-			}
-		}
-
-		// Recalculate total from all remaining lines (reads within the transaction,
-		// so it sees the deletes/inserts above before any other writer can interfere)
-		lineSum, err := pur.SumPOLines(r.Context(), poID)
+		edit, err := poEditFromForm(r, num)
 		if err != nil {
-			abort = func() { h.renderError(w, r, "Error recalculating PO total: "+err.Error()) }
-			return errTxAbort
+			return err
 		}
-
-		// status and is_active are intentionally NOT updated here — they change only
-		// via POStatusTransition (POST /po/{id}/status), which records the transition.
-		if err := pur.UpdatePOHeader(r.Context(), num, poTotal(lineSum, po), po); err != nil {
-			abort = func() { h.renderError(w, r, "Error saving PO: "+err.Error()) }
-			return errTxAbort
-		}
-
-		// Reset approval if this edit invalidated a prior decision (#267).
-		if priorApproval == "approved" || priorApproval == "pending" {
-			if err := pur.ResetApproval(r.Context(), poID, "PO edited after "+priorApproval, h.actorName(r)); err != nil {
-				abort = func() { h.renderError(w, r, "Error resetting approval: "+err.Error()) }
-				return errTxAbort
-			}
-		}
-
-		return nil
+		return stepErr(pur.UpdatePOWithLines(r.Context(), st, edit, h.actorName(r)))
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderError(w, r, "Error saving PO: "+err.Error())
-		}
+		h.failPage(w, r, err, "Error saving PO")
 		return
 	}
 	http.Redirect(w, r, "/po/"+num+"?suggest_links=1", http.StatusFound)
@@ -922,7 +821,7 @@ func (h *Handler) PONote(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.setNavContext(w, r, fmt.Sprintf("/po/%s", po.Number), "PO #"+po.Number)
+	h.setNavContext(w, r, "/po/"+po.Number, "PO #"+po.Number)
 	sess := h.session(r)
 	backURL, backLabel := navBack(sess)
 	h.render(w, r, "pos/po_note.html", map[string]any{
@@ -1103,7 +1002,7 @@ func (h *Handler) POFolder(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.setNavContext(w, r, fmt.Sprintf("/po/%s", po.Number), "PO #"+po.Number)
+	h.setNavContext(w, r, "/po/"+po.Number, "PO #"+po.Number)
 	h.renderPOFolder(w, r, po, nil)
 }
 
@@ -1113,7 +1012,7 @@ func (h *Handler) POFolderSub(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.setNavContext(w, r, fmt.Sprintf("/po/%s", po.Number), "PO #"+po.Number)
+	h.setNavContext(w, r, "/po/"+po.Number, "PO #"+po.Number)
 	splat := strings.TrimPrefix(r.URL.Path, fmt.Sprintf("/po/%s/folder/", num))
 	h.renderPOFolder(w, r, po, docfiles.SplatParts(splat))
 }
@@ -1258,71 +1157,34 @@ func (h *Handler) POStatusTransition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 
 		// #261: lock the PO row and check its state inside the tx.
 		pur := purchasing.New(tx)
 		st, err := pur.LockPOState(r.Context(), num)
 		if errors.Is(err, sql.ErrNoRows) {
-			abort = func() { h.renderError(w, r, "Purchase order not found") }
-			return errTxAbort
+			return badRequest("Purchase order not found")
 		}
 		if err != nil {
-			abort = func() { h.renderError(w, r, "Error loading PO: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error loading PO", err)
 		}
 		switch err := pur.ChangeStatus(r.Context(), st, target, h.actorName(r), h.userNow(r)); {
 		case errors.Is(err, purchasing.ErrBadTransition):
-			abort = func() { h.renderError(w, r, fmt.Sprintf("Cannot change status from %q to %q.", st.Status, target)) }
-			return errTxAbort
+			return badRequest(fmt.Sprintf("Cannot change status from %q to %q.", st.Status, target))
 		case errors.Is(err, purchasing.ErrNotApproved):
-			abort = func() { h.renderError(w, r, "This PO must be approved before it can be marked Sent.") }
-			return errTxAbort
+			return badRequest("This PO must be approved before it can be marked Sent.")
 		case err != nil:
-			abort = func() { h.renderError(w, r, "Error updating PO status: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error updating PO status", err)
 		}
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderError(w, r, "Error saving status: "+err.Error())
-		}
+		h.failPage(w, r, err, "Error saving status")
 		return
 	}
 	http.Redirect(w, r, "/po/"+num, http.StatusFound)
 }
 
 // ── PO receiving / goods receipt (issue #269) ────────────────────────────────
-
-// derivePOReceiptStatus returns the status a sent / partially-received PO should
-// hold given its current lines: "closed" when every line is fully received
-// (received >= ordered), "partially_received" when any qty has been received, or
-// "" (no change) when nothing has been received.
-func derivePOReceiptStatus(items []purchasing.POLine) string {
-	if len(items) == 0 {
-		return ""
-	}
-	anyReceived, allFull := false, true
-	for _, it := range items {
-		if it.ReceivedQty.IsPositive() {
-			anyReceived = true
-		}
-		if it.ReceivedQty.LessThan(it.Qty) {
-			allFull = false
-		}
-	}
-	switch {
-	case allFull:
-		return "closed"
-	case anyReceived:
-		return "partially_received"
-	default:
-		return ""
-	}
-}
 
 // parseReceiveDeltas reads the per-line "receive now" quantities from a submitted
 // receive form. Each line is looked up via get("recv[<ID>]"); blank entries are
@@ -1368,8 +1230,7 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, "Error loading PO: "+err.Error())
 		return
 	}
-	poID, status := st.ID, st.Status
-	if status != "sent" && status != "partially_received" {
+	if st.Status != "sent" && st.Status != "partially_received" {
 		h.renderError(w, r, "Only a sent or partially-received PO can receive goods.")
 		return
 	}
@@ -1395,19 +1256,16 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 
 		// #191: lock the PO row and re-check its status inside the tx.
 		pur := purchasing.New(tx)
 		st, err := pur.LockPOState(r.Context(), num)
 		if err != nil {
-			abort = func() { h.renderError(w, r, "Error loading PO: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error loading PO", err)
 		}
 		if st.Status != "sent" && st.Status != "partially_received" {
-			abort = func() { h.renderError(w, r, "Only a sent or partially-received PO can receive goods.") }
-			return errTxAbort
+			return badRequest("Only a sent or partially-received PO can receive goods.")
 		}
 
 		for i := range items {
@@ -1417,58 +1275,44 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 			}
 			// Catalog-mapped lines move stock via the ledger; others just record receipt.
 			if items[i].PartID != nil {
-				polID := items[i].ID
-				// Lot-tracked part (#676): create this receipt's lot first, so the ledger
-				// row can reference it. lot_number auto-defaults to the lot's own id
-				// (#687); lot_description records the PO as provenance. vendor_lot_number
-				// is captured per line.
-				var lotID *int
-				if parts.TracksLots(items[i].TrackingMode) {
-					vendorLot := fv(r, fmt.Sprintf("vlot[%d]", polID))
-					id, err := inventory.New(tx).CreateLot(r.Context(), *items[i].PartID,
-						inventory.LotCreate{VendorLot: vendorLot, Description: "PO " + num}, &polID)
-					if err != nil {
-						abort = func() { h.renderError(w, r, "Error creating lot: "+err.Error()) }
-						return errTxAbort
-					}
-					lotID = &id
-				}
-				if err := h.recordInventoryTxn(r, tx, *items[i].PartID, "receipt", d, *txnDate, num, "", &polID, lotID, nil); err != nil {
-					abort = func() { h.renderError(w, r, "Error recording receipt: "+err.Error()) }
-					return errTxAbort
+				if err := h.receiveStock(r, tx, items[i], d, *txnDate, num); err != nil {
+					return err
 				}
 			}
 			if err := pur.ReceivePOLine(r.Context(), items[i].ID, d, *txnDate); err != nil {
-				abort = func() { h.renderError(w, r, "Error updating line item: "+err.Error()) }
-				return errTxAbort
+				return serverErr("Error updating line item", err)
 			}
 		}
 
-		// Re-derive the PO status from the committed-plus-this-tx line receipts (#191:
-		// not the pre-tx copy, which can miss a concurrent receipt).
-		lines, err := pur.ListPOLineQtys(r.Context(), poID)
-		if err != nil {
-			abort = func() { h.renderError(w, r, "Error reloading PO lines: "+err.Error()) }
-			return errTxAbort
-		}
-		// From sent or partially_received, every derived target is an allowed transition.
-		if target := derivePOReceiptStatus(lines); target != "" && target != st.Status {
-			if err := pur.ChangeStatus(r.Context(), st, target, h.actorName(r), h.userNow(r)); err != nil {
-				abort = func() { h.renderError(w, r, "Error updating PO status: "+err.Error()) }
-				return errTxAbort
-			}
-		}
-
-		return nil
+		// #191: from the committed-plus-this-tx line receipts, not the pre-tx copy, which can
+		// miss a concurrent receipt.
+		return stepErr(pur.UpdateReceiptStatus(r.Context(), st, h.actorName(r), h.userNow(r)))
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderError(w, r, "Error saving receipt: "+err.Error())
-		}
+		h.failPage(w, r, err, "Error saving receipt")
 		return
 	}
 	http.Redirect(w, r, "/po/"+num, http.StatusFound)
+}
+
+// receiveStock posts the receipt of qty of catalog line it (it.PartID set) on PO num to the ledger.
+// A lot-tracked part (#676) gets this receipt's lot first, so the ledger row can reference it.
+// lot_number auto-defaults to the lot's own id (#687); lot_description records the PO as
+// provenance. vendor_lot_number is captured per line.
+func (h *Handler) receiveStock(r *http.Request, tx *txLogger, it purchasing.POLine, qty decimal.Decimal, on time.Time, num string) error {
+	var lotID *int
+	if parts.TracksLots(it.TrackingMode) {
+		vendorLot := fv(r, fmt.Sprintf("vlot[%d]", it.ID))
+		id, err := inventory.New(tx).CreateLot(r.Context(), *it.PartID,
+			inventory.LotCreate{VendorLot: vendorLot, Description: "PO " + num}, &it.ID)
+		if err != nil {
+			return serverErr("Error creating lot", err)
+		}
+		lotID = &id
+	}
+	if err := h.recordInventoryTxn(r, tx, *it.PartID, "receipt", qty, on, num, "", &it.ID, lotID, nil); err != nil {
+		return serverErr("Error recording receipt", err)
+	}
+	return nil
 }
 
 // ── PO approval workflow (issue #267) ────────────────────────────────────────
@@ -1543,28 +1387,22 @@ func (h *Handler) POApprovalAction(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 
 		// #261: lock the PO row and check its state inside the tx.
 		pur := purchasing.New(tx)
 		st, err := pur.LockPOState(r.Context(), num)
 		if errors.Is(err, sql.ErrNoRows) {
-			abort = func() { h.renderError(w, r, "Purchase order not found") }
-			return errTxAbort
+			return badRequest("Purchase order not found")
 		}
 		if err != nil {
-			abort = func() { h.renderError(w, r, "Error loading PO: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error loading PO", err)
 		}
 		poID := st.ID
 
 		next, ok := poApprovalNext(action, st.ApprovalStatus)
 		if !ok {
-			abort = func() {
-				h.renderError(w, r, fmt.Sprintf("Cannot %s a PO whose approval status is %q.", action, st.ApprovalStatus))
-			}
-			return errTxAbort
+			return badRequest(fmt.Sprintf("Cannot %s a PO whose approval status is %q.", action, st.ApprovalStatus))
 		}
 
 		// Map the action verb to the logged past-tense form.
@@ -1576,21 +1414,15 @@ func (h *Handler) POApprovalAction(w http.ResponseWriter, r *http.Request) {
 			notePtr = &note
 		}
 		if err := pur.CreatePOApprovalEvent(r.Context(), poID, logged, notePtr, h.actorName(r)); err != nil {
-			abort = func() { h.renderError(w, r, "Error recording approval: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error recording approval", err)
 		}
 		if err := pur.SetPOApproval(r.Context(), poID, next); err != nil {
-			abort = func() { h.renderError(w, r, "Error updating approval status: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error updating approval status", err)
 		}
 
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderError(w, r, "Error saving approval: "+err.Error())
-		}
+		h.failPage(w, r, err, "Error saving approval")
 		return
 	}
 	http.Redirect(w, r, "/po/"+num, http.StatusFound)
@@ -1639,22 +1471,6 @@ func (h *Handler) fetchPOReceipts(r *http.Request, poID int) []POReceiptView {
 			Qty: rc.Qty, Username: rc.Username, LotID: rc.LotID, LotNumber: rc.LotNumber}
 	}
 	return out
-}
-
-// resolvePolRev returns the revision to store on a POL row. It prefers the
-// value submitted from the form; if blank and the part is known, it looks up
-// the part's revision as a fallback so server-side saves always capture the snapshot.
-// svc is caller-supplied (#432) so a caller already holding a transaction can
-// pass a tx-backed service instead of reading through the pool mid-transaction.
-func (h *Handler) resolvePolRev(r *http.Request, svc *parts.Service, formRev string, partID *int) string {
-	if formRev != "" {
-		return formRev
-	}
-	if partID == nil {
-		return ""
-	}
-	rev, _ := svc.GetPartRevision(r.Context(), *partID) // unknown part → ""
-	return rev
 }
 
 func (h *Handler) createPOFolder(r *http.Request, poNumber, supplierIDStr string) {
@@ -1880,31 +1696,26 @@ func (h *Handler) RFQCompareSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 
 		pur := purchasing.New(tx)
 
 		// Queue behind an in-flight RFQConvert, so a stale page can't rewrite quotes it just awarded.
 		if err := pur.LockRFQGroup(r.Context(), groupID); err != nil {
-			abort = func() { h.renderError(w, r, "Error locking RFQ group: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error locking RFQ group", err)
 		}
 		total, open, err := pur.CountRFQGroupQuotes(r.Context(), groupID)
 		if err != nil {
-			abort = func() { h.renderError(w, r, "Error loading RFQ lines: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error loading RFQ lines", err)
 		}
 		if total > 0 && open == 0 {
-			abort = func() { h.renderError(w, r, "No quotes in this RFQ group are still open; nothing was saved.") }
-			return errTxAbort
+			return badRequest("No quotes in this RFQ group are still open; nothing was saved.")
 		}
 
 		// The group's still-open line ids, so we only accept input for lines that belong to it.
 		polIDs, err := pur.ListOpenRFQLineIDs(r.Context(), groupID)
 		if err != nil {
-			abort = func() { h.renderError(w, r, "Error loading RFQ lines: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error loading RFQ lines", err)
 		}
 
 		for _, id := range polIDs {
@@ -1914,24 +1725,18 @@ func (h *Handler) RFQCompareSave(w http.ResponseWriter, r *http.Request) {
 				cost = *v
 			}
 			if err := pur.SetRFQLineQuote(r.Context(), id, cost, intPtrOrNil(fv(r, "lead_"+idStr))); err != nil {
-				abort = func() { h.renderError(w, r, "Error saving quote: "+err.Error()) }
-				return errTxAbort
+				return serverErr("Error saving quote", err)
 			}
 		}
 
 		// Recompute each quote's total (line sum + its own tax/shipping/misc).
 		if err := pur.RecomputeRFQTotals(r.Context(), groupID); err != nil {
-			abort = func() { h.renderError(w, r, "Error recomputing totals: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error recomputing totals", err)
 		}
 
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderError(w, r, "Error saving quotes: "+err.Error())
-		}
+		h.failPage(w, r, err, "Error saving quotes")
 		return
 	}
 	http.Redirect(w, r, "/rfq/"+group+"/compare", http.StatusFound)
@@ -1966,7 +1771,6 @@ func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 	// The new PO takes the bare base number (1050R2 -> 1050).
 	base := purchasing.RFQBaseNumber(num)
 
-	var abort func()
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 
 		actor := h.actorName(r)
@@ -1977,8 +1781,7 @@ func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 		// converted at once queue up instead of deadlocking on each other's rows.
 		if quote.RfqGroupID != nil {
 			if err := pur.LockRFQGroup(r.Context(), *quote.RfqGroupID); err != nil {
-				abort = func() { h.renderError(w, r, "Error locking RFQ group: "+err.Error()) }
-				return errTxAbort
+				return serverErr("Error locking RFQ group", err)
 			}
 		}
 
@@ -1986,82 +1789,51 @@ func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 		// awarded quote (retained for the record) and locks it for the rest of the tx.
 		awarded, err := pur.AwardRFQQuote(r.Context(), poID)
 		if err != nil {
-			abort = func() { h.renderError(w, r, "Error closing awarded quote: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error closing awarded quote", err)
 		}
 		if !awarded {
-			abort = func() { h.renderError(w, r, "Only an RFQ can be converted to a PO.") }
-			return errTxAbort
+			return badRequest("Only an RFQ can be converted to a PO.")
 		}
 
 		// #522: check the base number is free under the locks, so a clash rolls the award
 		// back with a clear message rather than a unique-constraint error from the insert.
 		if _, err := pur.GetPOState(r.Context(), base); err == nil {
-			abort = func() { h.renderError(w, r, "Cannot convert: PO number "+base+" is already in use.") }
-			return errTxAbort
+			return badRequest("Cannot convert: PO number " + base + " is already in use.")
 		} else if !errors.Is(err, sql.ErrNoRows) {
-			abort = func() { h.renderError(w, r, "Error checking PO number: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error checking PO number", err)
 		}
 
 		// Duplicate the winning quote's header into a new real PO: bare base number,
 		// draft, no rfq_group_id (so it always shows on the PO list).
 		newID, err := pur.CopyPOForConversion(r.Context(), poID, base, h.userNow(r))
 		if err != nil {
-			abort = func() { h.renderError(w, r, "Error creating PO: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error creating PO", err)
 		}
 
 		// Copy the line items onto the new PO.
 		if err := pur.CopyPOLines(r.Context(), poID, newID); err != nil {
-			abort = func() { h.renderError(w, r, "Error copying line items: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error copying line items", err)
 		}
 
 		// Record the new PO's creation, noting the RFQ it came from.
 		if err := pur.CreatePOStatusEventNote(r.Context(), newID, nil, "draft", "Converted from RFQ "+num, actor); err != nil {
-			abort = func() { h.renderError(w, r, "Error recording PO creation: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error recording PO creation", err)
 		}
 
 		// Close out the awarded quote (retained for the record).
 		if err := pur.CreatePOStatusEventNote(r.Context(), poID, &rfq, "closed", "Awarded — converted to PO #"+base, actor); err != nil {
-			abort = func() { h.renderError(w, r, "Error recording award: "+err.Error()) }
-			return errTxAbort
+			return serverErr("Error recording award", err)
 		}
 
 		// Decline the other quotes in the group (retained, not deleted).
 		if quote.RfqGroupID != nil {
-			sibIDs, err := pur.ListOpenRFQSiblings(r.Context(), *quote.RfqGroupID, poID)
-			if err != nil {
-				abort = func() { h.renderError(w, r, "Error finding sibling quotes: "+err.Error()) }
-				return errTxAbort
-			}
 			note := "Not awarded — PO #" + base + " issued"
-			for _, id := range sibIDs {
-				// #191: only decline a quote still in 'rfq' — one changed meanwhile is left alone.
-				declined, err := pur.DeclineRFQQuote(r.Context(), id)
-				if err != nil {
-					abort = func() { h.renderError(w, r, "Error declining quote: "+err.Error()) }
-					return errTxAbort
-				}
-				if !declined {
-					continue
-				}
-				if err := pur.CreatePOStatusEventNote(r.Context(), id, &rfq, "cancelled", note, actor); err != nil {
-					abort = func() { h.renderError(w, r, "Error recording decline: "+err.Error()) }
-					return errTxAbort
-				}
-			}
+			return stepErr(pur.DeclineRFQSiblings(r.Context(), *quote.RfqGroupID, poID, note, actor))
 		}
 
 		return nil
 	}); err != nil {
-		if abort != nil {
-			abort()
-		} else {
-			h.renderError(w, r, "Error saving conversion: "+err.Error())
-		}
+		h.failPage(w, r, err, "Error saving conversion")
 		return
 	}
 

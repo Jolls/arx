@@ -585,11 +585,6 @@ func (s *Service) GetPart(ctx context.Context, id int) (Part, error) {
 			r.UserField6, r.UserField7, r.UserField8, r.UserField9, r.UserField10}}, nil
 }
 
-// GetPartRevision returns the part's revision ("" when unset); sql.ErrNoRows when no part has the id.
-func (s *Service) GetPartRevision(ctx context.Context, id int) (string, error) {
-	return s.q.GetPartRevision(ctx, id)
-}
-
 // statusOrUnderReview coerces a release_status to "U" (Under Review) unless it is one of the valid
 // codes A/D. A part with no explicit (or an out-of-range) status is Under Review — never implicitly
 // active/released, and never a value the CK_part_number_release_status CHECK would reject (#542).

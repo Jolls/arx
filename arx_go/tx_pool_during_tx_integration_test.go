@@ -80,7 +80,7 @@ func TestIntegration_PoolDuringTx_POCreate(t *testing.T) {
 		"new_pol[0][POLDesc]":         {"desc"},
 		"new_pol[0][POLQty]":          {"1"},
 		"new_pol[0][POLCost]":         {"1"},
-		"new_pol[0][POLPNID]":         {strconv.Itoa(f.P1)}, // blank POLRev forces resolvePolRev's GetPartRevision path
+		"new_pol[0][POLPNID]":         {strconv.Itoa(f.P1)}, // blank POLRev forces LineRevision's GetPartRevision path
 	}
 	saved := h.cfg().POFolderRoot
 	h.cfg().POFolderRoot = ""
@@ -102,7 +102,7 @@ func TestIntegration_PoolDuringTx_POCreate(t *testing.T) {
 		t.Fatalf("select po_line revision for %s: %v", num, err)
 	}
 	if rev != "C" { // f.P1's seeded revision, per poFixture's comment
-		t.Errorf("po_line.revision = %q, want %q (resolvePolRev fallback didn't run)", rev, "C")
+		t.Errorf("po_line.revision = %q, want %q (LineRevision fallback didn't run)", rev, "C")
 	}
 }
 
@@ -130,7 +130,7 @@ func TestIntegration_PoolDuringTx_POUpdate(t *testing.T) {
 		"new_pol[0][POLDesc]":         {"desc 2"},
 		"new_pol[0][POLQty]":          {"1"},
 		"new_pol[0][POLCost]":         {"1"},
-		"new_pol[0][POLPNID]":         {strconv.Itoa(f.P2)}, // blank POLRev forces resolvePolRev's GetPartRevision path
+		"new_pol[0][POLPNID]":         {strconv.Itoa(f.P2)}, // blank POLRev forces LineRevision's GetPartRevision path
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), oneConnDeadline)
 	defer cancel()
@@ -148,7 +148,7 @@ func TestIntegration_PoolDuringTx_POUpdate(t *testing.T) {
 		t.Fatalf("select po_line revision: %v", err)
 	}
 	if rev != "" { // f.P2 has a NULL revision, per poFixture's comment
-		t.Errorf("po_line.revision = %q, want \"\" (f.P2's NULL revision via resolvePolRev fallback)", rev)
+		t.Errorf("po_line.revision = %q, want \"\" (f.P2's NULL revision via LineRevision fallback)", rev)
 	}
 }
 

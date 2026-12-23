@@ -41,6 +41,15 @@ func serverErr(msg string, err error) error {
 	return &statusErr{Code: http.StatusInternalServerError, Msg: msg, Err: err}
 }
 
+// stepErr is a 500 phase failure for the error page (failPage) from a service sequence that names its
+// failed step: "adding PO line: <err>" shows as "Error adding PO line: <err>". nil stays nil.
+func stepErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &statusErr{Code: http.StatusInternalServerError, Msg: "Error " + err.Error()}
+}
+
 // redirectErr ends a write phase with a 303 to URL (a locked record back to its view page).
 type redirectErr struct{ URL string }
 
@@ -61,4 +70,14 @@ func fail(w http.ResponseWriter, r *http.Request, err error, fallback string) {
 	default:
 		serverError(w, fallback, err)
 	}
+}
+
+// failPage is fail for a handler that answers with the error page: a *statusErr shows its own text,
+// anything else (BEGIN/COMMIT) "<fallback>: <err>". The page is a 200, so statusErr.Code isn't sent.
+func (h *Handler) failPage(w http.ResponseWriter, r *http.Request, err error, fallback string) {
+	var se *statusErr
+	if !errors.As(err, &se) {
+		err = pageErr(fallback, err)
+	}
+	h.renderError(w, r, err.Error())
 }
