@@ -70,7 +70,7 @@ jobs:
           check-latest: true
 
       - name: Integration test
-        run: go test -tags integration ./arx_go/...
+        run: go test -tags integration ./arx_go/... ./internal/migrate/...
 
       - name: Migration runner smoke test (#91)
         run: |
