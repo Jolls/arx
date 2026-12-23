@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.199] - 2026-12-23
+### Fixed
+- Saving a BOM with a part number that doesn't exist is refused with a message naming it, and the editor keeps what was entered; before, the row was silently dropped ([#644](https://github.com/Jolls/arx/issues/644))
+
 ## [0.8.198] - 2026-12-23
 ### Added
 - Tests apply migrations to a scratch database, covering a failing migration, the ledger checks and `NOTICE` output; CI runs them ([#641](https://github.com/Jolls/arx/issues/641))

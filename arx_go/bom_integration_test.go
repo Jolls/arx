@@ -245,7 +245,7 @@ func TestIntegration_PartBOMEdit_Renders(t *testing.T) {
 }
 
 // TestIntegration_PartBOMSave pins deletes, updates (by id or part number) and
-// inserts, the parent guard on another part's line, and skipped unresolvable rows.
+// inserts, the parent guard on another part's line, and skipped blank rows.
 func TestIntegration_PartBOMSave(t *testing.T) {
 	h := liveHandler(t)
 	f, cleanup := seedBOM(t, h)
@@ -260,12 +260,10 @@ func TestIntegration_PartBOMSave(t *testing.T) {
 	}
 	set("pl", strconv.Itoa(f.LineL1), "5", "7", strconv.Itoa(f.L1), f.PN[f.L1]) // new line/qty
 	set("pl", strconv.Itoa(f.LineL2), "2", "0.5", "", f.PN[f.L3])               // component by part number
-	set("pl", strconv.Itoa(f.LineS), "8", "9", "", "NOPE-NO-SUCH-PART")         // unresolvable → unchanged
 	set("pl", strconv.Itoa(f.LineL3), "6", "6", strconv.Itoa(f.L3), "")         // deleted → skipped
 	set("new_pl", "a", "9", "1.5", "", "BUY-1001")                              // by part number
 	set("new_pl", "b", "10", "2", strconv.Itoa(f.L2), "")                       // by id
-	set("new_pl", "c", "11", "1", "", "NOPE-NO-SUCH-PART")                      // skipped
-	set("new_pl", "d", "12", "1", "", "")                                       // blank → skipped
+	set("new_pl", "c", "12", "", "", "")                                        // blank → skipped
 
 	rec := httptest.NewRecorder()
 	h.PartBOMSave(rec, withID(postForm("/part/x/bom", vals), f.P))
@@ -282,6 +280,62 @@ func TestIntegration_PartBOMSave(t *testing.T) {
 	}
 	if got, want := bomLines(t, h, f.S), []string{fmt.Sprintf("%d:1:4", f.L1)}; !reflect.DeepEqual(got, want) {
 		t.Errorf("S's BOM after save (another part's line): got %v, want %v", got, want)
+	}
+}
+
+// TestIntegration_PartBOMSave_UnknownPartRefused pins that a row whose part can't be found refuses the
+// whole save, and that the editor comes back with everything the user entered (#644).
+func TestIntegration_PartBOMSave_UnknownPartRefused(t *testing.T) {
+	h := liveHandler(t)
+	f, cleanup := seedBOM(t, h)
+	defer cleanup()
+	before := bomLines(t, h, f.P)
+
+	row := func(vals url.Values, name, item, qty, pnid, number, desc string) {
+		vals.Set(name+"[PLItem]", item)
+		vals.Set(name+"[PLQty]", qty)
+		vals.Set(name+"[PLPNID]", pnid)
+		vals.Set(name+"[PLPartNumber]", number)
+		vals.Set(name+"[PLDesc]", desc)
+	}
+	pl := func(id int) string { return fmt.Sprintf("pl[%d]", id) }
+	cases := []struct {
+		name string
+		bad  func(url.Values)
+		want []string
+	}{
+		{"new row", func(v url.Values) { row(v, "new_pl[7]", "11", "1", "", "NO-SUCH-PART", "") },
+			[]string{"No part has this part number: NO-SUCH-PART. The BOM was not saved.",
+				`name="new_pl[5][PLPartNumber]" value="NO-SUCH-PART"`, "bom-pn-input is-invalid"}},
+		{"existing row retyped", func(v url.Values) { row(v, pl(f.LineS), "3", "9", "", "NO-SUCH-PART", "sub desc") },
+			[]string{"No part has this part number: NO-SUCH-PART. The BOM was not saved.",
+				fmt.Sprintf(`name="pl[%d][PLPartNumber]" value="NO-SUCH-PART"`, f.LineS), fmt.Sprintf(`name="pl[%d][PLQty]" value="9"`, f.LineS)}},
+		{"existing row cleared", func(v url.Values) { row(v, pl(f.LineS), "3", "9", "", "", "sub desc") },
+			[]string{"A row has no part number: enter one or remove the row. The BOM was not saved."}},
+		{"description typed, no part picked", func(v url.Values) { row(v, "new_pl[7]", "11", "", "", "", "widget") },
+			[]string{"A row has no part number", `name="new_pl[5][PLDesc]" value="widget"`}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			vals := url.Values{"delete_pl[]": {strconv.Itoa(f.LineL3)}}
+			row(vals, pl(f.LineL1), "1", "77", strconv.Itoa(f.L1), f.PN[f.L1], "l1 desc")
+			row(vals, "new_pl[4]", "10", "88", "3002", "BUY-1001", "M3x8 SHCS")
+			c.bad(vals)
+			rec := httptest.NewRecorder()
+			h.PartBOMSave(rec, withID(postForm("/part/x/bom", vals), f.P))
+			body := rec.Body.String()
+			for _, want := range append(c.want,
+				fmt.Sprintf(`name="pl[%d][PLQty]" value="77"`, f.LineL1),
+				fmt.Sprintf(`<input type="hidden" name="delete_pl[]" value="%d">`, f.LineL3),
+				`name="new_pl[4][PLPNID]" value="3002"`, `name="new_pl[4][PLQty]" value="88"`) {
+				if !strings.Contains(body, want) {
+					t.Errorf("body missing %q", want)
+				}
+			}
+			if got := bomLines(t, h, f.P); !reflect.DeepEqual(got, before) {
+				t.Errorf("BOM changed by a refused save: got %v, want %v", got, before)
+			}
+		})
 	}
 }
 

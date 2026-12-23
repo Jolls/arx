@@ -1,7 +1,8 @@
 {{define "content"}}
 {{template "part_breadcrumb" .}}
-<div class="content" data-bom-edit data-part-id="{{.Part.ID}}" data-next-index="{{len .BOMItems}}">
+<div class="content" data-bom-edit data-part-id="{{.Part.ID}}" data-next-index="{{len .BOMRows}}">
     {{template "part_detail_tabs" .}}
+    {{if .Error}}<div class="alert alert-danger"><strong>Error:</strong> {{.Error}}</div>{{end}}
 
     <form method="post" action="/part/{{.Part.ID}}/bom">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
@@ -18,23 +19,24 @@
                     </tr>
                 </thead>
                 <tbody id="bom-tbody">
-                    {{range .BOMItems}}
-                    <tr data-plid="{{.ID}}">
-                        <td><input type="number" name="pl[{{.ID}}][PLItem]" value="{{.LineNumber}}" class="form-control form-control-sm" style="width:52px;"></td>
+                    {{range .BOMRows}}
+                    <tr {{if .ID}}data-plid="{{.ID}}"{{end}} class="{{if not .ID}}new-row{{end}}{{if .Deleted}}line-removed{{end}}">
+                        <td><input type="number" name="{{.Name}}[PLItem]" value="{{.Item}}" class="form-control form-control-sm" style="width:52px;"></td>
                         <td>
-                            <input type="text" name="pl[{{.ID}}][PLPartNumber]" value="{{.PartNumber}}"
-                                   class="form-control form-control-sm bom-pn-input" autocomplete="off"
+                            <input type="text" name="{{.Name}}[PLPartNumber]" value="{{.PartPN}}"
+                                   class="form-control form-control-sm bom-pn-input{{if .Invalid}} is-invalid{{end}}" autocomplete="off"
                                    data-typeahead="part" data-typeahead-by="pn" data-typeahead-clear-field="PLPNID">
-                            <input type="hidden" name="pl[{{.ID}}][PLPNID]" value="{{.ComponentPartID}}">
+                            <input type="hidden" name="{{.Name}}[PLPNID]" value="{{.PNID}}">
                         </td>
-                        <td><input type="text" value="{{.Description}}"
+                        <td><input type="text" name="{{.Name}}[PLDesc]" value="{{.Desc}}"
                                    class="form-control form-control-sm bom-desc-input" autocomplete="off"
                                    data-typeahead="part" data-typeahead-by="desc" data-typeahead-clear-field="PLPNID"></td>
-                        <td><input type="number" step="any" name="pl[{{.ID}}][PLQty]" value="{{printf "%g" .Qty}}"
+                        <td><input type="number" step="any" name="{{.Name}}[PLQty]" value="{{.Qty}}"
                                    class="form-control form-control-sm" style="text-align:right;"></td>
                         <td style="text-align:center;">
-                            <button type="button" class="btn btn-sm btn-outline-danger px-1 py-0 lh-1"
-                                    data-bom-delete="{{.ID}}" title="Remove">&#215;</button>
+                            {{if .Deleted}}<input type="hidden" name="delete_pl[]" value="{{.ID}}">{{end}}
+                            <button type="button" class="btn btn-sm btn-outline-danger px-1 py-0 lh-1" title="Remove"
+                                    {{if .ID}}data-bom-delete="{{.ID}}"{{else}}data-remove-row{{end}} {{if .Deleted}}disabled{{end}}>&#215;</button>
                         </td>
                     </tr>
                     {{end}}
@@ -99,7 +101,7 @@
                    data-typeahead="part" data-typeahead-by="pn" data-typeahead-clear-field="PLPNID">
             <input type="hidden" name="new_pl[IDX][PLPNID]">
         </td>
-        <td><input type="text" class="form-control form-control-sm bom-desc-input" placeholder="Search description…" autocomplete="off"
+        <td><input type="text" name="new_pl[IDX][PLDesc]" class="form-control form-control-sm bom-desc-input" placeholder="Search description…" autocomplete="off"
                    data-typeahead="part" data-typeahead-by="desc" data-typeahead-clear-field="PLPNID"></td>
         <td><input type="number" step="any" name="new_pl[IDX][PLQty]" class="form-control form-control-sm"
                    style="text-align:right;" placeholder="0"></td>

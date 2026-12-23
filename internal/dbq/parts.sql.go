@@ -1739,6 +1739,41 @@ func (q *Queries) ListParts(ctx context.Context, thumbCategory string) ([]ListPa
 	return items, nil
 }
 
+const listPartsByNumber = `-- name: ListPartsByNumber :many
+SELECT id, part_number, description FROM part
+WHERE part_number IN (SELECT jsonb_array_elements_text($1::text::jsonb))
+`
+
+type ListPartsByNumberRow struct {
+	ID          int
+	PartNumber  string
+	Description string
+}
+
+// part_numbers is a JSON array of strings.
+func (q *Queries) ListPartsByNumber(ctx context.Context, partNumbers string) ([]ListPartsByNumberRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPartsByNumber, partNumbers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPartsByNumberRow
+	for rows.Next() {
+		var i ListPartsByNumberRow
+		if err := rows.Scan(&i.ID, &i.PartNumber, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPartsExport = `-- name: ListPartsExport :many
 SELECT p.id, p.part_number, p.revision,
        p.description, p.detail,
