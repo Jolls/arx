@@ -560,6 +560,7 @@ function renderRows(rowsToShow) {
         ? `<tr><td colspan="${activeTable.querySelectorAll('thead tr:first-child th').length}" class="no-results">${escHtml(emptyMessage)}</td></tr>`
         : rowsToShow.slice(start, end).map(r => r._html).join('');
     if (colOrder) reorderRowCells(tbody);
+    window.__trColState?.[activeTable?.id]?.(); // hide the new rows' cells in hidden columns
     applyTruncationTooltips(tbody);
 
     const count = rowsToShow.length;

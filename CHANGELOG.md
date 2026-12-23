@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.183] - 2026-12-22
+### Fixed
+- Columns hidden on the Parts list stay hidden after a reload, filter, sort or page change, so values no longer sit under the wrong headings ([#614](https://github.com/Jolls/arx/issues/614))
+
 ## [0.8.179] - 2026-12-22
 ### Fixed
 - Restoring a draft on the record edit page updates the P/F badges and query pickers, and keeps manual overrides of default results ([#611](https://github.com/Jolls/arx/issues/611))

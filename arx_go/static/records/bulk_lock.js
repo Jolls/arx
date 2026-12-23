@@ -39,15 +39,13 @@
     selectAll.checked = visible.length > 0 && visible.every(function (cb) { return cb.checked; });
   }
 
-  // Re-apply selection + hidden-column state to whichever page of rows the
-  // shared engine just rendered (only ~30 rows exist in the DOM at a time).
+  // Re-apply selection state to whichever page of rows the shared engine
+  // just rendered (only ~30 rows exist in the DOM at a time).
   window.onRowsRendered = function () {
     table.querySelectorAll('.row-select').forEach(function (cb) {
       cb.checked = selected.has(cb.value);
     });
     syncSelectAll();
-    var applyColState = window.__trColState && window.__trColState['records-table'];
-    if (applyColState) applyColState();
     updateBulkActions();
   };
 
