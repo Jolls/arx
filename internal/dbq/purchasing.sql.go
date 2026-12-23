@@ -505,6 +505,17 @@ func (q *Queries) GetPOSupplierID(ctx context.Context, number string) (int, erro
 	return supplier_id, err
 }
 
+const getPartRevision = `-- name: GetPartRevision :one
+SELECT revision::text AS revision FROM part WHERE id = $1
+`
+
+func (q *Queries) GetPartRevision(ctx context.Context, id int) (string, error) {
+	row := q.db.QueryRowContext(ctx, getPartRevision, id)
+	var revision string
+	err := row.Scan(&revision)
+	return revision, err
+}
+
 const getRFQQuote = `-- name: GetRFQQuote :one
 SELECT id, COALESCE(status, '') AS status, rfq_group_id, supplier_id FROM purchase_order WHERE number = $1
 `

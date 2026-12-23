@@ -516,12 +516,11 @@ func TestIntegration_POReads_ApplyPODefaults(t *testing.T) {
 	}
 }
 
-// resolvePolRev: the form value wins; otherwise the part's revision, "" when unknown.
-func TestIntegration_POReads_ResolvePolRev(t *testing.T) {
+// LineRevision: the form value wins; otherwise the part's revision, "" when unknown.
+func TestIntegration_POReads_LineRevision(t *testing.T) {
 	h := liveHandler(t)
 	f, cleanup := seedPOFixture(t, h)
 	defer cleanup()
-	req := getReq("/po/x")
 
 	unknown := 2147483000
 	for _, c := range []struct {
@@ -535,8 +534,8 @@ func TestIntegration_POReads_ResolvePolRev(t *testing.T) {
 		{"", &f.P2, ""},
 		{"", &unknown, ""},
 	} {
-		if got := h.resolvePolRev(req, h.parts(), c.form, c.pnid); got != c.want {
-			t.Errorf("resolvePolRev(%q, %v) = %q, want %q", c.form, c.pnid, got, c.want)
+		if got := h.purchasing().LineRevision(context.Background(), c.form, c.pnid); got != c.want {
+			t.Errorf("LineRevision(%q, %v) = %q, want %q", c.form, c.pnid, got, c.want)
 		}
 	}
 }
