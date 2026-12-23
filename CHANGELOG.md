@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.186] - 2026-12-22
+### Fixed
+- The browser tab on the Lots, Units, Builds and Find pages says "Arx Parts Master" again, not "Arx: Test Records" ([#505](https://github.com/Jolls/arx/issues/505))
+
 ## [0.8.185] - 2026-12-22
 ### Fixed
 - Delete, Approve, Convert to PO and similar buttons always ask first, even when clicked while the page is still loading ([#505](https://github.com/Jolls/arx/issues/505))

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
 )
 
 // renderPrint executes a pre-parsed standalone template (no layout wrapper).
@@ -46,7 +47,7 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, da
 	data["Favicon"] = "/static/shared/favicon.png"
 	data["FaviconType"] = "image/png"
 	applySectionBar(data)
-	if data["ActiveTab"] == "records" {
+	if strings.HasPrefix(page, "records/") {
 		data["Title"] = "Arx: Test Records"
 		data["ExtraScript"] = "/static/records/app.js"
 	}
