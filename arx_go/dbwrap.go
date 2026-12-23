@@ -81,11 +81,6 @@ func recordHiddenEvent(ctx context.Context, e arxdb.Event) {
 
 func init() { arxdb.SetObserver(recordHiddenEvent) }
 
-// hiddenSummary formats the pool events for the [PROFILE] log line.
-func (s *sqlStats) hiddenSummary() string {
-	return fmt.Sprintf("%d opens, %d prepares, %d pings", s.opens, s.prepares, s.pings)
-}
-
 // recordRoundTrip attributes one DB round trip to the request's sqlStats (if the
 // profiling middleware seeded one) and flags queries slower than the threshold.
 // A no-op when no sqlStats is in ctx (i.e. DebugMode off), which gates all of this.
@@ -199,24 +194,12 @@ func (d loggedDB) QueryRowContext(ctx context.Context, query string, args ...any
 // logged wraps the current connection. Call it per statement: a Settings save can swap the connection.
 func (h *Handler) logged() loggedDB { return loggedDB{h.st().conn.db, h.logSQL} }
 
-func (h *Handler) queryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	return h.logged().QueryContext(ctx, query, args...)
-}
-
-func (h *Handler) queryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	return h.logged().QueryRowContext(ctx, query, args...)
-}
-
-// queryReadOnlyContext is queryContext on the read-only handle (falls back to
+// queryReadOnlyContext runs a logged query on the read-only handle (falls back to
 // the main one when none is configured). For admin-authored named queries (#290:
 // no extra round trip, unlike a ReadOnly transaction).
 func (h *Handler) queryReadOnlyContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	c := h.st().conn
 	return loggedDB{cmp.Or(c.ro, c.db), h.logSQL}.QueryContext(ctx, query, args...)
-}
-
-func (h *Handler) execContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	return h.logged().ExecContext(ctx, query, args...)
 }
 
 // txLogger is a transaction whose statements, COMMIT and ROLLBACK are logged. tx is a named field
