@@ -161,8 +161,42 @@ func pageErr(prefix string, err error) error {
 // the main one when none is configured). For admin-authored named queries (#290:
 // no extra round trip, unlike a ReadOnly transaction).
 func (h *Handler) queryReadOnlyContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	c := h.st().conn
+	c := h.connFor(ctx)
 	return cmp.Or(c.ro, c.db).QueryContext(ctx, query, args...)
+}
+
+// withConn ties the statements run with the returned context to c's database. See connFor.
+func withConn(ctx context.Context, c *dbConn) context.Context {
+	return context.WithValue(ctx, ctxConnKey, c)
+}
+
+// connFor returns the connection for ctx's statements. That is the live one, unless Settings has switched
+// to another database since withConn: then it is the old one, which connectAndSwap closes, so a save in
+// progress fails instead of landing in the new database under another user (#640).
+func (h *Handler) connFor(ctx context.Context) *dbConn {
+	live := h.st().conn
+	if c, ok := ctx.Value(ctxConnKey).(*dbConn); ok && !c.sameDatabase(live) {
+		return c
+	}
+	return live
+}
+
+// databaseFor is database for ctx's statements.
+func (h *Handler) databaseFor(ctx context.Context) *sql.DB {
+	if c := h.connFor(ctx); c != nil {
+		return c.db
+	}
+	return nil
+}
+
+// updateFromDB is update for state cached from ctx's database: it does nothing once Settings has
+// switched to another one.
+func (h *Handler) updateFromDB(ctx context.Context, fn func(s *runtimeState)) {
+	h.update(func(s *runtimeState) {
+		if h.connFor(ctx) == s.conn {
+			fn(s)
+		}
+	})
 }
 
 // txLogger is the transaction inTx hands its closure. The tracer logs its statements, so it adds
@@ -170,7 +204,7 @@ func (h *Handler) queryReadOnlyContext(ctx context.Context, query string, args .
 type txLogger struct{ *sql.Tx }
 
 func (h *Handler) beginTx(ctx context.Context) (*txLogger, error) {
-	tx, err := h.database().BeginTx(ctx, nil)
+	tx, err := h.databaseFor(ctx).BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -198,17 +232,17 @@ func (h *Handler) inTx(ctx context.Context, fn func(tx *txLogger) error) error {
 type handlerDB struct{ h *Handler }
 
 func (d handlerDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	return d.h.database().ExecContext(ctx, query, args...)
+	return d.h.databaseFor(ctx).ExecContext(ctx, query, args...)
 }
 
 func (d handlerDB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	return d.h.database().QueryContext(ctx, query, args...)
+	return d.h.databaseFor(ctx).QueryContext(ctx, query, args...)
 }
 
 func (d handlerDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	return d.h.database().QueryRowContext(ctx, query, args...)
+	return d.h.databaseFor(ctx).QueryRowContext(ctx, query, args...)
 }
 
 func (d handlerDB) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
-	return d.h.database().PrepareContext(ctx, query)
+	return d.h.databaseFor(ctx).PrepareContext(ctx, query)
 }
