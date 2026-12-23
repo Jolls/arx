@@ -116,7 +116,8 @@ func TestPendingDiscard_NewestSurvivesManyWarnings(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			h := testHandler()
 			cookies := sessionCookies(t, h, map[string]any{
-				"user_id": 1, "session_epoch": 1, "last_activity": time.Now().Unix(), "csrf_token": strings.Repeat("x", 43)})
+				"user_id": 1, "session_epoch": 1, "last_activity": time.Now().Unix(), "csrf_token": strings.Repeat("x", 43),
+				"db_target": dbTarget("postgres://u:p@h/d")})
 			do := func(f func(w http.ResponseWriter, r *http.Request)) {
 				req := httptest.NewRequest(http.MethodPost, "/", nil)
 				for _, ck := range cookies {

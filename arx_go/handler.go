@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"html/template"
 	ioFS "io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,6 +31,8 @@ type dbConn struct {
 	// ro is a lazily-connecting read-only handle on the same server for
 	// admin-authored named queries (arxdb.OpenReadOnly); nil falls back to db.
 	ro *sql.DB
+	// target identifies the server and database, to tie a session to them (#621).
+	target string
 }
 
 // close closes both handles; safe on nil.
@@ -51,7 +56,18 @@ func newDBConn(db *sql.DB, dsn string) *dbConn {
 	if err != nil {
 		log.Printf("arx: read-only handle unavailable: %v", err)
 	}
-	return &dbConn{db: db, ro: ro}
+	return &dbConn{db: db, ro: ro, target: dbTarget(dsn)}
+}
+
+// dbTarget identifies the server and database dsn points to. It is a hash because the session
+// cookie, which the browser can read, carries it.
+func dbTarget(dsn string) string {
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(u.Host + u.Path))
+	return hex.EncodeToString(sum[:8])
 }
 
 // runtimeState is the immutable snapshot of everything SettingsSave and the
@@ -128,6 +144,14 @@ func (h *Handler) database() *sql.DB {
 		return c.db
 	}
 	return nil
+}
+
+// dbTarget returns the live connection's target, "" when not connected.
+func (h *Handler) dbTarget() string {
+	if c := h.st().conn; c != nil {
+		return c.target
+	}
+	return ""
 }
 
 // dbUnusable reports whether there's no DB connection at all, or the

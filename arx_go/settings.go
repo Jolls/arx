@@ -634,6 +634,7 @@ type settingsConnectResult struct {
 	attempted bool
 	connErr   *arxdb.ConnectErrorInfo
 	swapped   bool
+	dbChanged bool // swapped to another server or database
 }
 
 // connectAndSwap dials the database with the candidate config cfg and, on success,
@@ -687,7 +688,7 @@ func (h *Handler) connectAndSwap(ctx context.Context, f *settingsForm, cfg *arxb
 	if f.testPassword != "" {
 		secrets.TestDBPassword = f.testPassword
 	}
-	h.update(func(s *runtimeState) {
+	h.swapDatabase(func(s *runtimeState) {
 		old = s.conn
 		f.applyToConfig(s.cfg)
 		s.conn = newDBConn(newDB, dsn)
@@ -699,7 +700,7 @@ func (h *Handler) connectAndSwap(ctx context.Context, f *settingsForm, cfg *arxb
 		}
 	})
 	res.swapped = true
-	h.clearUserCache()
+	res.dbChanged = old == nil || old.target != h.dbTarget()
 	h.reloadDBState(ctx)
 	old.close()
 	return res
@@ -771,7 +772,7 @@ func (h *Handler) respondSettingsSave(w http.ResponseWriter, r *http.Request, o 
 		return
 	}
 
-	if o.testModeChanged && o.connect.swapped {
+	if o.connect.swapped && (o.testModeChanged || o.authenticated && o.connect.dbChanged) {
 		// Auth is per-database: each DB has its own users table, so the
 		// current session does not identify a real user in the database we
 		// just switched to. Clear it and force a re-login so writes are
@@ -780,7 +781,7 @@ func (h *Handler) respondSettingsSave(w http.ResponseWriter, r *http.Request, o 
 		delete(sess.Values, "user_id")
 		delete(sess.Values, "csrf_token")
 		sess.Save(r, w)
-		msg := "Test Mode switched the active database to " + h.cfg().ActiveDBName() + ". Please sign in again."
+		msg := "Active database is now " + h.cfg().ActiveDBName() + ". Please sign in again."
 		if o.saveErr != "" {
 			msg += " " + o.saveErr
 		}

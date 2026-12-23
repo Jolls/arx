@@ -23,6 +23,7 @@ func sessionFor(t *testing.T, h *Handler, method, path string, u *User) *http.Re
 	seedRec := httptest.NewRecorder()
 	sess := h.session(seed)
 	sess.Values["user_id"] = u.ID
+	sess.Values["db_target"] = h.dbTarget()
 	if err := sess.Save(seed, seedRec); err != nil {
 		t.Fatalf("save session: %v", err)
 	}
@@ -99,6 +100,7 @@ func requestAs(t *testing.T, h *Handler, method, path string, u *User) *http.Req
 	seedRec := httptest.NewRecorder()
 	sess := h.session(seed)
 	sess.Values["user_id"] = u.ID
+	sess.Values["db_target"] = h.dbTarget()
 	sess.Values["csrf_token"] = "test-token"
 	if err := sess.Save(seed, seedRec); err != nil {
 		t.Fatalf("save session: %v", err)

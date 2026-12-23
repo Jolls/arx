@@ -122,10 +122,11 @@ func (h *Handler) invalidateUserCache(id int) {
 	h.userMu.Unlock()
 }
 
-// clearUserCache evicts every cached user. Called after a database swap, where the
-// same id can be a different user.
-func (h *Handler) clearUserCache() {
+// swapDatabase publishes a state change that replaces the connection, and evicts every cached
+// user in the same step: the same id can be a different user in the new database.
+func (h *Handler) swapDatabase(fn func(s *runtimeState)) {
 	h.userMu.Lock()
+	h.update(fn)
 	clear(h.userCache)
 	h.userGen++
 	h.userMu.Unlock()
@@ -175,7 +176,8 @@ const sessionIdleTimeout = 7 * 24 * time.Hour
 // It also enforces sessionIdleTimeout: a session whose last authenticated
 // request predates the timeout is treated as logged out. A session whose stamped
 // epoch differs from the user's session_epoch (bumped by a password reset or
-// toggle-active, #573) is also treated as logged out.
+// toggle-active, #573) is also treated as logged out, and so is one signed in on
+// another database, where the same id can be a different user (#621).
 func (h *Handler) withUser(w http.ResponseWriter, r *http.Request) (*http.Request, *User) {
 	sess := h.session(r)
 	id, ok := sess.Values["user_id"].(int)
@@ -183,7 +185,8 @@ func (h *Handler) withUser(w http.ResponseWriter, r *http.Request) (*http.Reques
 		return r, nil
 	}
 	now := time.Now().Unix()
-	if last, ok := sess.Values["last_activity"].(int64); ok && now-last > int64(sessionIdleTimeout/time.Second) {
+	target, _ := sess.Values["db_target"].(string)
+	if last, ok := sess.Values["last_activity"].(int64); ok && now-last > int64(sessionIdleTimeout/time.Second) || target != h.dbTarget() {
 		delete(sess.Values, "user_id")
 		sess.Save(r, w)
 		return r, nil
@@ -202,7 +205,8 @@ func (h *Handler) withUser(w http.ResponseWriter, r *http.Request) (*http.Reques
 			return r, nil
 		}
 	}
-	if epoch != u.SessionEpoch {
+	// The target again, because the database may have been swapped during the lookup.
+	if epoch != u.SessionEpoch || target != h.dbTarget() {
 		delete(sess.Values, "user_id")
 		sess.Save(r, w)
 		return r, nil
@@ -316,6 +320,7 @@ func (h *Handler) LoginPost(w http.ResponseWriter, r *http.Request) {
 	username := strings.TrimSpace(r.FormValue("username"))
 	password := r.FormValue("password")
 
+	target := h.dbTarget()
 	n, err := h.userCount(r.Context())
 	if err != nil {
 		serverError(w, "database error", err)
@@ -335,7 +340,7 @@ func (h *Handler) LoginPost(w http.ResponseWriter, r *http.Request) {
 		}
 		u, _ := h.userByUsername(r.Context(), username)
 		if u != nil {
-			h.saveSessionUser(w, r, u)
+			h.saveSessionUser(w, r, u, target)
 		}
 		http.Redirect(w, r, landingRoute(u), http.StatusSeeOther)
 		return
@@ -358,7 +363,7 @@ func (h *Handler) LoginPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.noteLoginOK(loginKey)
-	h.saveSessionUser(w, r, u)
+	h.saveSessionUser(w, r, u, target)
 	http.Redirect(w, r, landingRoute(u), http.StatusSeeOther)
 }
 
@@ -389,10 +394,13 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-func (h *Handler) saveSessionUser(w http.ResponseWriter, r *http.Request, u *User) {
+// saveSessionUser signs u in. target is h.dbTarget() from before u was read, so a login that
+// overlaps a database swap isn't valid in the new database (#621).
+func (h *Handler) saveSessionUser(w http.ResponseWriter, r *http.Request, u *User, target string) {
 	sess := h.session(r)
 	sess.Values["user_id"] = u.ID
 	sess.Values["session_epoch"] = u.SessionEpoch    // the epoch this session is valid under (#573)
+	sess.Values["db_target"] = target                // the database this user id belongs to (#621)
 	sess.Values["last_activity"] = time.Now().Unix() // reset the idle clock on login (#757)
 	delete(sess.Values, "csrf_token")                // rotate CSRF across the privilege change (#757)
 	sess.Save(r, w)
