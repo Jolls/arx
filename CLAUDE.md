@@ -94,7 +94,7 @@ Naming/DDL rules: `SQL/SCHEMA.md`. ER diagram: `SQL/schema_diagram.md`. Per-tabl
 See `docs/conventions.md`: FILFileName URL format (http, LOCAL:, LOCAL:dir/), PO folder naming.
 
 ## Debug mode
-`DEBUG_MODE=true` in .env (or Settings UI) logs SQL queries to terminal. Always use handler wrappers, never `h.db.*` directly: `h.queryContext`, `h.queryRowContext`, `h.execContext`, `h.inTx(ctx, func(tx *txLogger) error {…})` for transactions (tests may call `h.beginTx` directly; *txLogger, Commit/Rollback promoted from *sql.Tx; all defined in `arx_go/dbwrap.go`).
+`DEBUG_MODE=true` in .env (or Settings UI) logs SQL queries to terminal. Never use the `*sql.DB` directly: handlers call the domain services (`h.parts()` etc., built over `handlerDB{h}`), and `h.inTx(ctx, func(tx *txLogger) error {…})` for transactions (tests may call `h.beginTx` directly, and `h.queryContext`/`h.queryRowContext`/`h.execContext` from `dbwrap_helpers_test.go`; *txLogger, Commit/Rollback promoted from *sql.Tx; all defined in `arx_go/dbwrap.go`).
 
 ## Frontend — Bootstrap 5.3
 Prefer Bootstrap classes over custom CSS/inline styles. Buttons always pair base+variant (`btn btn-primary`, never `btn-primary` alone). Use Bootstrap components for alerts/badges/tables/forms before custom styles; utilities (mb-3, d-flex, gap-2, px-4) before inline margin/padding/display. Inline styles last resort only (no Bootstrap equivalent, or exact pixel value needed). When writing template HTML ask: does Bootstrap have a class for this?
