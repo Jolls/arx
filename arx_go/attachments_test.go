@@ -105,3 +105,38 @@ func TestDocControlHelpers_SymlinkEscape(t *testing.T) {
 		t.Errorf("victim file changed: %q, %v", b, err)
 	}
 }
+
+// A batch resume posts the staging directory back, and a rejected one is left alone while an
+// accepted one is read and later removed: only this part's own directory directly in TEMP passes (#70).
+func TestIsBatchTempDir(t *testing.T) {
+	mk := func(parent, pattern, partID string) string {
+		t.Helper()
+		dir, err := os.MkdirTemp(parent, pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		if partID != "" {
+			if err := os.WriteFile(filepath.Join(dir, batchPartIDMarker), []byte(partID), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	own := mk("", batchDirPrefix, "7")
+	for _, c := range []struct {
+		name, dir string
+		want      bool
+	}{
+		{"own", own, true},
+		{"another part's", mk("", batchDirPrefix, "8"), false},
+		{"no marker", mk("", batchDirPrefix, ""), false},
+		{"without the prefix", mk("", "other-", "7"), false},
+		{"nested below TEMP", mk(own, batchDirPrefix, "7"), false},
+		{"missing", own + "-gone", false},
+	} {
+		if got := isBatchTempDir(c.dir, 7); got != c.want {
+			t.Errorf("%s: isBatchTempDir(%q) = %v, want %v", c.name, c.dir, got, c.want)
+		}
+	}
+}
