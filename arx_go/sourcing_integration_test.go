@@ -775,7 +775,7 @@ func TestIntegration_SourcingRenders(t *testing.T) {
 		partID, _, _ := setup(t)
 		rec := createSupplierPart(h, partID, url.Values{"supplier_id": {"abc"}})
 		assertStatus(t, "create bad supplier id", rec, http.StatusOK)
-		has(t, rec.Body.String(), "Error adding supplier link: strconv.Atoi", addOpen)
+		has(t, rec.Body.String(), "Error adding supplier link: "+reasonNumber, addOpen)
 	})
 
 	t.Run("create_tx_failure_keeps_draft", func(t *testing.T) {
@@ -816,7 +816,7 @@ func TestIntegration_SourcingRenders(t *testing.T) {
 		partID, _, spID := setup(t)
 		rec := update(partID, spID, url.Values{"supplier_id": {"abc"}})
 		assertStatus(t, "update bad supplier id", rec, http.StatusOK)
-		has(t, rec.Body.String(), "Error updating supplier link: strconv.Atoi", editForm)
+		has(t, rec.Body.String(), "Error updating supplier link: "+reasonNumber, editForm)
 	})
 
 	t.Run("update_redirect", func(t *testing.T) {

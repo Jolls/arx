@@ -118,7 +118,7 @@ func (h *Handler) ContactsCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	newID, err := h.contacts().Create(r.Context(), contactInput(r))
 	if err != nil {
-		h.renderContactEdit(w, r, contactFromForm(r), true, "Error creating contact: "+err.Error(), nil)
+		h.renderContactEdit(w, r, contactFromForm(r), true, h.userErr("Error creating contact", err), nil)
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/contact/%d", newID), http.StatusFound)
@@ -155,7 +155,7 @@ func (h *Handler) ContactUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.contacts().Update(r.Context(), id, contactInput(r)); err != nil {
-		fail("Error saving contact: " + err.Error())
+		fail(h.userErr("Error saving contact", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/contact/%d", id), http.StatusFound)
@@ -188,7 +188,7 @@ func validateContact(r *http.Request) error {
 func (h *Handler) fetchContact(w http.ResponseWriter, r *http.Request, id int) (contacts.Contact, bool) {
 	c, err := h.contacts().Get(r.Context(), id)
 	if err != nil {
-		h.renderError(w, r, loadErr("contact", err).Error())
+		h.renderError(w, r, h.userText(loadErr("contact", err)))
 		return c, false
 	}
 	return c, true
@@ -220,7 +220,7 @@ func (h *Handler) APISupplierContacts(w http.ResponseWriter, r *http.Request) {
 	}
 	cs, err := h.contacts().ListActiveForCompany(r.Context(), id)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Error loading contacts: "+err.Error())
+		writeJSONError(w, http.StatusInternalServerError, h.userErr("Error loading contacts", err))
 		return
 	}
 	type result struct {

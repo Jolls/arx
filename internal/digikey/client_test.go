@@ -193,8 +193,8 @@ func TestProductErrorText(t *testing.T) {
 func TestProductRequestFailure(t *testing.T) {
 	boom := errors.New("no network")
 	for _, c := range []struct{ name, failPath, want string }{
-		{"token", "/v1/oauth2/token", "DigiKey authentication request failed: "},
-		{"product", "/products/", "DigiKey lookup failed: "},
+		{"token", "/v1/oauth2/token", "DigiKey authentication request failed; check the network connection and try again: "},
+		{"product", "/products/", "DigiKey lookup failed; check the network connection and try again: "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			client := clientServing(t, serveBody(200, goodToken), serveBody(200, "{}"))

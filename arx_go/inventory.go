@@ -79,7 +79,7 @@ func (h *Handler) PartTransactions(w http.ResponseWriter, r *http.Request) {
 	if !p.IsLotTracked() {
 		lots = nil
 	} else if lotsErr != nil {
-		h.renderError(w, r, "Error retrieving lots: "+lotsErr.Error())
+		h.renderError(w, r, h.userErr("Error retrieving lots", lotsErr))
 		return
 	}
 	asc := make([]InventoryTxnView, len(rows))
@@ -106,7 +106,7 @@ func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
 	}
 	partID := p.ID
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 	qty, err := parseDecimal(fv(r, "qty"))
@@ -145,7 +145,7 @@ func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
 				}
 				okLot, err := inventory.New(tx).LotBelongsToPart(r.Context(), picked, partID)
 				if err != nil {
-					return fmt.Errorf("Error validating lot: %w", err)
+					return serverErr("Error validating lot", err)
 				}
 				if !okLot {
 					return badRequest("Selected lot is not an active lot of this part.")
@@ -155,7 +155,7 @@ func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
 				created, err := inventory.New(tx).CreateLot(r.Context(), partID,
 					inventory.LotCreate{LotNumber: newLotNumber, Description: "Manual entry"}, nil)
 				if err != nil {
-					return fmt.Errorf("Error creating lot: %w", err)
+					return serverErr("Error creating lot", err)
 				}
 				lotID = &created
 			default:
@@ -164,12 +164,12 @@ func (h *Handler) PartStockAdjust(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if err := h.recordInventoryTxn(r, tx, partID, "adjustment", qty, *txnDate, "", reason, nil, lotID, nil); err != nil {
-			return fmt.Errorf("Error recording adjustment: %w", err)
+			return serverErr("Error recording adjustment", err)
 		}
 
 		return nil
 	}); err != nil {
-		h.renderError(w, r, err.Error())
+		h.failPage(w, r, err, "Error recording adjustment")
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/transactions", partID), http.StatusFound)

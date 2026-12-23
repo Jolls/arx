@@ -99,7 +99,7 @@ func suggestBaseNumber(cfg parts.BaseNumberConfig, partNumbers []string) string 
 func (h *Handler) PartsNextNumber(w http.ResponseWriter, r *http.Request) {
 	suggestion, err := h.nextBaseNumber(r.Context())
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		writeJSONError(w, http.StatusInternalServerError, h.userErr("Error suggesting a part number", err))
 		return
 	}
 	writeJSON(w, map[string]string{"suggestion": suggestion})
@@ -128,7 +128,7 @@ func (h *Handler) SettingsPartNumberingSave(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		if err != nil {
-			h.renderError(w, r, "Could not save part numbering settings: "+err.Error())
+			h.renderError(w, r, h.userErr("Could not save part numbering settings", err))
 			return
 		}
 		docID = strconv.Itoa(ref.ID)
@@ -149,12 +149,12 @@ func (h *Handler) SettingsPartNumberingSave(w http.ResponseWriter, r *http.Reque
 	}
 	data, _ := json.Marshal(cfg)
 	if err := h.appConfigSet(r.Context(), partNumberingKey, string(data)); err != nil {
-		h.renderError(w, r, "Could not save part numbering settings: "+err.Error())
+		h.renderError(w, r, h.userErr("Could not save part numbering settings", err))
 		return
 	}
 	if docSent {
 		if err := h.appConfigSet(r.Context(), numberingDocKey, docID); err != nil {
-			h.renderError(w, r, "Could not save part numbering settings: "+err.Error())
+			h.renderError(w, r, h.userErr("Could not save part numbering settings", err))
 			return
 		}
 	}

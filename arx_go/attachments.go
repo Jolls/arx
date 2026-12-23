@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -119,23 +118,23 @@ func (h *Handler) resolveAttachmentFileInput(ctx context.Context, r *http.Reques
 	}
 	p, err := h.fetchPartBasic(ctx, partID)
 	if err != nil {
-		return attachmentFileInput{ErrMsg: "Error loading part: " + err.Error()}
+		return attachmentFileInput{ErrMsg: h.userErr("Error loading part", err)}
 	}
 	name := docfiles.BuildAttachmentFileName(p.PartNumber, rev, p.Description, category, upload.ext)
 	f, err := upload.open()
 	if err != nil {
-		return attachmentFileInput{ErrMsg: "Error reading upload: " + err.Error()}
+		return attachmentFileInput{ErrMsg: h.userErr("Error reading upload", err)}
 	}
 	defer f.Close()
 
 	if replaceName != "" && strings.EqualFold(name, replaceName) {
 		if err := docfiles.ReplaceFrom(h.cfg().DocControlRoot, name, f); err != nil {
-			return attachmentFileInput{ErrMsg: "Error replacing file: " + err.Error()}
+			return attachmentFileInput{ErrMsg: h.userErr("Error replacing file", err)}
 		}
 	} else {
 		existed, err := docfiles.CopyInto(h.cfg().DocControlRoot, name, f)
 		if err != nil {
-			return attachmentFileInput{ErrMsg: "Error copying file: " + err.Error()}
+			return attachmentFileInput{ErrMsg: h.userErr("Error copying file", err)}
 		}
 		if existed {
 			return attachmentFileInput{Collision: map[string]string{
@@ -197,12 +196,12 @@ func isBatchTempDir(dir string, partID int) bool {
 func (h *Handler) startAttachmentBatch(w http.ResponseWriter, r *http.Request, id int, rev, comment string, oID, supplierPartID, mfgPartID *int, ups []*multipart.FileHeader, categories []string) {
 	dir, err := os.MkdirTemp("", batchDirPrefix)
 	if err != nil {
-		h.renderError(w, r, "Error starting import: "+err.Error())
+		h.renderError(w, r, h.userErr("Error starting import", err))
 		return
 	}
 	if err := os.WriteFile(filepath.Join(dir, batchPartIDMarker), []byte(strconv.Itoa(id)), 0600); err != nil {
 		os.RemoveAll(dir)
-		h.renderError(w, r, "Error starting import: "+err.Error())
+		h.renderError(w, r, h.userErr("Error starting import", err))
 		return
 	}
 	staged := make([]string, 0, len(ups))
@@ -211,14 +210,14 @@ func (h *Handler) startAttachmentBatch(w http.ResponseWriter, r *http.Request, i
 		src, err := fh.Open()
 		if err != nil {
 			os.RemoveAll(dir)
-			h.renderError(w, r, "Error reading upload: "+err.Error())
+			h.renderError(w, r, h.userErr("Error reading upload", err))
 			return
 		}
 		dst, err := os.Create(filepath.Join(dir, name))
 		if err != nil {
 			src.Close()
 			os.RemoveAll(dir)
-			h.renderError(w, r, "Error staging upload: "+err.Error())
+			h.renderError(w, r, h.userErr("Error staging upload", err))
 			return
 		}
 		_, copyErr := io.Copy(dst, src)
@@ -226,7 +225,7 @@ func (h *Handler) startAttachmentBatch(w http.ResponseWriter, r *http.Request, i
 		dst.Close()
 		if copyErr != nil {
 			os.RemoveAll(dir)
-			h.renderError(w, r, "Error staging upload: "+copyErr.Error())
+			h.renderError(w, r, h.userErr("Error staging upload", copyErr))
 			return
 		}
 		staged = append(staged, name)
@@ -329,7 +328,7 @@ func (h *Handler) importAttachmentBatch(w http.ResponseWriter, r *http.Request, 
 		hash := docfiles.ComputeAttachmentHash(h.cfg().DocControlRoot, in.FileName)
 		if err := h.insertAttachmentRow(r.Context(), bc.id, in.FileName, bc.rev, categories[i], bc.oID, bc.comment, bc.supplierPartID, bc.mfgPartID, hash); err != nil {
 			os.RemoveAll(bc.dir)
-			h.renderError(w, r, "Error adding attachment: "+err.Error())
+			h.renderError(w, r, h.userErr("Error adding attachment", err))
 			return
 		}
 	}
@@ -476,11 +475,11 @@ func (h *Handler) resolveVendorScope(ctx context.Context, partID int, token stri
 	}
 	kind, rest, ok := strings.Cut(token, ":")
 	if !ok {
-		return nil, nil, errors.New("invalid linked vendor selection")
+		return nil, nil, badRequest("invalid linked vendor selection")
 	}
 	id, convErr := strconv.Atoi(rest)
 	if convErr != nil {
-		return nil, nil, errors.New("invalid linked vendor selection")
+		return nil, nil, badRequest("invalid linked vendor selection")
 	}
 	var linked bool
 	switch kind {
@@ -489,13 +488,13 @@ func (h *Handler) resolveVendorScope(ctx context.Context, partID int, token stri
 	case "m":
 		linked, err = h.attachments().MfgPartOfPart(ctx, id, partID)
 	default:
-		return nil, nil, errors.New("invalid linked vendor selection")
+		return nil, nil, badRequest("invalid linked vendor selection")
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, serverErr("Error checking linked vendor", err)
 	}
 	if !linked {
-		return nil, nil, errors.New("that supplier or manufacturer is not linked to this part")
+		return nil, nil, badRequest("that supplier or manufacturer is not linked to this part")
 	}
 	if kind == "s" {
 		return &id, nil, nil
@@ -537,7 +536,7 @@ func (h *Handler) AttachmentWhereUsed(w http.ResponseWriter, r *http.Request) {
 	}
 	usages, err := h.attachments().WhereUsed(r.Context(), file)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving where-used: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving where-used", err))
 		return
 	}
 	h.render(w, r, "parts/attachment_where_used.html", map[string]any{
@@ -663,7 +662,7 @@ var attachResultExts = func() map[string]string {
 func decodeDataURL(dataURL string, exts map[string]string) (ext string, data []byte, err error) {
 	commaIdx := strings.Index(dataURL, ",")
 	if commaIdx < 0 || !strings.HasPrefix(dataURL, "data:") {
-		return "", nil, errors.New("image_data must be a data: URL")
+		return "", nil, badRequest("image_data must be a data: URL")
 	}
 	header := dataURL[len("data:"):commaIdx]
 	mime := strings.TrimSuffix(header, ";base64")
@@ -673,7 +672,7 @@ func decodeDataURL(dataURL string, exts map[string]string) (ext string, data []b
 	}
 	data, err = base64.StdEncoding.DecodeString(dataURL[commaIdx+1:])
 	if err != nil {
-		return "", nil, &statusErr{Code: http.StatusBadRequest, Msg: "Invalid base64 image data", Err: err}
+		return "", nil, badRequest("Invalid base64 image data")
 	}
 	return ext, data, nil
 }

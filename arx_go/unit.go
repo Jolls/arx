@@ -47,7 +47,7 @@ func (h *Handler) PartUnitTrace(w http.ResponseWriter, r *http.Request) {
 	}
 	unit, found, err := h.inventory().GetUnit(r.Context(), unitID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving unit: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving unit", err))
 		return
 	}
 	if !found || unit.PartID != p.ID {
@@ -94,7 +94,7 @@ func (h *Handler) PartUnitTrace(w http.ResponseWriter, r *http.Request) {
 			return pageErr("Error retrieving record types", err)
 		},
 	); err != nil {
-		h.renderError(w, r, err.Error())
+		h.renderError(w, r, h.userText(err))
 		return
 	}
 	maps.Copy(data, map[string]any{
@@ -150,13 +150,13 @@ func (h *Handler) UnitNew(w http.ResponseWriter, r *http.Request) {
 	if parts.TracksLots(p.TrackingMode) {
 		lots, err = h.inventory().ListActiveLots(r.Context(), p.ID)
 		if err != nil {
-			h.renderError(w, r, "Error retrieving lots: "+err.Error())
+			h.renderError(w, r, h.userErr("Error retrieving lots", err))
 			return
 		}
 	}
 	builds, err := h.inventory().ListBuildOptions(r.Context(), p.ID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving builds: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving builds", err))
 		return
 	}
 	maps.Copy(data, map[string]any{"Unit": inventory.UnitRow{}, "IsNew": true, "Lots": lots, "Builds": builds})
@@ -192,7 +192,7 @@ func (h *Handler) UnitCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 // renderUnitSaveErr renders a friendly message for a duplicate serial
-// (UQ_unit_serial), or the raw error otherwise — shared by UnitCreate and
+// (UQ_unit_serial), or userErr's otherwise — shared by UnitCreate and
 // UnitUpdate, the two unit-writing handlers (#799). Matched case-insensitively:
 // Postgres folds the unquoted constraint name to lowercase (uq_unit_serial).
 func (h *Handler) renderUnitSaveErr(w http.ResponseWriter, r *http.Request, err error) {
@@ -200,7 +200,7 @@ func (h *Handler) renderUnitSaveErr(w http.ResponseWriter, r *http.Request, err 
 		h.renderError(w, r, "A unit with this serial already exists for this part.")
 		return
 	}
-	h.renderError(w, r, "Error saving unit: "+err.Error())
+	h.renderError(w, r, h.userErr("Error saving unit", err))
 }
 
 // UnitEdit — GET /part/{id}/units/{unitID}/edit. Form to fix a typo'd serial or
@@ -217,7 +217,7 @@ func (h *Handler) UnitEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	unit, found, err := h.inventory().GetUnit(r.Context(), unitID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving unit: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving unit", err))
 		return
 	}
 	if !found || unit.PartID != p.ID {
@@ -226,7 +226,7 @@ func (h *Handler) UnitEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	locked, err := h.inventory().UnitSerialLocked(r.Context(), unitID)
 	if err != nil {
-		h.renderError(w, r, "Error checking unit lock state: "+err.Error())
+		h.renderError(w, r, h.userErr("Error checking unit lock state", err))
 		return
 	}
 	maps.Copy(data, map[string]any{"Unit": unit, "IsNew": false, "SerialLocked": locked})
@@ -247,7 +247,7 @@ func (h *Handler) UnitUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	unit, found, err := h.inventory().GetUnit(r.Context(), unitID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving unit: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving unit", err))
 		return
 	}
 	if !found || unit.PartID != p.ID {
@@ -257,7 +257,7 @@ func (h *Handler) UnitUpdate(w http.ResponseWriter, r *http.Request) {
 	isActive := fv(r, "is_active") != ""
 	locked, err := h.inventory().UnitSerialLocked(r.Context(), unitID)
 	if err != nil {
-		h.renderError(w, r, "Error checking unit lock state: "+err.Error())
+		h.renderError(w, r, h.userErr("Error checking unit lock state", err))
 		return
 	}
 	if locked {

@@ -769,38 +769,30 @@ func parseRecordStepPath(w http.ResponseWriter, r *http.Request) (recordID, test
 func (h *Handler) loadAttachStepRecord(ctx context.Context, recordID int) (serial, partNumber string, err error) {
 	rec, err := records.New(handlerDB{h}).GetHeader(ctx, recordID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", &httpErr{http.StatusNotFound, "Record not found"}
+		return "", "", &statusErr{Code: http.StatusNotFound, Msg: "Record not found"}
 	}
 	if err != nil {
-		return "", "", &httpErr{http.StatusInternalServerError, "Error loading record: " + err.Error()}
+		return "", "", serverErr("Error loading record", err)
 	}
 	if rec.Locked {
-		return "", "", &httpErr{http.StatusConflict, "Record is locked"}
+		return "", "", &statusErr{Code: http.StatusConflict, Msg: "Record is locked"}
 	}
 	return rec.Serial, rec.PartNumber, nil
 }
 
-// httpErr is an error that carries the HTTP status its JSON response uses.
-type httpErr struct {
-	status int
-	msg    string
-}
-
-func (e *httpErr) Error() string { return e.msg }
-
-// writeAttachErr writes err as a JSON error, with its status when it is an
-// *httpErr and 500 otherwise.
-func writeAttachErr(w http.ResponseWriter, err error) {
-	if e, ok := errors.AsType[*httpErr](err); ok {
-		writeJSONError(w, e.status, e.msg)
-		return
+// writeAttachErr writes err as a JSON error, with its status when it is a
+// *statusErr and 500 otherwise.
+func (h *Handler) writeAttachErr(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	if e, ok := errors.AsType[*statusErr](err); ok {
+		code = e.Code
 	}
-	writeJSONError(w, http.StatusInternalServerError, err.Error())
+	writeJSONError(w, code, h.userText(err))
 }
 
 // saveAttachResultFile writes the decoded attach-step bytes to IMAGE_ROOT
 // under the same filename scheme every attach-step write uses, returning the
-// filename or an *httpErr. saveNoun customizes the save-failure
+// filename or a *statusErr. saveNoun customizes the save-failure
 // message ("image" for the paste path, "file" for the browse path). Shared
 // by APIRecordPasteResultImage and APIRecordUploadResultFile.
 func (h *Handler) saveAttachResultFile(partNumber, serial string, recordID, testID int, ext string, data []byte, saveNoun string) (filename string, err error) {
@@ -814,24 +806,24 @@ func (h *Handler) saveAttachResultFile(partNumber, serial string, recordID, test
 		// Target also fails when IMAGE_ROOT can't be resolved (offline share,
 		// permissions); report that as the IO error it is, not a bad part number.
 		if _, serr := os.Stat(h.cfg().ImageRoot); serr != nil {
-			return "", &httpErr{http.StatusInternalServerError, "Error opening image folder: " + serr.Error()}
+			return "", serverErr("Error opening image folder", serr)
 		}
-		return "", &httpErr{http.StatusBadRequest, "Part number can't be used as an image folder name"}
+		return "", badRequest("Part number can't be used as an image folder name")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", &httpErr{http.StatusInternalServerError, "Error creating image folder: " + err.Error()}
+		return "", serverErr("Error creating image folder", err)
 	}
 
 	name := docfiles.BuildResultImageName(serial, recordID, testID, ext)
 	existed, err := docfiles.WriteInto(dir, name, data)
 	if err != nil {
-		return "", &httpErr{http.StatusInternalServerError, "Error saving " + saveNoun + ": " + err.Error()}
+		return "", serverErr("Error saving "+saveNoun, err)
 	}
 	if existed {
 		// BuildResultImageName's uniqueness comes from a 1-second-resolution
 		// timestamp; on the rare collision (e.g. a double-click), fail loudly
 		// instead of silently keeping the old file but reporting success.
-		return "", &httpErr{http.StatusConflict, "A file with this name was just created; please try again."}
+		return "", &statusErr{Code: http.StatusConflict, Msg: "A file with this name was just created; please try again."}
 	}
 	return name, nil
 }
@@ -841,7 +833,7 @@ func (h *Handler) saveAttachResultFile(partNumber, serial string, recordID, test
 func (h *Handler) saveAttachResult(w http.ResponseWriter, partNumber, serial string, recordID, testID int, ext string, data []byte, saveNoun string) {
 	name, err := h.saveAttachResultFile(partNumber, serial, recordID, testID, ext, data, saveNoun)
 	if err != nil {
-		writeAttachErr(w, err)
+		h.writeAttachErr(w, err)
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "filename": name})
@@ -864,7 +856,7 @@ func (h *Handler) APIRecordUploadResultFile(w http.ResponseWriter, r *http.Reque
 
 	serial, partNumber, err := h.loadAttachStepRecord(r.Context(), recordID)
 	if err != nil {
-		writeAttachErr(w, err)
+		h.writeAttachErr(w, err)
 		return
 	}
 
@@ -877,13 +869,13 @@ func (h *Handler) APIRecordUploadResultFile(w http.ResponseWriter, r *http.Reque
 	}
 	f, err := ups[0].Open()
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Error reading upload: "+err.Error())
+		writeJSONError(w, http.StatusBadRequest, h.userErr("Error reading upload", err))
 		return
 	}
 	data, err := io.ReadAll(f)
 	f.Close()
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Error reading upload: "+err.Error())
+		writeJSONError(w, http.StatusBadRequest, h.userErr("Error reading upload", err))
 		return
 	}
 
@@ -920,14 +912,14 @@ func (h *Handler) APIRecordPasteResultImage(w http.ResponseWriter, r *http.Reque
 	// is rejected cheaply rather than after paying for the base64 decode.
 	serial, partNumber, err := h.loadAttachStepRecord(r.Context(), recordID)
 	if err != nil {
-		writeAttachErr(w, err)
+		h.writeAttachErr(w, err)
 		return
 	}
 
 	var body struct {
 		ImageData string `json:"image_data"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	if !h.decodeJSONBody(w, r, &body) {
 		return
 	}
 
@@ -937,7 +929,7 @@ func (h *Handler) APIRecordPasteResultImage(w http.ResponseWriter, r *http.Reque
 	// navigator.clipboard.read() only ever yields image types.
 	ext, data, err := decodeDataURL(body.ImageData, attachResultExts)
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
+		writeJSONError(w, http.StatusBadRequest, h.userText(err))
 		return
 	}
 

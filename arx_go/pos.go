@@ -425,7 +425,7 @@ func (h *Handler) PODetail(w http.ResponseWriter, r *http.Request) {
 		func(ctx context.Context) error { receipts = h.fetchPOReceipts(r.WithContext(ctx), po.ID); return nil },
 	)
 	if err != nil {
-		h.renderError(w, r, "Error loading PO items: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading PO items", err))
 		return
 	}
 	var lineTotal decimal.Decimal
@@ -582,7 +582,7 @@ func derefOr0(p *int) int {
 
 func (h *Handler) POCreate(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 
@@ -603,7 +603,7 @@ func (h *Handler) POCreate(w http.ResponseWriter, r *http.Request) {
 			newNumber, err = h.purchasing().NextQuoteNumber(r.Context(), groupID)
 		}
 		if err != nil {
-			h.renderError(w, r, "Error loading RFQ group: "+err.Error())
+			h.renderError(w, r, h.userErr("Error loading RFQ group", err))
 			return
 		}
 	} else {
@@ -612,7 +612,7 @@ func (h *Handler) POCreate(w http.ResponseWriter, r *http.Request) {
 		// is correct: a rolled-back PO should not reuse its number.
 		base, err := h.purchasing().NextPONumber(r.Context())
 		if err != nil {
-			h.renderError(w, r, "Error getting PO number: "+err.Error())
+			h.renderError(w, r, h.userErr("Error getting PO number", err))
 			return
 		}
 		newNumber = base
@@ -654,7 +654,7 @@ func (h *Handler) POEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	items, err := h.fetchPOItems(r, num)
 	if err != nil {
-		h.renderError(w, r, "Error loading PO items: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading PO items", err))
 		return
 	}
 	h.setNavContext(w, r, "/po/"+po.Number, "PO #"+po.Number)
@@ -672,7 +672,7 @@ func (h *Handler) POEdit(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) POUpdate(w http.ResponseWriter, r *http.Request) {
 	num := r.PathValue("id")
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 
@@ -699,7 +699,7 @@ func (h *Handler) POUpdate(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) POAddSuggestions(w http.ResponseWriter, r *http.Request) {
 	num := r.PathValue("id")
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 	supplierID := r.FormValue("supplier_id")
@@ -720,7 +720,7 @@ func (h *Handler) POAddSuggestions(w http.ResponseWriter, r *http.Request) {
 			err = h.parts().LinkSupplierPN(r.Context(), pid, sid, supplierPN)
 		}
 		if err != nil {
-			h.renderError(w, r, "Error adding supplier link: "+err.Error())
+			h.renderError(w, r, h.userErr("Error adding supplier link", err))
 			return
 		}
 	}
@@ -750,12 +750,12 @@ func (h *Handler) POAddSuggestions(w http.ResponseWriter, r *http.Request) {
 			err = h.parts().DeactivatePrices(r.Context(), pid, sid, packSizeF)
 		}
 		if err != nil {
-			h.renderError(w, r, "Error updating price: "+err.Error())
+			h.renderError(w, r, h.userErr("Error updating price", err))
 			return
 		}
 		packPrice := costF.Mul(packSizeF)
 		if err := h.parts().CreatePrice(r.Context(), pid, sid, &packSizeF, &costF, &packPrice, today); err != nil {
-			h.renderError(w, r, "Error inserting price: "+err.Error())
+			h.renderError(w, r, h.userErr("Error inserting price", err))
 			return
 		}
 		h.ensureDefaultSupplier(r.Context(), pid, sid)
@@ -774,7 +774,7 @@ func (h *Handler) PODuplicate(w http.ResponseWriter, r *http.Request) {
 	}
 	sourceItems, err := h.fetchPOItems(r, num)
 	if err != nil {
-		h.renderError(w, r, "Error loading PO items: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading PO items", err))
 		return
 	}
 
@@ -802,7 +802,7 @@ func (h *Handler) POStartRFQ(w http.ResponseWriter, r *http.Request) {
 	}
 	sourceItems, err := h.fetchPOItems(r, num)
 	if err != nil {
-		h.renderError(w, r, "Error loading PO items: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading PO items", err))
 		return
 	}
 
@@ -849,7 +849,7 @@ func (h *Handler) POPrint(w http.ResponseWriter, r *http.Request) {
 
 	items, err := h.fetchPOItems(r, num)
 	if err != nil {
-		h.renderError(w, r, "Error loading PO items: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading PO items", err))
 		return
 	}
 	var lineTotal decimal.Decimal
@@ -1148,7 +1148,7 @@ func (h *Handler) fetchPOHistory(r *http.Request, poID int) []POHistoryEvent {
 func (h *Handler) POStatusTransition(w http.ResponseWriter, r *http.Request) {
 	num := r.PathValue("id")
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 	target := fv(r, "target")
@@ -1217,7 +1217,7 @@ func parseReceiveDeltas(items []purchasing.POLine, get func(string) string) (map
 func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 	num := r.PathValue("id")
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 
@@ -1227,7 +1227,7 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		h.renderError(w, r, "Error loading PO: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading PO", err))
 		return
 	}
 	if st.Status != "sent" && st.Status != "partially_received" {
@@ -1237,7 +1237,7 @@ func (h *Handler) POReceive(w http.ResponseWriter, r *http.Request) {
 
 	items, err := h.fetchPOItems(r, num)
 	if err != nil {
-		h.renderError(w, r, "Error loading PO items: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading PO items", err))
 		return
 	}
 	txnDate := parseFormDate(fv(r, "txn_date"))
@@ -1371,7 +1371,7 @@ func poApprovalActions(current string, canApprove bool) []ApprovalAction {
 func (h *Handler) POApprovalAction(w http.ResponseWriter, r *http.Request) {
 	num := r.PathValue("id")
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 	action := fv(r, "action")
@@ -1437,7 +1437,7 @@ func (h *Handler) fetchPO(w http.ResponseWriter, r *http.Request, num string) (p
 		return purchasing.PO{}, false
 	}
 	if err != nil {
-		h.renderError(w, r, "Error retrieving purchase order: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving purchase order", err))
 		return purchasing.PO{}, false
 	}
 	return po, true
@@ -1534,7 +1534,7 @@ func (h *Handler) RFQAddSupplier(w http.ResponseWriter, r *http.Request) {
 	}
 	items, err := h.fetchPOItems(r, num)
 	if err != nil {
-		h.renderError(w, r, "Error loading PO items: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading PO items", err))
 		return
 	}
 	for i := range items {
@@ -1664,7 +1664,7 @@ func (h *Handler) RFQCompare(w http.ResponseWriter, r *http.Request) {
 	if groupID, err := strconv.Atoi(group); err == nil { // non-numeric → no quotes → not found
 		lines, err = h.purchasing().ListRFQGroupLines(r.Context(), groupID)
 		if err != nil {
-			h.renderError(w, r, "Error loading RFQ group: "+err.Error())
+			h.renderError(w, r, h.userErr("Error loading RFQ group", err))
 			return
 		}
 	}
@@ -1687,7 +1687,7 @@ func (h *Handler) RFQCompare(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) RFQCompareSave(w http.ResponseWriter, r *http.Request) {
 	group := r.PathValue("group")
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 	groupID, err := strconv.Atoi(group)
@@ -1749,7 +1749,7 @@ func (h *Handler) RFQCompareSave(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 	num := r.PathValue("id")
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 
@@ -1759,7 +1759,7 @@ func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		h.renderError(w, r, "Error loading RFQ: "+err.Error())
+		h.renderError(w, r, h.userErr("Error loading RFQ", err))
 		return
 	}
 	poID := quote.ID
@@ -1881,7 +1881,7 @@ func copyFile(src, dst string) error {
 func (h *Handler) POImportPartFile(w http.ResponseWriter, r *http.Request) {
 	num := r.PathValue("id")
 	if err := r.ParseForm(); err != nil {
-		h.renderError(w, r, "Error parsing form: "+err.Error())
+		h.renderError(w, r, h.userErr("Error parsing form", err))
 		return
 	}
 
@@ -1932,7 +1932,7 @@ func (h *Handler) POImportPartFile(w http.ResponseWriter, r *http.Request) {
 
 	dst := filepath.Join(h.cfg().POFolderRoot, base, filepath.Base(srcPath))
 	if err := copyFile(srcPath, dst); err != nil {
-		h.renderError(w, r, "Error copying file: "+err.Error())
+		h.renderError(w, r, h.userErr("Error copying file", err))
 		return
 	}
 

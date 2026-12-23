@@ -81,7 +81,7 @@ func TestDecodeDataURL_ErrorText(t *testing.T) {
 	if _, _, err := decodePastedImage("data:image/bmp;base64,AA=="); err == nil || err.Error() != "Unsupported image type: image/bmp" {
 		t.Errorf("unsupported type err = %v", err)
 	}
-	if _, _, err := decodePastedImage("data:image/png;base64,!!!"); err == nil || !strings.HasPrefix(err.Error(), "Invalid base64 image data: ") {
+	if _, _, err := decodePastedImage("data:image/png;base64,!!!"); err == nil || err.Error() != "Invalid base64 image data" {
 		t.Errorf("bad base64 err = %v", err)
 	}
 }

@@ -8,10 +8,10 @@ import (
 // decodeJSONBody applies the paste-image size cap and decodes the JSON
 // request body into dst, writing a 400 response and returning false on
 // failure. Shared by every clipboard-paste endpoint.
-func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) bool {
+func (h *Handler) decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<20) // 8MB cap
 	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Invalid request body: "+err.Error())
+		writeJSONError(w, http.StatusBadRequest, h.userErr("Invalid request body", err))
 		return false
 	}
 	return true

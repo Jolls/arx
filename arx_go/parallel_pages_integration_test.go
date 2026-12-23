@@ -131,10 +131,10 @@ func TestIntegration_ParallelPages_ErrorBehaviour(t *testing.T) {
 	}
 	var rows []row
 	fatal := func(p parallelPage, failOn, msg string) {
-		rows = append(rows, row{p, failOn, 200, []string{msg}, nil})
+		rows = append(rows, row{p, failOn, 200, []string{msg}, []string{"injected fault"}})
 	}
 	tolerated := func(p parallelPage, failOn string, want ...string) {
-		rows = append(rows, row{p, failOn, 200, append([]string{p.marker}, want...), []string{"injected fault"}})
+		rows = append(rows, row{p, failOn, 200, append([]string{p.marker}, want...), []string{reasonUnknown}})
 	}
 
 	// ReportsDashboard itself only still runs the two inline counts (#435) — a fault in
@@ -142,7 +142,7 @@ func TestIntegration_ParallelPages_ErrorBehaviour(t *testing.T) {
 	// card endpoints, each rendering the shared error fragment (HTTP 500) on failure
 	// instead of aborting the shell.
 	for _, q := range []string{"CountOpenPOs", "CountPOsReceivedThisMonth"} {
-		rows = append(rows, row{pageDashboard, q, 200, []string{"Error loading dashboard: injected fault"}, []string{"Recent Activity"}})
+		rows = append(rows, row{pageDashboard, q, 200, []string{"Error loading dashboard: " + reasonUnknown}, []string{"Recent Activity", "injected fault"}})
 	}
 	for _, c := range []struct {
 		name string
@@ -164,7 +164,7 @@ func TestIntegration_ParallelPages_ErrorBehaviour(t *testing.T) {
 		rows = append(rows, row{p, c.q, 500, []string{"Failed to load"}, nil})
 	}
 
-	fatal(pagePart3005, "GetPart", "Error retrieving part: injected fault")
+	fatal(pagePart3005, "GetPart", "Error retrieving part: "+reasonUnknown)
 	for _, q := range []string{"ListPartAttachments", "PreferredSupplierMinPrice", "ListRecentPartTxns", "ListUnits",
 		"CountPartBuilds", "GetPreferredSupplier", "ListPartPricePoints"} {
 		tolerated(pagePart3005, q)
@@ -250,7 +250,7 @@ func TestIntegration_ParallelPages_CanceledRequest(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Errorf("status %d, want 200", rec.Code)
 	}
-	if body := rec.Body.String(); !strings.Contains(body, "Error loading dashboard: context canceled") {
+	if body := rec.Body.String(); !strings.Contains(body, "Error loading dashboard: "+reasonUnknown) {
 		t.Errorf("body missing cancellation message")
 	}
 }

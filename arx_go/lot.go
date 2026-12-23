@@ -84,7 +84,7 @@ func (h *Handler) PartLotTrace(w http.ResponseWriter, r *http.Request) {
 	}
 	lot, found, err := h.inventory().GetLot(r.Context(), lotID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving lot: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving lot", err))
 		return
 	}
 	if !found || lot.PartID != p.ID {
@@ -112,7 +112,7 @@ func (h *Handler) PartLotTrace(w http.ResponseWriter, r *http.Request) {
 			return pageErr("Error retrieving lot units", err)
 		},
 	); err != nil {
-		h.renderError(w, r, err.Error())
+		h.renderError(w, r, h.userText(err))
 		return
 	}
 	maps.Copy(data, map[string]any{
@@ -151,7 +151,7 @@ func (h *Handler) LotEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	lot, found, err := h.inventory().GetLot(r.Context(), lotID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving lot: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving lot", err))
 		return
 	}
 	if !found || lot.PartID != p.ID {
@@ -175,7 +175,7 @@ func (h *Handler) LotUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	lot, found, err := h.inventory().GetLot(r.Context(), lotID)
 	if err != nil {
-		h.renderError(w, r, "Error retrieving lot: "+err.Error())
+		h.renderError(w, r, h.userErr("Error retrieving lot", err))
 		return
 	}
 	if !found || lot.PartID != p.ID {
@@ -187,7 +187,7 @@ func (h *Handler) LotUpdate(w http.ResponseWriter, r *http.Request) {
 	notes := fv(r, "notes")
 	err = h.inventory().UpdateLot(r.Context(), lotID, p.ID, description, vendorLot, notes)
 	if err != nil {
-		h.renderError(w, r, "Error saving lot: "+err.Error())
+		h.renderError(w, r, h.userErr("Error saving lot", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/lots/%d", p.ID, lotID), http.StatusFound)

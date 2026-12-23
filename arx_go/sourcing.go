@@ -91,7 +91,7 @@ func (h *Handler) renderSourcing(w http.ResponseWriter, r *http.Request, opts so
 			return
 		}
 		if err != nil {
-			h.renderError(w, r, "Error retrieving supplier link: "+err.Error())
+			h.renderError(w, r, h.userErr("Error retrieving supplier link", err))
 			return
 		}
 		opts.Editing = &sp
@@ -145,7 +145,7 @@ func (h *Handler) saveSupplierPart(w http.ResponseWriter, r *http.Request, p par
 	}
 	supplierID, err := strconv.Atoi(supplierIDStr)
 	if err != nil {
-		fail("Error " + action + " supplier link: " + err.Error())
+		fail(h.userErr("Error "+action+" supplier link", err))
 		return
 	}
 
@@ -155,7 +155,7 @@ func (h *Handler) saveSupplierPart(w http.ResponseWriter, r *http.Request, p par
 	// no reason — the file writes aren't part of the SQL transaction anyway.
 	preparedFiles, importedPart, err := h.prepareDigiKeyFiles(r.Context(), r, p.ID)
 	if err != nil {
-		fail(err.Error())
+		fail(h.userText(err))
 		return
 	}
 
@@ -164,14 +164,14 @@ func (h *Handler) saveSupplierPart(w http.ResponseWriter, r *http.Request, p par
 	var photoForThumbnail []byte
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
 		if err := write(r.Context(), parts.New(tx), supplierPartFromForm(r)); err != nil {
-			return fmt.Errorf("Error %s supplier link: %w", action, err)
+			return serverErr("Error "+action+" supplier link", err)
 		}
 
 		var err error
 		pricesInserted, photoForThumbnail, err = h.applyDigiKeyImportExtras(r, tx, p.ID, supplierID, preparedFiles)
 		return err
 	}); err != nil {
-		fail(err.Error())
+		fail(h.userText(orServerErr(err, "Error "+action+" supplier link")))
 		return
 	}
 	// Matches the trigger PriceCreate/PriceEdit use: fire only when a price
@@ -253,18 +253,18 @@ func (h *Handler) prepareDigiKeyFiles(ctx context.Context, r *http.Request, part
 			continue
 		}
 		if h.cfg().DocControlRoot == "" {
-			return nil, nil, errors.New("DOC_CONTROL_ROOT is not configured; cannot import DigiKey files")
+			return nil, nil, badRequest("DOC_CONTROL_ROOT is not configured; cannot import DigiKey files")
 		}
 		if part == nil {
 			fetched, ferr := h.fetchPartBasic(ctx, partID)
 			if ferr != nil {
-				return nil, nil, fmt.Errorf("could not load part for DigiKey import: %w", ferr)
+				return nil, nil, serverErr("could not load part for DigiKey import", ferr)
 			}
 			part = &fetched
 		}
 		data, ferr := h.dk.FetchFile(ctx, fileURL)
 		if ferr != nil {
-			return nil, nil, fmt.Errorf("could not download DigiKey %s: %w", strings.ToLower(imp.category), ferr)
+			return nil, nil, serverErr("could not download DigiKey "+strings.ToLower(imp.category), ferr)
 		}
 		ext := imp.defaultExt
 		if u, perr := url.Parse(fileURL); perr == nil {
@@ -275,7 +275,7 @@ func (h *Handler) prepareDigiKeyFiles(ctx context.Context, r *http.Request, part
 		name := docfiles.BuildAttachmentFileName(part.PartNumber, "", part.Description, imp.category, ext)
 		finalName, werr := docfiles.WriteIntoUnique(h.cfg().DocControlRoot, name, ext, data)
 		if werr != nil {
-			return nil, nil, fmt.Errorf("could not save imported %s: %w", strings.ToLower(imp.category), werr)
+			return nil, nil, serverErr("could not save imported "+strings.ToLower(imp.category), werr)
 		}
 		pf := digikeyPreparedFile{category: imp.category, fileName: "LOCAL:" + finalName, hash: docfiles.HashBytes(data)}
 		if imp.category == "Photo" {
@@ -304,7 +304,7 @@ func (h *Handler) applyDigiKeyImportExtras(r *http.Request, tx *txLogger, partID
 		var breaks []digikey.PriceBreak
 		if raw := r.FormValue("dk_prices_json"); raw != "" {
 			if err := json.Unmarshal([]byte(raw), &breaks); err != nil {
-				return false, nil, fmt.Errorf("could not read imported prices: %w", err)
+				return false, nil, serverErr("could not read imported prices", err)
 			}
 		}
 		effectiveDate := h.userNow(r).Format("2006-01-02")
@@ -312,7 +312,7 @@ func (h *Handler) applyDigiKeyImportExtras(r *http.Request, tx *txLogger, partID
 			// An active price already at this pack size is left alone (inserted=false).
 			inserted, err := svc.ImportPrice(ctx, partID, supplierID, decimal.NewFromFloat(b.BreakQuantity), decimal.NewFromFloat(b.UnitPrice), decimal.NewFromFloat(b.TotalPrice), effectiveDate)
 			if err != nil {
-				return false, nil, fmt.Errorf("could not save imported price: %w", err)
+				return false, nil, serverErr("could not save imported price", err)
 			}
 			pricesInserted = pricesInserted || inserted
 		}
@@ -320,7 +320,7 @@ func (h *Handler) applyDigiKeyImportExtras(r *http.Request, tx *txLogger, partID
 
 	for _, pf := range preparedFiles {
 		if err := svc.CreateImportedAttachment(ctx, partID, pf.fileName, pf.category, "Imported from DigiKey", pf.hash); err != nil {
-			return false, nil, fmt.Errorf("could not save imported %s: %w", strings.ToLower(pf.category), err)
+			return false, nil, serverErr("could not save imported "+strings.ToLower(pf.category), err)
 		}
 		if pf.category == "Photo" && r.FormValue("dk_generate_thumbnail") == "1" {
 			photoForThumbnail = pf.data
@@ -334,22 +334,22 @@ func (h *Handler) applyDigiKeyImportExtras(r *http.Request, tx *txLogger, partID
 		if mfgChoice == "create" {
 			mfgName := strings.TrimSpace(r.FormValue("dk_mfg_name"))
 			if mfgName == "" {
-				return pricesInserted, nil, errors.New("manufacturer name is required to create a new manufacturer")
+				return pricesInserted, nil, badRequest("manufacturer name is required to create a new manufacturer")
 			}
 			newID, err := svc.CreateManufacturer(ctx, mfgName)
 			if err == parts.ErrCompanyNameTaken {
-				return pricesInserted, nil, fmt.Errorf("a company named %q already exists — pick it from the manufacturer list instead", mfgName)
+				return pricesInserted, nil, badRequest(fmt.Sprintf("a company named %q already exists — pick it from the manufacturer list instead", mfgName))
 			}
 			if err != nil {
-				return pricesInserted, nil, fmt.Errorf("could not create manufacturer: %w", err)
+				return pricesInserted, nil, serverErr("could not create manufacturer", err)
 			}
 			mfgID = newID
 		} else if mfgID, err = strconv.Atoi(mfgChoice); err != nil {
-			return pricesInserted, nil, fmt.Errorf("could not save manufacturer part: %w", err)
+			return pricesInserted, nil, serverErr("could not save manufacturer part", err)
 		}
 		// An MPN the part already has from this manufacturer is left alone.
 		if err := svc.ImportMfgPart(ctx, partID, mfgID, mfgPartNumber); err != nil {
-			return pricesInserted, nil, fmt.Errorf("could not save manufacturer part: %w", err)
+			return pricesInserted, nil, serverErr("could not save manufacturer part", err)
 		}
 	}
 
@@ -397,7 +397,7 @@ func (h *Handler) SupplierPartDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.parts().DeleteSupplierPart(r.Context(), spID, p.ID); err != nil {
-		h.renderError(w, r, "Error deleting supplier link: "+err.Error())
+		h.renderError(w, r, h.userErr("Error deleting supplier link", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/suppliers", p.ID), http.StatusFound)

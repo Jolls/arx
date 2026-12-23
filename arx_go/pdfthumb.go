@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -15,6 +14,8 @@ import (
 	"github.com/klippa-app/go-pdfium/webassembly"
 
 	xdraw "golang.org/x/image/draw"
+
+	"arx/internal/usererr"
 )
 
 // PDFium runs as an embedded WebAssembly module (wazero) — pure Go, no cgo.
@@ -66,7 +67,7 @@ func renderPDFFirstPage(pdfBytes []byte, dpi int) (image.Image, error) {
 
 	doc, err := instance.OpenDocument(&requests.OpenDocument{File: &pdfBytes})
 	if err != nil {
-		return nil, fmt.Errorf("open pdf: %w", err)
+		return nil, &usererr.Error{Msg: "the PDF can't be opened; it may be damaged or password-protected", Err: err}
 	}
 	defer instance.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: doc.Document})
 
@@ -75,7 +76,7 @@ func renderPDFFirstPage(pdfBytes []byte, dpi int) (image.Image, error) {
 		return nil, fmt.Errorf("page count: %w", err)
 	}
 	if count.PageCount < 1 {
-		return nil, errors.New("pdf has no pages")
+		return nil, usererr.Errorf("the PDF has no pages")
 	}
 
 	render, err := instance.RenderPageInDPI(&requests.RenderPageInDPI{

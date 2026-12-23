@@ -18,7 +18,8 @@ var errorPageMsg = regexp.MustCompile(`<strong>Error:</strong> (.*)`)
 
 // Every database error exit of the write handlers' transactions (#624): the fault rolls back and
 // answers with its own message. BEGIN stands for BEGIN/COMMIT, which take the same path. A PO handler
-// shows the error page (200, not logged); the others send a 500 and log the error.
+// shows the error page (200), the others send a 500; both log the error and hide it from the user, except
+// that the error page shows it in debug mode (#626).
 func TestIntegration_WriteHandlerErrorExits(t *testing.T) {
 	h, f := lifecycleSetup(t)
 	ctx := context.Background()
@@ -104,23 +105,30 @@ func TestIntegration_WriteHandlerErrorExits(t *testing.T) {
 			t.Run(c.name+"/"+e.failOn, func(t *testing.T) {
 				defer withFault(t, h, e.failOn)()
 				saved := h.cfg().DebugMode
-				h.cfg().DebugMode = true
 				defer func() { h.cfg().DebugMode = saved }()
 				logs := captureLog(t)
-				rec := httptest.NewRecorder()
-				c.handler(rec, adminCtx(withPath(postForm("/", c.vals), c.path...)))
-
 				full := e.want + ": injected fault"
-				if c.page {
-					m := errorPageMsg.FindStringSubmatch(rec.Body.String())
-					if rec.Code != http.StatusOK || m == nil || html.UnescapeString(m[1]) != full {
-						t.Errorf("response = %d %q, want the error page with %q", rec.Code, m, full)
+				for _, debug := range []bool{false, true} { // the rolled-back request can be repeated
+					h.cfg().DebugMode = debug
+					logs.Reset()
+					rec := httptest.NewRecorder()
+					c.handler(rec, adminCtx(withPath(postForm("/", c.vals), c.path...)))
+
+					if c.page {
+						want := e.want + ": " + reasonUnknown
+						if debug {
+							want = full
+						}
+						m := errorPageMsg.FindStringSubmatch(rec.Body.String())
+						if rec.Code != http.StatusOK || m == nil || html.UnescapeString(m[1]) != want {
+							t.Errorf("debug %v: response = %d %q, want the error page with %q", debug, rec.Code, m, want)
+						}
+					} else if rec.Code != http.StatusInternalServerError || rec.Body.String() != e.want+"\n" {
+						t.Errorf("debug %v: response = %d %q, want 500 %q", debug, rec.Code, rec.Body.String(), e.want)
 					}
-				} else if rec.Code != http.StatusInternalServerError || rec.Body.String() != e.want+"\n" {
-					t.Errorf("response = %d %q, want 500 %q", rec.Code, rec.Body.String(), e.want)
-				}
-				if got := strings.Contains(logs.String(), full); got == c.page {
-					t.Errorf("%q logged = %v, want %v", full, got, !c.page)
+					if n := strings.Count(logs.String(), full); n != 1 {
+						t.Errorf("debug %v: %q logged %d times, want once", debug, full, n)
+					}
 				}
 				assertTxLog(t, logs.String(), false, e.failOn != "BEGIN")
 			})

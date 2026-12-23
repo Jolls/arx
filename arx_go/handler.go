@@ -175,7 +175,11 @@ func (h *Handler) CheckSchemaVersion(ctx context.Context) {
 		h.update(func(s *runtimeState) { s.schemaMismatch, s.dbConnError = "", "" })
 		return
 	}
-	mismatch, connErr := arxbase.CheckSchemaVersion(ctx, appconfig.New(handlerDB{h}).Get)
+	mismatch, err := arxbase.CheckSchemaVersion(ctx, appconfig.New(handlerDB{h}).Get)
+	connErr := ""
+	if err != nil {
+		connErr = h.userErr("could not read schema_version", err)
+	}
 	h.update(func(s *runtimeState) { s.schemaMismatch, s.dbConnError = mismatch, connErr })
 }
 

@@ -31,7 +31,7 @@ func (h *Handler) partTab(w http.ResponseWriter, r *http.Request, detailTab stri
 		)
 	}
 	if pErr != nil {
-		h.renderError(w, r, loadErr("part", pErr).Error())
+		h.renderError(w, r, h.userText(loadErr("part", pErr)))
 		return nil, parts.Part{}, false
 	}
 	h.applyCategoryTabs(&p)
@@ -40,7 +40,7 @@ func (h *Handler) partTab(w http.ResponseWriter, r *http.Request, detailTab stri
 		return nil, parts.Part{}, false
 	}
 	if tabErr != nil {
-		h.renderError(w, r, tabErr.Error())
+		h.renderError(w, r, h.userText(tabErr))
 		return nil, parts.Part{}, false
 	}
 	backURL, backLabel := navBack(h.session(r))
@@ -60,7 +60,7 @@ func (h *Handler) partForWrite(w http.ResponseWriter, r *http.Request, detailTab
 	}
 	p, err := h.fetchPartBasic(r.Context(), id)
 	if err != nil {
-		h.renderError(w, r, loadErr("part", err).Error())
+		h.renderError(w, r, h.userText(loadErr("part", err)))
 		return parts.Part{}, false
 	}
 	h.applyCategoryTabs(&p)
