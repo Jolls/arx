@@ -289,8 +289,8 @@ func TestIntegration_ParallelPages_Stats(t *testing.T) {
 		{pageDashboard, 1, 2}, // #435: the other eight queries moved to lazy-loaded card endpoints
 		{pagePart3005, 2, 9},
 		{pageRecord, 2, 8},
-		{pageLotTrace, 4, 8},
-		{pageUnitTrace, 4, 8}, // #447: + the unit's due dates
+		{pageLotTrace, 3, 6},
+		{pageUnitTrace, 3, 7}, // #447: + the unit's due dates
 		{pagePO, 2, 5},
 	} {
 		ctx, st := withStats(context.Background())
