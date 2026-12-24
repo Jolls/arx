@@ -35,6 +35,16 @@ func (f TestForm) InstrumentTypeList() []string {
 	return out
 }
 
+// InstrumentTypeOptions returns InstrumentTypeList plus the record's saved type when it isn't one of them,
+// so saving the edit page doesn't blank a type the user never touched (#659).
+func (f TestForm) InstrumentTypeOptions(saved string) []string {
+	opts := f.InstrumentTypeList()
+	if opts != nil && saved != "" && !slices.Contains(opts, saved) {
+		opts = append(opts, saved)
+	}
+	return opts
+}
+
 // RecordTypeList splits RecordTypes into individual options for template rendering.
 // Returns nil when RecordTypes is empty (caller shows a free-text input instead).
 func (f TestForm) RecordTypeList() []string {

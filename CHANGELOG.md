@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.207] - 2026-12-23
+### Fixed
+- Saving a test record no longer clears its Instrument Type when the form no longer lists that type, or lists it in a different case; the stored type is kept as an extra option ([#659](https://github.com/Jolls/arx/issues/659))
+- The integration tests pass whether or not `debug_mode` is on in `local.json` ([#660](https://github.com/Jolls/arx/issues/660))
+
 ## [0.8.206] - 2026-12-23
 ### Fixed
 - Saving a test record no longer blanks a dropdown result, and its pass/fail, when the stored value isn't an exact match for one of the options; a value that isn't in the list is kept as an extra option ([#656](https://github.com/Jolls/arx/issues/656))

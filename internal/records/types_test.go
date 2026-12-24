@@ -142,6 +142,25 @@ func TestListOptions(t *testing.T) {
 	}
 }
 
+func TestInstrumentTypeOptions(t *testing.T) {
+	for _, tt := range []struct {
+		name, types, saved string
+		want               []string
+	}{
+		{"no list: free text", "", "Scope", nil},
+		{"in the list", "Meter, Probe", "Probe", []string{"Meter", "Probe"}},
+		{"not in the list", "Meter, Probe", "Scope", []string{"Meter", "Probe", "Scope"}},
+		{"other case", "Meter", "meter", []string{"Meter", "meter"}},
+		{"blank adds nothing", "Meter", "", []string{"Meter"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (TestForm{InstrumentTypes: tt.types}).InstrumentTypeOptions(tt.saved); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("InstrumentTypeOptions(%q) = %q, want %q", tt.saved, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestEffectiveParameter(t *testing.T) {
 	tests := []struct {
 		name string
