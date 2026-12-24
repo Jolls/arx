@@ -214,7 +214,7 @@
       </tr>
       {{else}}
       {{$cur := .EffectiveValue}}
-      {{$opts := .Step.ListOptions}}
+      {{$opts := .ListOptions}}
       {{$sid := .Step.ID}}
       <tr data-step-id="{{$sid}}"{{if .Hidden}} style="display:none"{{end}}>
         <td class="step-param"{{if .QueryDescription}} data-bs-toggle="tooltip" title="{{.QueryDescription}}"{{end}}>{{.EffectiveParameter}}</td>
@@ -256,7 +256,7 @@
                   data-pf-target="pf-{{$sid}}">
             <option value=""></option>
             {{range $opts}}
-            <option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{.}}</option>
+            <option value="{{.}}"{{if eq . (trimSpace $cur)}} selected{{end}}>{{.}}</option>
             {{end}}
           </select>
           {{else if isQuerySpec .Step.SpecNom}}

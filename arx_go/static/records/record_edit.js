@@ -57,6 +57,17 @@ function restoreDraft(draft) {
     const el = document.querySelector('#edit-form [name="' + name + '"]');
     if (!el) return;
     el.value = val;
+    // A dropdown without the drafted value would post nothing and drop the step (#656).
+    if (el.tagName === 'SELECT' && el.value !== val) {
+      val = val.trim(); // options are trimmed; an older draft's value may not be
+      el.value = val;
+      if (el.value !== val) {
+        const opt = document.createElement('option');
+        opt.value = opt.textContent = val;
+        el.appendChild(opt);
+        el.value = val;
+      }
+    }
     // Query steps: app.js replaces this input with a picker built from data-current-val (#604).
     const picker = document.querySelector('[data-query-spec][data-input-name="' + name + '"]');
     if (picker) picker.dataset.currentVal = val;

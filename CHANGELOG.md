@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.206] - 2026-12-23
+### Fixed
+- Saving a test record no longer blanks a dropdown result, and its pass/fail, when the stored value isn't an exact match for one of the options; a value that isn't in the list is kept as an extra option ([#656](https://github.com/Jolls/arx/issues/656))
+
 ## [0.8.205] - 2026-12-23
 ### Changed
 - Posts are protected from other sites by the browser's own `Sec-Fetch-Site` and `Origin` headers (Go's `http.CrossOriginProtection`), so forms and scripts no longer carry a CSRF token ([#648](https://github.com/Jolls/arx/issues/648))
