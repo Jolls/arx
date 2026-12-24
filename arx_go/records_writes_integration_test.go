@@ -300,6 +300,21 @@ func TestIntegration_RecordsWrites_SaveResults(t *testing.T) {
 	}
 }
 
+// selectedOption returns the value a browser posts for the page's untouched <select name="name">:
+// the selected option's, or "" (the first, blank option) when none is selected.
+func selectedOption(t *testing.T, page, name string) string {
+	t.Helper()
+	_, sel, ok := strings.Cut(page, `name="`+name+`"`)
+	if !ok {
+		t.Fatalf("no %s on the page", name)
+	}
+	sel, _, _ = strings.Cut(sel, "</select>")
+	if m := regexp.MustCompile(`<option value="([^"]*)" selected>`).FindStringSubmatch(sel); m != nil {
+		return html.UnescapeString(m[1])
+	}
+	return ""
+}
+
 // #656: posting the edit page's dropdowns back untouched keeps their results and pass/fail.
 func TestIntegration_RecordsWrites_SaveUntouchedListResults(t *testing.T) {
 	h := liveHandler(t)
@@ -323,18 +338,9 @@ func TestIntegration_RecordsWrites_SaveUntouchedListResults(t *testing.T) {
 	h.EditRecord(page, withID(adminCtx(httptest.NewRequest(http.MethodGet, "/records/x/edit", nil)), r))
 	assertStatus(t, "EditRecord", page, http.StatusOK)
 	vals := url.Values{}
-	selected := regexp.MustCompile(`<option value="([^"]*)" selected>`)
-	for i, c := range cases {
+	for i := range cases {
 		name := fmt.Sprintf("result_%d", ids[i])
-		_, sel, ok := strings.Cut(page.Body.String(), `name="`+name+`"`)
-		if !ok {
-			t.Fatalf("%s: no %s on the edit page", c.name, name)
-		}
-		sel, _, _ = strings.Cut(sel, "</select>")
-		vals.Set(name, "") // no selected option: a browser posts the first, blank one
-		if m := selected.FindStringSubmatch(sel); m != nil {
-			vals.Set(name, html.UnescapeString(m[1]))
-		}
+		vals.Set(name, selectedOption(t, page.Body.String(), name))
 	}
 	assertStatus(t, "SaveResults", wPost(h.SaveResults, "/records/x/edit", vals, r), http.StatusSeeOther)
 
@@ -344,6 +350,33 @@ func TestIntegration_RecordsWrites_SaveUntouchedListResults(t *testing.T) {
 		wScan(t, h, `SELECT result, pass_fail FROM result WHERE form_record_id=$1 AND form_row_id=$2`, []any{r, ids[i]}, &got, &pf)
 		if got != c.want || pf == nil || !*pf {
 			t.Errorf("%s: saved %q pass/fail %v, want %q PASS", c.name, got, pf, c.want)
+		}
+	}
+}
+
+// #659: posting the edit page's Instrument Type back untouched keeps it, listed on the form or not.
+func TestIntegration_RecordsWrites_SaveUntouchedInstrumentType(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	repExec(t, h, `UPDATE form SET instrument_types='Meter, Probe' WHERE id=$1`, f.formID)
+	r := recRecord(t, h, f, nil, "659", "2026-07-01 10:00", "New Release", false, true, 2)
+	for _, c := range []struct{ name, stored string }{
+		{"in the list", "Probe"},
+		{"not in the list", "Scope & Co"},
+		{"other case", "meter"},
+		{"blank", ""},
+	} {
+		repExec(t, h, `UPDATE form_record SET instrument_type=$2 WHERE id=$1`, r, c.stored)
+		page := httptest.NewRecorder()
+		h.EditRecord(page, withID(adminCtx(httptest.NewRequest(http.MethodGet, "/records/x/edit", nil)), r))
+		assertStatus(t, "EditRecord", page, http.StatusOK)
+		vals := url.Values{"instrument_type": {selectedOption(t, page.Body.String(), "instrument_type")}}
+		assertStatus(t, "SaveResults", wPost(h.SaveResults, "/records/x/edit", vals, r), http.StatusSeeOther)
+
+		var got string
+		wScan(t, h, `SELECT instrument_type FROM form_record WHERE id=$1`, []any{r}, &got)
+		if got != c.stored {
+			t.Errorf("%s: saved %q, want %q", c.name, got, c.stored)
 		}
 	}
 }

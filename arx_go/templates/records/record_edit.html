@@ -37,7 +37,7 @@
     </div>
     <div class="col-auto">
       <label class="form-label fw-semibold mb-1 small">Instrument Type</label>
-      {{$itypes := .Form.InstrumentTypeList}}
+      {{$itypes := .Form.InstrumentTypeOptions .Record.InstrumentType}}
       {{if $itypes}}
       <select class="form-select form-select-sm" name="instrument_type">
         <option value="">— all steps —</option>

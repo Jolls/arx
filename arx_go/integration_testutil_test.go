@@ -111,6 +111,7 @@ func liveHandler(t *testing.T) *Handler {
 
 	cfg := arxbase.Load("dev")
 	cfg.TestMode = true
+	cfg.DebugMode = false // the developer's local.json may turn it on, and tests expect the plain messages (#660)
 
 	database, err := arxdb.Connect(dsn)
 	if err != nil {
