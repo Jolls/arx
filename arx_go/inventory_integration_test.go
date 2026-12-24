@@ -255,6 +255,75 @@ func TestIntegration_InventoryDescendantTrace(t *testing.T) {
 	}
 }
 
+// TestIntegration_InventoryTraceShapes (#657): a node reached by several paths is listed each time but
+// expanded once, a loop ends, and lots and units mix, in both directions with one query each.
+func TestIntegration_InventoryTraceShapes(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	tx, err := h.beginTx(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	names := map[inventory.TraceRoot]string{}
+	add := func(nodeType, name string) inventory.TraceRoot {
+		q := `INSERT INTO lot (part_id, lot_number, lot_description) VALUES (3007, $1, 'itest') RETURNING id`
+		if nodeType == "unit" {
+			q = `INSERT INTO unit (part_id, serial_number, source) VALUES (3013, $1, 'test') RETURNING id`
+		}
+		n := inventory.TraceRoot{NodeType: nodeType}
+		if err := tx.QueryRowContext(ctx, q, "ITEST-657-"+name).Scan(&n.ID); err != nil {
+			t.Fatal(err)
+		}
+		names[n] = name
+		return n
+	}
+	link := func(parent, child inventory.TraceRoot, qty int) {
+		q := fmt.Sprintf(`INSERT INTO genealogy (parent_%s_id, child_%s_id, qty_consumed) VALUES ($1, $2, $3)`, parent.NodeType, child.NodeType)
+		if _, err := tx.ExecContext(ctx, q, parent.ID, child.ID, qty); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b, c, d := add("lot", "A"), add("lot", "B"), add("lot", "C"), add("lot", "D")
+	u, v := add("unit", "U"), add("unit", "V")
+	link(a, c, 2) // inserted before a→b: siblings are ordered by id, not by edge
+	link(a, b, 1)
+	link(a, u, 3)
+	link(b, d, 4)
+	link(c, d, 5) // d is reached through b and c
+	link(d, u, 6) // u is reached through a and d
+	link(u, v, 7)
+	link(v, a, 8) // closes a loop back to a
+
+	for _, tc := range []struct {
+		name      string
+		roots     []inventory.TraceRoot
+		ancestors bool
+		want      string // name:depth:qty
+	}{
+		{"descendants", []inventory.TraceRoot{a}, false, "B:0:1 D:1:4 U:2:6 V:3:7 A:4:8 C:0:2 D:1:5 U:0:3"},
+		{"ancestors", []inventory.TraceRoot{d}, true, "B:0:4 A:1:1 V:2:8 U:3:7 A:4:3 D:4:6 C:0:5 A:1:2"},
+		{"unit with its lot", []inventory.TraceRoot{v, d}, true, "U:0:7 A:1:3 V:2:8 D:1:6 B:0:4 A:1:1 C:0:5 A:1:2"},
+	} {
+		sctx, st := withStats(ctx)
+		nodes, err := inventory.New(tx).Trace(sctx, tc.roots, tc.ancestors)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		var got []string
+		for _, n := range nodes {
+			got = append(got, fmt.Sprintf("%s:%d:%s", names[inventory.TraceRoot{ID: n.ID, NodeType: n.NodeType}], n.Depth, n.Qty))
+		}
+		if g := strings.Join(got, " "); g != tc.want {
+			t.Errorf("%s:\n got %s\nwant %s", tc.name, g, tc.want)
+		}
+		if st.queries != 1 {
+			t.Errorf("%s: %d queries, want 1", tc.name, st.queries)
+		}
+	}
+}
+
 func TestIntegration_InventoryPartCards(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()

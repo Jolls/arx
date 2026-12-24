@@ -1177,32 +1177,39 @@ func (q *Queries) ListPartLotStock(ctx context.Context, partID int) ([]ListPartL
 
 const listTraceAncestors = `-- name: ListTraceAncestors :many
 
-SELECT 'lot'::text AS node_type, l.id, l.lot_number AS number, COALESCE(l.vendor_lot_number, '') AS vendor_lot,
+WITH RECURSIVE edge AS (
+  SELECT g.id, g.parent_lot_id, g.parent_unit_id, g.child_lot_id, g.child_unit_id, g.qty_consumed
+  FROM jsonb_to_recordset($1::text::jsonb) AS r(node_type text, id int)
+  JOIN genealogy g ON (r.node_type = 'lot' AND g.child_lot_id = r.id) OR (r.node_type = 'unit' AND g.child_unit_id = r.id)
+  UNION
+  SELECT g.id, g.parent_lot_id, g.parent_unit_id, g.child_lot_id, g.child_unit_id, g.qty_consumed
+  FROM edge e
+  JOIN genealogy g ON g.child_lot_id = e.parent_lot_id OR g.child_unit_id = e.parent_unit_id
+  WHERE $2::boolean
+)
+SELECT (CASE WHEN e.child_lot_id IS NOT NULL THEN 'lot' ELSE 'unit' END)::text AS near_type,
+       COALESCE(e.child_lot_id, e.child_unit_id)::int AS near_id,
+       (CASE WHEN e.parent_lot_id IS NOT NULL THEN 'lot' ELSE 'unit' END)::text AS node_type,
+       COALESCE(e.parent_lot_id, e.parent_unit_id)::int AS id,
+       COALESCE(l.lot_number, u.serial_number)::text AS number, COALESCE(l.vendor_lot_number, '') AS vendor_lot,
        COALESCE(l.notes, '') AS notes, (l.po_line_id IS NOT NULL)::boolean AS is_vendor_lot,
        p.id AS part_id, COALESCE(p.part_number, '') AS part_number, p.description AS part_description,
-       g.qty_consumed AS qty
-FROM genealogy g
-JOIN lot l ON l.id = g.parent_lot_id
-JOIN part p ON p.id = l.part_id
-WHERE g.child_lot_id = CASE WHEN $1::text = 'lot' THEN $2::int END
-   OR g.child_unit_id = CASE WHEN $1::text = 'unit' THEN $2::int END
-UNION ALL
-SELECT 'unit'::text, u.id, u.serial_number, ''::text, ''::text, FALSE,
-       p.id, COALESCE(p.part_number, ''), p.description, g.qty_consumed
-FROM genealogy g
-JOIN unit u ON u.id = g.parent_unit_id
-JOIN part p ON p.id = u.part_id
-WHERE g.child_lot_id = CASE WHEN $1::text = 'lot' THEN $2::int END
-   OR g.child_unit_id = CASE WHEN $1::text = 'unit' THEN $2::int END
-ORDER BY 1, 2
+       e.qty_consumed AS qty
+FROM edge e
+LEFT JOIN lot l ON l.id = e.parent_lot_id
+LEFT JOIN unit u ON u.id = e.parent_unit_id
+JOIN part p ON p.id = COALESCE(l.part_id, u.part_id)
+ORDER BY 3, 4, e.id
 `
 
 type ListTraceAncestorsParams struct {
-	NearType string
-	ID       int
+	Roots   string
+	Recurse bool
 }
 
 type ListTraceAncestorsRow struct {
+	NearType        string
+	NearID          int
 	NodeType        string
 	ID              int
 	Number          string
@@ -1216,11 +1223,11 @@ type ListTraceAncestorsRow struct {
 }
 
 // ── Genealogy trace ────────────────────────────────────────────────────────────
-// One level of the walk. near_type ('lot'|'unit') and id name the near endpoint; the CASE arms
-// keep each edge column's equality index-usable (= NULL never matches the other one). The far
-// endpoint is a lot in the first branch and a unit in the second.
+// Every edge reachable from roots (a JSON array of {node_type, id}), or only the roots' own edges when
+// recurse is false. The near endpoint is the node the walk came from; the far one (node_type, id, ...)
+// is the node it leads to. UNION drops edges already found, so a loop in the data ends the recursion.
 func (q *Queries) ListTraceAncestors(ctx context.Context, arg ListTraceAncestorsParams) ([]ListTraceAncestorsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTraceAncestors, arg.NearType, arg.ID)
+	rows, err := q.db.QueryContext(ctx, listTraceAncestors, arg.Roots, arg.Recurse)
 	if err != nil {
 		return nil, err
 	}
@@ -1229,6 +1236,8 @@ func (q *Queries) ListTraceAncestors(ctx context.Context, arg ListTraceAncestors
 	for rows.Next() {
 		var i ListTraceAncestorsRow
 		if err := rows.Scan(
+			&i.NearType,
+			&i.NearID,
 			&i.NodeType,
 			&i.ID,
 			&i.Number,
@@ -1254,32 +1263,39 @@ func (q *Queries) ListTraceAncestors(ctx context.Context, arg ListTraceAncestors
 }
 
 const listTraceDescendants = `-- name: ListTraceDescendants :many
-SELECT 'lot'::text AS node_type, l.id, l.lot_number AS number, COALESCE(l.vendor_lot_number, '') AS vendor_lot,
+WITH RECURSIVE edge AS (
+  SELECT g.id, g.parent_lot_id, g.parent_unit_id, g.child_lot_id, g.child_unit_id, g.qty_consumed
+  FROM jsonb_to_recordset($1::text::jsonb) AS r(node_type text, id int)
+  JOIN genealogy g ON (r.node_type = 'lot' AND g.parent_lot_id = r.id) OR (r.node_type = 'unit' AND g.parent_unit_id = r.id)
+  UNION
+  SELECT g.id, g.parent_lot_id, g.parent_unit_id, g.child_lot_id, g.child_unit_id, g.qty_consumed
+  FROM edge e
+  JOIN genealogy g ON g.parent_lot_id = e.child_lot_id OR g.parent_unit_id = e.child_unit_id
+  WHERE $2::boolean
+)
+SELECT (CASE WHEN e.parent_lot_id IS NOT NULL THEN 'lot' ELSE 'unit' END)::text AS near_type,
+       COALESCE(e.parent_lot_id, e.parent_unit_id)::int AS near_id,
+       (CASE WHEN e.child_lot_id IS NOT NULL THEN 'lot' ELSE 'unit' END)::text AS node_type,
+       COALESCE(e.child_lot_id, e.child_unit_id)::int AS id,
+       COALESCE(l.lot_number, u.serial_number)::text AS number, COALESCE(l.vendor_lot_number, '') AS vendor_lot,
        COALESCE(l.notes, '') AS notes, (l.po_line_id IS NOT NULL)::boolean AS is_vendor_lot,
        p.id AS part_id, COALESCE(p.part_number, '') AS part_number, p.description AS part_description,
-       g.qty_consumed AS qty
-FROM genealogy g
-JOIN lot l ON l.id = g.child_lot_id
-JOIN part p ON p.id = l.part_id
-WHERE g.parent_lot_id = CASE WHEN $1::text = 'lot' THEN $2::int END
-   OR g.parent_unit_id = CASE WHEN $1::text = 'unit' THEN $2::int END
-UNION ALL
-SELECT 'unit'::text, u.id, u.serial_number, ''::text, ''::text, FALSE,
-       p.id, COALESCE(p.part_number, ''), p.description, g.qty_consumed
-FROM genealogy g
-JOIN unit u ON u.id = g.child_unit_id
-JOIN part p ON p.id = u.part_id
-WHERE g.parent_lot_id = CASE WHEN $1::text = 'lot' THEN $2::int END
-   OR g.parent_unit_id = CASE WHEN $1::text = 'unit' THEN $2::int END
-ORDER BY 1, 2
+       e.qty_consumed AS qty
+FROM edge e
+LEFT JOIN lot l ON l.id = e.child_lot_id
+LEFT JOIN unit u ON u.id = e.child_unit_id
+JOIN part p ON p.id = COALESCE(l.part_id, u.part_id)
+ORDER BY 3, 4, e.id
 `
 
 type ListTraceDescendantsParams struct {
-	NearType string
-	ID       int
+	Roots   string
+	Recurse bool
 }
 
 type ListTraceDescendantsRow struct {
+	NearType        string
+	NearID          int
 	NodeType        string
 	ID              int
 	Number          string
@@ -1293,7 +1309,7 @@ type ListTraceDescendantsRow struct {
 }
 
 func (q *Queries) ListTraceDescendants(ctx context.Context, arg ListTraceDescendantsParams) ([]ListTraceDescendantsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTraceDescendants, arg.NearType, arg.ID)
+	rows, err := q.db.QueryContext(ctx, listTraceDescendants, arg.Roots, arg.Recurse)
 	if err != nil {
 		return nil, err
 	}
@@ -1302,6 +1318,8 @@ func (q *Queries) ListTraceDescendants(ctx context.Context, arg ListTraceDescend
 	for rows.Next() {
 		var i ListTraceDescendantsRow
 		if err := rows.Scan(
+			&i.NearType,
+			&i.NearID,
 			&i.NodeType,
 			&i.ID,
 			&i.Number,

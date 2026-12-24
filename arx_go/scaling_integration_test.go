@@ -121,6 +121,16 @@ func scaleCases() []scaleCase {
 			setup:  scaleUnitsFixture,
 		},
 		{
+			name: "part lot trace", pattern: "/part/{id}/lots/{lotID}", handler: func(h *Handler) http.HandlerFunc { return h.PartLotTrace },
+			tables: []string{"part", "lot", "unit", "genealogy"},
+			setup:  func(t *testing.T, h *Handler) scaleFixture { return scaleTraceFixture(t, h, "lot") },
+		},
+		{
+			name: "part unit trace", pattern: "/part/{id}/units/{unitID}", handler: func(h *Handler) http.HandlerFunc { return h.PartUnitTrace },
+			tables: []string{"part", "lot", "unit", "genealogy"},
+			setup:  func(t *testing.T, h *Handler) scaleFixture { return scaleTraceFixture(t, h, "unit") },
+		},
+		{
 			name: "PO detail", pattern: "/po/{id}", handler: func(h *Handler) http.HandlerFunc { return h.PODetail },
 			tables: []string{"part", "purchase_order", "po_line"},
 			setup: func(t *testing.T, h *Handler) scaleFixture {
@@ -246,6 +256,49 @@ func scaleUnitsFixture(t *testing.T, h *Handler) scaleFixture {
 			}
 		},
 		marker: func(k int) string { return base + "-" + strconv.Itoa(k) },
+	}
+}
+
+// scaleTraceFixture is a trace page whose root (a lot or a unit) sits in the middle of a tree. Each
+// child row adds, on both sides, a linked lot with another lot behind it, so both walks get wider.
+func scaleTraceFixture(t *testing.T, h *Handler, rootType string) scaleFixture {
+	base := smokeUniq("ITEST-SCALE")
+	const ownLots = `(SELECT l.id FROM lot l JOIN part p ON p.id = l.part_id WHERE p.part_number=$1)`
+	t.Cleanup(func() {
+		ctx := context.Background()
+		smokeExec(ctx, h, `DELETE FROM genealogy WHERE parent_lot_id IN `+ownLots+` OR child_lot_id IN `+ownLots, base)
+		smokeExec(ctx, h, `DELETE FROM unit WHERE part_id IN (SELECT id FROM part WHERE part_number=$1)`, base)
+		smokeExec(ctx, h, `DELETE FROM lot WHERE part_id IN (SELECT id FROM part WHERE part_number=$1)`, base)
+		smokeExec(ctx, h, `DELETE FROM part WHERE part_number=$1`, base)
+	})
+	p := seedPartRow(t, h, context.Background(), partSeed{base, map[string]any{"category": "ASM", "tracking_mode": "lot_serial"}})
+	lot := func(name string) int {
+		return scaleScan(t, h, `INSERT INTO lot (part_id, lot_number, lot_description) VALUES ($1,$2,'itest') RETURNING id`, p, base+name)
+	}
+	target := fmt.Sprintf("/part/%d/", p)
+	var root int
+	if rootType == "unit" {
+		root = scaleScan(t, h, `INSERT INTO unit (part_id, serial_number, source) VALUES ($1,$2,'test') RETURNING id`, p, base+"-ROOT")
+		target += fmt.Sprintf("units/%d", root)
+	} else {
+		root = lot("-ROOT")
+		target += fmt.Sprintf("lots/%d", root)
+	}
+	k := 0
+	return scaleFixture{
+		target:   target,
+		children: scaleCount(t, h, `SELECT COUNT(*)::int FROM genealogy WHERE parent_`+rootType+`_id=$1`, root),
+		grow: func(n int) {
+			for range n {
+				k++
+				up, top := lot(fmt.Sprintf("-UP%d", k)), lot(fmt.Sprintf("-TOP%d", k))
+				down, end := lot(fmt.Sprintf("-DOWN%d", k)), lot(fmt.Sprintf("-END%d", k))
+				scaleExec(t, h, `INSERT INTO genealogy (parent_lot_id, child_`+rootType+`_id, qty_consumed) VALUES ($1,$2,1)`, up, root)
+				scaleExec(t, h, `INSERT INTO genealogy (parent_`+rootType+`_id, child_lot_id, qty_consumed) VALUES ($1,$2,1)`, root, down)
+				scaleExec(t, h, `INSERT INTO genealogy (parent_lot_id, child_lot_id, qty_consumed) VALUES ($1,$2,1), ($3,$4,1)`, top, up, down, end)
+			}
+		},
+		marker: func(k int) string { return base + "-END" + strconv.Itoa(k) },
 	}
 }
 

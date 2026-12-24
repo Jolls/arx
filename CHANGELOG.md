@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.208] - 2026-12-23
+### Changed
+- Lot and unit trace pages take the same number of database round trips however many lots and units are linked ([#657](https://github.com/Jolls/arx/issues/657))
+
 ## [0.8.207] - 2026-12-23
 ### Fixed
 - Saving a test record no longer clears its Instrument Type when the form no longer lists that type, or lists it in a different case; the stored type is kept as an extra option ([#659](https://github.com/Jolls/arx/issues/659))

@@ -354,20 +354,24 @@ func (n TraceNode) IsUnit() bool { return n.NodeType == "unit" }
 
 // TraceRoot is one starting node for a genealogy walk.
 type TraceRoot struct {
-	ID       int
-	NodeType string // "lot" | "unit"
+	ID       int    `json:"id"`
+	NodeType string `json:"node_type"` // "lot" | "unit"
 }
 
-// neighbors returns the immediate parents (ancestors) or children of one node, lots then
-// units, each ordered by id. The cursor is drained before returning so the caller can recurse.
-func (s *Service) neighbors(ctx context.Context, id int, nodeType string, ancestors bool) ([]TraceNode, error) {
+// traceEdges returns, in one query, the neighbors (ancestors: parents; otherwise children) of the
+// roots and, with recurse, of every node reachable from them, keyed by the node they adjoin. Each
+// list holds lots then units, ordered by id.
+func (s *Service) traceEdges(ctx context.Context, roots []TraceRoot, ancestors, recurse bool) (map[TraceRoot][]TraceNode, error) {
+	arg, err := db.JSONRows(roots)
+	if err != nil {
+		return nil, err
+	}
 	var rows []dbq.ListTraceAncestorsRow
-	var err error
 	if ancestors {
-		rows, err = s.q.ListTraceAncestors(ctx, dbq.ListTraceAncestorsParams{NearType: nodeType, ID: id})
+		rows, err = s.q.ListTraceAncestors(ctx, dbq.ListTraceAncestorsParams{Roots: arg, Recurse: recurse})
 	} else {
 		var desc []dbq.ListTraceDescendantsRow
-		desc, err = s.q.ListTraceDescendants(ctx, dbq.ListTraceDescendantsParams{NearType: nodeType, ID: id})
+		desc, err = s.q.ListTraceDescendants(ctx, dbq.ListTraceDescendantsParams{Roots: arg, Recurse: recurse})
 		for _, r := range desc {
 			rows = append(rows, dbq.ListTraceAncestorsRow(r))
 		}
@@ -375,15 +379,24 @@ func (s *Service) neighbors(ctx context.Context, id int, nodeType string, ancest
 	if err != nil {
 		return nil, err
 	}
-	var out []TraceNode
+	out := map[TraceRoot][]TraceNode{}
 	for _, r := range rows {
-		out = append(out, TraceNode{
+		near := TraceRoot{ID: r.NearID, NodeType: r.NearType}
+		out[near] = append(out[near], TraceNode{
 			NodeType: r.NodeType, ID: r.ID, Number: r.Number, VendorLot: r.VendorLot, Notes: r.Notes,
 			PartID: r.PartID, PartNumber: r.PartNumber, PartDescription: r.PartDescription,
 			IsVendorLot: r.IsVendorLot, Qty: r.Qty,
 		})
 	}
 	return out, nil
+}
+
+// neighbors returns the immediate parents (ancestors) or children of one node, lots then
+// units, each ordered by id.
+func (s *Service) neighbors(ctx context.Context, id int, nodeType string, ancestors bool) ([]TraceNode, error) {
+	root := TraceRoot{ID: id, NodeType: nodeType}
+	edges, err := s.traceEdges(ctx, []TraceRoot{root}, ancestors, false)
+	return edges[root], err
 }
 
 // LotsWithSources returns the subset of lotIDs that have at least one source (parent) edge.
@@ -449,40 +462,32 @@ func (s *Service) UnitConsumers(ctx context.Context, unitID int) ([]TraceNode, e
 // Trace walks the genealogy from one or more roots and returns the reachable nodes flattened
 // depth-first (ancestors: parents down to raw vendor lots / root units; otherwise children).
 // One visited set, keyed by (NodeType, ID) since lot and unit ids are independent spaces, is
-// shared across roots so a node reachable from several is expanded once.
+// shared across roots so a node reachable from several is expanded once. It runs one query
+// however many nodes are linked (#657).
 func (s *Service) Trace(ctx context.Context, roots []TraceRoot, ancestors bool) ([]TraceNode, error) {
-	type key struct {
-		nodeType string
-		id       int
+	edges, err := s.traceEdges(ctx, roots, ancestors, true)
+	if err != nil {
+		return nil, err
 	}
 	var out []TraceNode
-	visited := map[key]bool{}
+	visited := map[TraceRoot]bool{}
 	for _, rt := range roots {
-		visited[key{rt.NodeType, rt.ID}] = true
+		visited[rt] = true
 	}
-	var walk func(id int, nodeType string, depth int) error
-	walk = func(id int, nodeType string, depth int) error {
-		neighbors, err := s.neighbors(ctx, id, nodeType, ancestors)
-		if err != nil {
-			return err
-		}
-		for _, n := range neighbors {
+	var walk func(from TraceRoot, depth int)
+	walk = func(from TraceRoot, depth int) {
+		for _, n := range edges[from] {
 			n.Depth = depth
 			out = append(out, n)
-			k := key{n.NodeType, n.ID}
+			k := TraceRoot{ID: n.ID, NodeType: n.NodeType}
 			if !visited[k] {
 				visited[k] = true
-				if err := walk(n.ID, n.NodeType, depth+1); err != nil {
-					return err
-				}
+				walk(k, depth+1)
 			}
 		}
-		return nil
 	}
 	for _, rt := range roots {
-		if err := walk(rt.ID, rt.NodeType, 0); err != nil {
-			return nil, err
-		}
+		walk(rt, 0)
 	}
 	return out, nil
 }
