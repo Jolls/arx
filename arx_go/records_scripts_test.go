@@ -532,6 +532,22 @@ process.stdout.write(JSON.stringify(out));`, &got)
 	}
 }
 
+// Restore keeps a drafted dropdown value that isn't exactly one of the options (#656).
+func TestRestoreDraftKeepsUnlistedOption(t *testing.T) {
+	var got []string
+	runRecordPage(t, `
+function dropdown(id) { return step(id, node('select', {tagName: 'SELECT', name: 'result_' + id, dataset: {pfTarget: 'pf-' + id, pfType: 'filled'}},
+  [node('option', {value: ''}), node('option', {value: 'X'}), node('option', {value: 'Y'})])); }
+var sels = ['6101', '6102', '6103', '6104'].map(dropdown);
+draft({result_6101: 'Y', result_6102: ' Y', result_6103: 'Old', result_6104: ''});
+`, `
+restore.emit('click', {}); await settle();
+process.stdout.write(JSON.stringify(sels.map(function (s) { return s.value + ':' + s.kids.length; })));`, &got)
+	if strings.Join(got, "|") != "Y:3|Y:3|Old:4|:3" {
+		t.Errorf("value:options = %q", got)
+	}
+}
+
 // Restore shows the restored value in query pickers, also when they were still loading (#611).
 func TestRestoreDraftRebuildsPickers(t *testing.T) {
 	const setup = `

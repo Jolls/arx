@@ -115,6 +115,33 @@ func TestEffectiveValue(t *testing.T) {
 	}
 }
 
+func TestListOptions(t *testing.T) {
+	saved := func(v string) *TestResult { return &TestResult{Result: v} }
+	tests := []struct {
+		name    string
+		specNom string
+		def     string
+		result  *TestResult
+		want    []string
+	}{
+		{"not a list", "5", "", saved("5"), nil},
+		{"options are trimmed", "List: X; Y ;Z", "", nil, []string{"X", "Y", "Z"}},
+		{"saved result in the list", "List: X; Y", "", saved("Y"), []string{"X", "Y"}},
+		{"saved with a leading space", "List: X; Y", "", saved(" Y"), []string{"X", "Y"}},
+		{"saved result not in the list", "List:X;Y", "", saved(" Old "), []string{"X", "Y", "Old"}},
+		{"blank result adds nothing", "List:X;Y", "", saved(" "), []string{"X", "Y"}},
+		{"unlisted default isn't offered", "List:X;Y", "Z", saved(""), []string{"X", "Y"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			row := ResultRow{Step: &TestStep{SpecNom: tt.specNom, DefaultResult: tt.def}, Result: tt.result}
+			if got := row.ListOptions(); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("ListOptions() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestEffectiveParameter(t *testing.T) {
 	tests := []struct {
 		name string

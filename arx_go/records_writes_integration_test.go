@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -295,6 +297,54 @@ func TestIntegration_RecordsWrites_SaveResults(t *testing.T) {
 	wScan(t, h, `SELECT notes, to_char(record_date,'YYYY-MM-DD HH24:MI'), record_type FROM form_record WHERE id=$1`, []any{r}, &notes, &date, &rtype)
 	if notes != "hello" || date != "2026-08-01 00:00" || rtype != "" {
 		t.Errorf("second save = notes %q date %q type %q", notes, date, rtype)
+	}
+}
+
+// #656: posting the edit page's dropdowns back untouched keeps their results and pass/fail.
+func TestIntegration_RecordsWrites_SaveUntouchedListResults(t *testing.T) {
+	h := liveHandler(t)
+	f := recForm(t, h)
+	r := recRecord(t, h, f, nil, "656", "2026-07-01 10:00", "New Release", false, true, 2)
+	cases := []struct{ name, specNom, stored, want string }{
+		{"option after a space", "List: X; Y", "Y", "Y"},
+		{"stored with a leading space", "List: X; Y", " Y", "Y"},
+		{"not in the list", "List:X;Y", "Old", "Old"},
+		{"other format", "List:2026-01-02;2026-01-03", "1/2/2026", "1/2/2026"},
+	}
+	ids := make([]int, len(cases))
+	for i, c := range cases {
+		ids[i] = wStep(t, h, f.formID, 0, c.name, map[string]any{"spec_nom": c.specNom, "pf_type": "filled"})
+		repExec(t, h, `INSERT INTO result (form_record_id, form_row_id, type, parameter, spec_nom, pf_type, result, pass_fail)
+			VALUES ($1,$2,0,$3,$4,'filled',$5,TRUE)`, r, ids[i], c.name, c.specNom, c.stored)
+	}
+	repExec(t, h, `UPDATE form_record SET test_order=$2 WHERE id=$1`, r, wOrder(ids...))
+
+	page := httptest.NewRecorder()
+	h.EditRecord(page, withID(adminCtx(httptest.NewRequest(http.MethodGet, "/records/x/edit", nil)), r))
+	assertStatus(t, "EditRecord", page, http.StatusOK)
+	vals := url.Values{}
+	selected := regexp.MustCompile(`<option value="([^"]*)" selected>`)
+	for i, c := range cases {
+		name := fmt.Sprintf("result_%d", ids[i])
+		_, sel, ok := strings.Cut(page.Body.String(), `name="`+name+`"`)
+		if !ok {
+			t.Fatalf("%s: no %s on the edit page", c.name, name)
+		}
+		sel, _, _ = strings.Cut(sel, "</select>")
+		vals.Set(name, "") // no selected option: a browser posts the first, blank one
+		if m := selected.FindStringSubmatch(sel); m != nil {
+			vals.Set(name, html.UnescapeString(m[1]))
+		}
+	}
+	assertStatus(t, "SaveResults", wPost(h.SaveResults, "/records/x/edit", vals, r), http.StatusSeeOther)
+
+	for i, c := range cases {
+		var got string
+		var pf *bool
+		wScan(t, h, `SELECT result, pass_fail FROM result WHERE form_record_id=$1 AND form_row_id=$2`, []any{r, ids[i]}, &got, &pf)
+		if got != c.want || pf == nil || !*pf {
+			t.Errorf("%s: saved %q pass/fail %v, want %q PASS", c.name, got, pf, c.want)
+		}
 	}
 }
 

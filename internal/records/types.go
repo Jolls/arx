@@ -2,6 +2,7 @@ package records
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -264,13 +265,30 @@ func (r ResultRow) CalcPF() string {
 	return "FAIL"
 }
 
-// ListOptions parses "List:opt1;opt2" spec_nom into individual options.
+// ListOptions parses "List:opt1;opt2" spec_nom into individual options, trimmed as a saved result is.
 // Returns nil if spec_nom is not a List: value.
 func (s *TestStep) ListOptions() []string {
 	if !strings.HasPrefix(s.SpecNom, "List:") {
 		return nil
 	}
-	return strings.Split(strings.TrimPrefix(s.SpecNom, "List:"), ";")
+	opts := strings.Split(strings.TrimPrefix(s.SpecNom, "List:"), ";")
+	for i := range opts {
+		opts[i] = strings.TrimSpace(opts[i])
+	}
+	return opts
+}
+
+// ListOptions returns the step's List: options plus the saved result when it isn't one of them, so
+// saving the edit page doesn't blank a result the user never touched (#656).
+func (r ResultRow) ListOptions() []string {
+	opts := r.Step.ListOptions()
+	if opts == nil || r.Result == nil {
+		return opts
+	}
+	if saved := strings.TrimSpace(r.Result.Result); saved != "" && !slices.Contains(opts, saved) {
+		opts = append(opts, saved)
+	}
+	return opts
 }
 
 // EffectiveValue returns the recorded result value, or the step default if none.
