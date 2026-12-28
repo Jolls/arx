@@ -1,3 +1,56 @@
+Arx v0.8.208 — December 2026
+============================
+
+Everyone needs to update to this version, and will be asked to sign in
+again once.
+
+NEW FEATURES
+
+  Parts Ordered Tab
+  See every PO line for a vendor on its page, with sorting and filters.
+
+  Part Numbering Procedure Link
+  Choose your numbering procedure document in Settings, and the New Part
+  and Duplicate Part forms link to it.
+
+  New Part Button on Every Part Tab
+  Add a part from any tab of a part's page, not just the Parts list.
+
+  Faster Pages and Saves
+  Pages open faster, and saving large POs, BOMs, builds and test records
+  no longer slows down with the number of lines.
+
+  Clearer Error Messages
+  Errors say in plain words what went wrong, such as "that part number is
+  already in use".
+
+  Lists Start Unfiltered
+  Opening a list from its tab now clears old filters. Reload, Back and
+  shared links still keep them.
+
+  Safer Sign-ins
+  Resetting a password or deactivating a user signs them out everywhere.
+
+BUG FIXES
+
+  Saving a test record no longer clears a dropdown result or the
+  Instrument Type when the form's choices have changed.
+  Restoring a draft test record brings back everything, and autosave no
+  longer overwrites a draft you haven't restored yet.
+  "Select all" on the records list now selects the records instead of
+  sorting the table.
+  Retyping a part number on a PO line no longer leaves the line linked to
+  the old part.
+  Saving a BOM with an unknown part number now tells you, instead of
+  dropping the row.
+  Hidden columns on the Parts list stay hidden after a reload or filter.
+  Two people receiving POs or recording builds at the same time no longer
+  block each other.
+  Delete, Approve and similar buttons always ask first, even while the
+  page is still loading.
+  A failed folder upload can be retried without an "already exists" error.
+  New form steps can be set to the "comment" pass/fail type.
+
 Arx v0.8.122 — December 2026
 ============================
 
