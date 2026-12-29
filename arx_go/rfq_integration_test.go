@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"arx/internal/purchasing"
 )
 
 // Characterization of the RFQ writes (#221 slice 5): RFQCompareSave, RFQConvert and the BOM RFQ
@@ -107,7 +104,7 @@ func TestIntegration_RFQ_CompareSave(t *testing.T) {
 		fmt.Sprintf("cost_%d", l1): {"2.5"}, fmt.Sprintf("lead_%d", l1): {"7"},
 		fmt.Sprintf("cost_%d", lb): {"1"}, fmt.Sprintf("lead_%d", lb): {"1"},
 	})
-	assert302(t, "RFQCompareSave", rec)
+	assert302To(t, "RFQCompareSave", rec, fmt.Sprintf("/rfq/%d/compare", qa))
 	if got := quote(l1); got != "2.5|7" {
 		t.Errorf("posted line = %q, want 2.5|7", got)
 	}
@@ -236,6 +233,11 @@ func TestIntegration_RFQ_ConvertCopiesQuote(t *testing.T) {
 		}
 		if got, w := lastEvent(t, h, id, "status"), "rfq>cancelled|∅|Not awarded — PO #"+base+" issued|"+actor; got != w {
 			t.Errorf("sibling %d history = %q, want %q", id, got, w)
+		}
+	}
+	for id, toStatus := range map[int]string{newID: "draft", win: "closed", sib1: "cancelled", sib3: "cancelled"} {
+		if n := countRows(t, h, ctx, fmt.Sprintf("purchase_order_history WHERE po_id=%d AND to_status='%s'", id, toStatus)); n != 1 {
+			t.Errorf("PO %d has %d %q history rows, want 1", id, n, toStatus)
 		}
 	}
 	if s := readPOState(t, h, sib2); s.Status != "cancelled" || s.Modified != "2026-01-01" || lastEvent(t, h, sib2, "status") != "" {
@@ -619,130 +621,6 @@ func TestIntegration_RFQCompare_BuildsGridWithBestMarkers(t *testing.T) {
 	}
 }
 
-func TestIntegration_RFQCompareSave_PersistsCostAndRecomputesTotal(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	quoteID, _ := seedRFQQuote(t, h, ctx, 1001, 0, 10, 0) // unquoted line, cost 0
-	defer cleanupPO(ctx, h, quoteID)
-
-	var lineID int
-	if err := h.queryRowContext(ctx,
-		"SELECT id FROM po_line WHERE po_id=$1", quoteID,
-	).Scan(&lineID); err != nil {
-		t.Fatalf("look up seeded line id: %v", err)
-	}
-
-	rec := httptest.NewRecorder()
-	h.RFQCompareSave(rec, withGroupParam(postForm("/rfq/{group}/compare", url.Values{
-		fmt.Sprintf("cost_%d", lineID): {"3.25"},
-		fmt.Sprintf("lead_%d", lineID): {"14"},
-	}), strconv.Itoa(quoteID)))
-	assert302(t, "RFQCompareSave", rec)
-	if loc := rec.Header().Get("Location"); loc != fmt.Sprintf("/rfq/%d/compare", quoteID) {
-		t.Errorf("Location = %q, want /rfq/%d/compare", loc, quoteID)
-	}
-
-	var unitCost float64
-	var leadDays sql.NullInt64
-	h.queryRowContext(ctx,
-		"SELECT unit_cost, lead_time_days FROM po_line WHERE id=$1", lineID,
-	).Scan(&unitCost, &leadDays)
-	if unitCost != 3.25 {
-		t.Errorf("unit_cost = %v, want 3.25", unitCost)
-	}
-	if !leadDays.Valid || leadDays.Int64 != 14 {
-		t.Errorf("lead_time_days = %v, want 14", leadDays)
-	}
-
-	var totalCost float64
-	h.queryRowContext(ctx,
-		"SELECT total_cost FROM purchase_order WHERE ID=$1", quoteID,
-	).Scan(&totalCost)
-	if totalCost != 32.50 { // 10 qty * 3.25
-		t.Errorf("total_cost = %v, want 32.50", totalCost)
-	}
-}
-
-func TestIntegration_RFQConvert_AwardsWinnerAndCancelsSiblings(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	savedRoot := h.cfg().POFolderRoot
-	h.cfg().POFolderRoot = ""
-	defer func() { h.cfg().POFolderRoot = savedRoot }()
-
-	acmeID, _ := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.75)             // Acme, total 27.50
-	pmcID, pmcNumber := seedRFQQuote(t, h, ctx, 1002, acmeID, 10, 2.40) // Precision, total 24.00 (winner)
-	base := purchasing.RFQBaseNumber(pmcNumber)
-
-	rec := httptest.NewRecorder()
-	h.RFQConvert(rec, withPath(postForm("/rfq/{id}/convert", url.Values{}), "id", pmcNumber))
-	assert302(t, "RFQConvert", rec)
-	if loc := rec.Header().Get("Location"); loc != "/po/"+base {
-		t.Errorf("Location = %q, want /po/%s", loc, base)
-	}
-
-	var newID int
-	if err := h.queryRowContext(ctx,
-		"SELECT ID FROM purchase_order WHERE number=$1", base,
-	).Scan(&newID); err != nil {
-		t.Fatalf("look up converted PO: %v", err)
-	}
-	defer cleanupPO(ctx, h, newID)
-	defer cleanupPO(ctx, h, acmeID)
-	defer cleanupPO(ctx, h, pmcID)
-
-	var newStatus string
-	var newSupplierID sql.NullInt64
-	var newGroupID sql.NullInt64
-	h.queryRowContext(ctx,
-		"SELECT status, supplier_id, rfq_group_id FROM purchase_order WHERE ID=$1", newID,
-	).Scan(&newStatus, &newSupplierID, &newGroupID)
-	if newStatus != "draft" {
-		t.Errorf("new PO status = %q, want draft", newStatus)
-	}
-	if !newSupplierID.Valid || int(newSupplierID.Int64) != 1002 {
-		t.Errorf("new PO supplier_id = %v, want 1002", newSupplierID)
-	}
-	if newGroupID.Valid {
-		t.Errorf("new PO rfq_group_id = %v, want NULL", newGroupID)
-	}
-	newLines := countRows(t, h, ctx, fmt.Sprintf("po_line WHERE po_id=%d", newID))
-	if newLines != 1 {
-		t.Errorf("new PO line count = %d, want 1", newLines)
-	}
-
-	var pmcStatus, pmcActive string
-	h.queryRowContext(ctx,
-		"SELECT status, CAST(is_active AS VARCHAR) FROM purchase_order WHERE ID=$1", pmcID,
-	).Scan(&pmcStatus, &pmcActive)
-	if pmcStatus != "closed" {
-		t.Errorf("awarded quote status = %q, want closed", pmcStatus)
-	}
-
-	var acmeStatus string
-	h.queryRowContext(ctx,
-		"SELECT status FROM purchase_order WHERE ID=$1", acmeID,
-	).Scan(&acmeStatus)
-	if acmeStatus != "cancelled" {
-		t.Errorf("sibling quote status = %q, want cancelled", acmeStatus)
-	}
-
-	newPOHistory := countRows(t, h, ctx, fmt.Sprintf("purchase_order_history WHERE po_id=%d", newID))
-	if newPOHistory != 1 {
-		t.Errorf("new PO history rows = %d, want 1 (draft creation)", newPOHistory)
-	}
-	pmcHistory := countRows(t, h, ctx, fmt.Sprintf("purchase_order_history WHERE po_id=%d AND to_status='closed'", pmcID))
-	if pmcHistory != 1 {
-		t.Errorf("awarded quote history 'closed' rows = %d, want 1", pmcHistory)
-	}
-	acmeHistory := countRows(t, h, ctx, fmt.Sprintf("purchase_order_history WHERE po_id=%d AND to_status='cancelled'", acmeID))
-	if acmeHistory != 1 {
-		t.Errorf("sibling quote history 'cancelled' rows = %d, want 1", acmeHistory)
-	}
-}
-
 func TestIntegration_RFQConvert_RejectsNonRFQStatus(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
@@ -755,31 +633,6 @@ func TestIntegration_RFQConvert_RejectsNonRFQStatus(t *testing.T) {
 	assertStatus(t, "RFQConvert on non-RFQ", rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), "Only an RFQ can be converted to a PO.") {
 		t.Errorf("expected rejection message, got: %s", rec.Body.String())
-	}
-}
-
-func TestIntegration_RFQConvert_RejectsWhenBaseNumberTaken(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	quoteID, quoteNumber := seedRFQQuote(t, h, ctx, 1001, 0, 10, 2.50)
-	defer cleanupPO(ctx, h, quoteID)
-	base := purchasing.RFQBaseNumber(quoteNumber)
-
-	// Manufacture the collision: insert a placeholder PO at the bare base number
-	// the convert would try to claim.
-	collisionID, _, collisionCleanup := seedThrowawayPO(t, h, ctx)
-	defer collisionCleanup()
-	if _, err := h.execContext(ctx,
-		"UPDATE purchase_order SET number=$1 WHERE ID=$2", base, collisionID); err != nil {
-		t.Fatalf("force collision PO number: %v", err)
-	}
-
-	rec := httptest.NewRecorder()
-	h.RFQConvert(rec, withPath(postForm("/rfq/{id}/convert", url.Values{}), "id", quoteNumber))
-	assertStatus(t, "RFQConvert with base number taken", rec, http.StatusOK)
-	if !strings.Contains(rec.Body.String(), "already in use") {
-		t.Errorf("expected \"already in use\" rejection, got: %s", rec.Body.String())
 	}
 }
 

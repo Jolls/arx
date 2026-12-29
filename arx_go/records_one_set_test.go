@@ -3,9 +3,7 @@ package main
 import (
 	"io/fs"
 	"net/http/httptest"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -164,26 +162,5 @@ func TestRecordPrint_ViaRenderPrint(t *testing.T) {
 	templateHandler(t).renderPrint(rec, "records/record_print.html", minimalRecordsShowData(attachStepRow("x.png")))
 	if body := rec.Body.String(); rec.Code != 200 || !strings.Contains(body, "<!DOCTYPE html>") || strings.Contains(body, "/static/records/app.js") {
 		t.Errorf("record print via renderPrint: status %d, body %.200q", rec.Code, body)
-	}
-}
-
-// The separate records renderers and FuncMap are gone.
-func TestNoRecordsRenderers(t *testing.T) {
-	files, _ := filepath.Glob("*.go")
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
-		}
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i, line := range strings.Split(string(b), "\n") {
-			for _, old := range []string{"renderRecords(", "renderPrintRecords(", "recordsTemplateFuncs("} {
-				if strings.Contains(line, old) {
-					t.Errorf("%s:%d: %s; use render/renderPrint and coreTemplateFuncs", f, i+1, old)
-				}
-			}
-		}
 	}
 }

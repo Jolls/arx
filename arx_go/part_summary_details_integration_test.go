@@ -38,17 +38,6 @@ func wantNoBody(t *testing.T, label, body string, nots ...string) {
 	}
 }
 
-// Characterization (#378): current dashboard render, BOM redirect, tab gating.
-func TestIntegration_PartDetail_Characterization_Dashboard(t *testing.T) {
-	h := liveHandler(t)
-	_, bare, _, cleanup := seedPartDetail(t, h)
-	defer cleanup()
-
-	rec := partPage(h.PartDetail, bare, fmt.Sprintf("/part/%d", bare))
-	assertStatus(t, "PartDetail", rec, http.StatusOK)
-	wantBody(t, "dashboard", rec.Body.String(), `<div class="card-header">Reference</div>`)
-}
-
 func TestIntegration_PartDetail_Characterization_BOMRedirect(t *testing.T) {
 	h := liveHandler(t)
 	full, _, _, cleanup := seedPartDetail(t, h)
@@ -74,15 +63,6 @@ func TestIntegration_PartTabs_Characterization_EditDuplicateGated(t *testing.T) 
 	rec = partPage(h.PartAttachments, bare, fmt.Sprintf("/part/%d/attachments", bare))
 	assertStatus(t, "PartAttachments", rec, http.StatusOK)
 	wantNoBody(t, "attachments tab bar", rec.Body.String(), edit, dup)
-}
-
-func TestIntegration_PartTabs_Characterization_CategoryGating(t *testing.T) {
-	h := liveHandler(t)
-
-	rec := partPage(h.PartDetail, 3006, "/part/3006/details")
-	assertStatus(t, "PartDetail 3006", rec, http.StatusOK)
-	wantBody(t, "OPS tab bar", rec.Body.String(), `<span class="detail-tab disabled" title="Order history does not apply`)
-	wantNoBody(t, "OPS tab bar", rec.Body.String(), `href="/part/3006/pricing"`)
 }
 
 // Red (#378): Summary tab, default landing, Details tab with every column.
@@ -114,7 +94,8 @@ func TestIntegration_PartDefaultLanding_IsSummary(t *testing.T) {
 	defer cleanup()
 
 	rec := partPage(h.PartDetail, bare, fmt.Sprintf("/part/%d", bare))
-	wantBody(t, "landing", rec.Body.String(), `class="detail-tab active">Summary</a>`)
+	assertStatus(t, "PartDetail", rec, http.StatusOK)
+	wantBody(t, "landing", rec.Body.String(), `class="detail-tab active">Summary</a>`, `<div class="card-header">Reference</div>`)
 }
 
 func TestIntegration_PartDetails_ListsEveryColumn(t *testing.T) {

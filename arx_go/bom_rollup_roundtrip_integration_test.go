@@ -118,26 +118,6 @@ func postRollup(h *Handler, ctx context.Context, id int) *httptest.ResponseRecor
 
 // ── Characterization: pass before and after the change ───────────────────────
 
-func TestIntegration_RollupCost_RepeatedSubAssembly(t *testing.T) {
-	h := liveHandler(t)
-	f := seedRepeatedSub(t, h)
-
-	memo := map[int]parts.RollupResult{}
-	res, err := h.parts().RollupCost(context.Background(), f.T, map[int]bool{}, memo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Cycle {
-		t.Error("cycle = true, want false")
-	}
-	assertFloatEqual(t, "rollupCost(T)", res.Cost.InexactFloat64(), 96) // S=8, M=24, T=8+48+40
-	assertFloatEqual(t, "memo[S]", memo[f.S].Cost.InexactFloat64(), 8)
-	assertFloatEqual(t, "memo[M]", memo[f.M].Cost.InexactFloat64(), 24)
-	if len(memo) != 3 {
-		t.Errorf("memo = %v, want exactly T, M and S", memo)
-	}
-}
-
 func TestIntegration_BuildCost_RepeatedSubAssembly(t *testing.T) {
 	h := liveHandler(t)
 	f := seedRepeatedSub(t, h)

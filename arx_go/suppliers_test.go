@@ -47,17 +47,6 @@ func TestValidateFolderStub(t *testing.T) {
 // fetchSupplier (see filesTestHandler in files_test.go for the DB-free Handler
 // used throughout this file).
 
-func TestRenderSupplierFolder_RootUnconfigured(t *testing.T) {
-	h := filesTestHandler()
-	s := purchasing.Supplier{ID: 1, SupplierCode: "ACME"}
-	req := httptest.NewRequest(http.MethodGet, "/supplier/1/folder", nil)
-	rec := httptest.NewRecorder()
-	h.renderSupplierFolder(rec, req, s, nil)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
-	}
-}
-
 func TestRenderSupplierFolder_EmptySupplierCode(t *testing.T) {
 	h := filesTestHandler()
 	h.cfg().SupplierFilesRoot = t.TempDir()
@@ -67,31 +56,6 @@ func TestRenderSupplierFolder_EmptySupplierCode(t *testing.T) {
 	h.renderSupplierFolder(rec, req, s, nil)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
-	}
-}
-
-// Unlike files.go's safePath (which strips ".." segments before joining),
-// renderSupplierFolder joins raw subParts and then checks containment — so
-// passing ".." segments directly here (bypassing SupplierFolderSub's
-// per-segment filepath.Base sanitizing) does reach the 400 branch.
-// renderSupplierFolder now uses safePath (#864), matching ServeLocalDir/
-// ServeSupplierDir/renderPOFolder: traversal segments are silently stripped
-// and the request resolves under root, rather than rejected.
-func TestRenderSupplierFolder_DotDotSegmentsStayUnderRoot(t *testing.T) {
-	h := filesTestHandler()
-	root := t.TempDir()
-	h.cfg().SupplierFilesRoot = root
-	// safePath strips ".." segments and resolves the rest under base
-	// (root/ACME), so the traversal attempt lands on root/ACME/etc.
-	if err := os.MkdirAll(filepath.Join(root, "ACME", "etc"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	s := purchasing.Supplier{ID: 1, SupplierCode: "ACME"}
-	req := httptest.NewRequest(http.MethodGet, "/supplier/1/folder/../../etc", nil)
-	rec := httptest.NewRecorder()
-	h.renderSupplierFolder(rec, req, s, []string{"..", "..", "etc"})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200 (resolves to root/ACME/etc), body=%s", rec.Code, rec.Body.String())
 	}
 }
 

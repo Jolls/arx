@@ -176,12 +176,13 @@ func TestIntegration_SettingsCategoriesSave_DropsEmptyAndDuplicateCodeRows(t *te
 }
 
 // TestIntegration_SettingsCategoriesSave_RejectsRemovingInUse: dropping a code
-// that parts use (BUY) is refused with a Settings error and writes nothing.
+// that parts use (BUY) is refused with a Settings error naming the part count, and writes nothing.
 func TestIntegration_SettingsCategoriesSave_RejectsRemovingInUse(t *testing.T) {
 	h := liveHandler(t)
 	withRestoredPartCategories(t, h)
 	h.loadPartCategories(context.Background())
 	before := h.st().partCategories
+	n := countRows(t, h, context.Background(), "part WHERE category='BUY'")
 
 	rec := httptest.NewRecorder()
 	h.SettingsCategoriesSave(rec, postCategoriesSave(categoryFormValues(defaultCategoriesWithout("BUY"))))
@@ -189,7 +190,7 @@ func TestIntegration_SettingsCategoriesSave_RejectsRemovingInUse(t *testing.T) {
 		t.Fatalf("status %d, want 200 (re-rendered Settings)", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"Cannot remove part categories still used by parts", "BUY ("} {
+	for _, want := range []string{"Cannot remove part categories still used by parts", fmt.Sprintf("BUY (%d parts)", n)} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q", want)
 		}
@@ -274,27 +275,6 @@ func TestIntegration_SettingsCategoriesSave_IgnoresUncategorizedParts(t *testing
 	rec := httptest.NewRecorder()
 	h.SettingsCategoriesSave(rec, postCategoriesSave(withExtraCategory("ZZN", "Null Guard", nil)))
 	assert302(t, "SettingsCategoriesSave", rec)
-}
-
-// TestIntegration_SettingsCategoriesSave_InUseMessageCountsParts: the refusal
-// names the exact number of parts using the removed code.
-func TestIntegration_SettingsCategoriesSave_InUseMessageCountsParts(t *testing.T) {
-	h := liveHandler(t)
-	withRestoredPartCategories(t, h)
-
-	var n int
-	if err := h.queryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM part WHERE category='BUY'`).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	rec := httptest.NewRecorder()
-	h.SettingsCategoriesSave(rec, postCategoriesSave(categoryFormValues(defaultCategoriesWithout("BUY"))))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d, want 200 (re-rendered Settings)", rec.Code)
-	}
-	if want := fmt.Sprintf("BUY (%d parts)", n); !strings.Contains(rec.Body.String(), want) {
-		t.Errorf("body missing %q", want)
-	}
 }
 
 // TestIntegration_SavePartCategories_RollsBackOnDeleteFailure: the upserts and

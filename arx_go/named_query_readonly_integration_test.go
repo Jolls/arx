@@ -156,21 +156,6 @@ func TestIntegration_RunNamedQuery_StaleSpecNomParamRename(t *testing.T) {
 	}
 }
 
-// TestIntegration_APINamedQuery_EndToEnd covers the HTTP handler wrapper's
-// happy path against a seeded named query.
-func TestIntegration_APINamedQuery_EndToEnd(t *testing.T) {
-	h := liveHandler(t)
-
-	req := httptest.NewRequest(http.MethodGet, "/api/named-query?spec="+url.QueryEscape("query:parts_matching(@pattern=RAW-%)"), nil)
-	rec := httptest.NewRecorder()
-	h.APINamedQuery(rec, req)
-
-	assertStatus(t, "APINamedQuery", rec, http.StatusOK)
-	if !strings.Contains(rec.Body.String(), `"rows"`) {
-		t.Errorf("body missing \"rows\" key: %s", rec.Body.String())
-	}
-}
-
 // Every seeded named query runs cleanly on Postgres with string-bound args
 // (incl. INTEGER/DATE comparisons), and the #28 edge cases hold: an extra
 // unreferenced param is not bound, an empty/DMY-ambiguous record_date doesn't

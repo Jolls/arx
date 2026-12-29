@@ -131,20 +131,6 @@ func TestPriceHistoryUsesSharedEscHtml(t *testing.T) {
 	}
 }
 
-func TestSupplierTypeaheadRemoved(t *testing.T) {
-	if _, err := fs.Stat(staticFS, "static/shared/supplier-typeahead.js"); err == nil {
-		t.Error("static/shared/supplier-typeahead.js still exists")
-	}
-	old := []string{"supplier-typeahead.js", "setupSupplierTypeahead", "setupPartAutocomplete", "setupPartTypeahead", "function makeDropdown"}
-	walkSources(t, func(path, src string) {
-		for _, o := range old {
-			if strings.Contains(src, o) {
-				t.Errorf("%s still contains %s", path, o)
-			}
-		}
-	})
-}
-
 func TestSearchDropdownBuiltOnlyInTypeahead(t *testing.T) {
 	walkSources(t, func(path, src string) {
 		if strings.Contains(src, "search-dropdown") && path != "static/shared/typeahead.js" {

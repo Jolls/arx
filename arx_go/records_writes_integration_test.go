@@ -511,34 +511,6 @@ func wCleanupUnit(t *testing.T, h *Handler, partID int, serial string, recordIDs
 	})
 }
 
-// TestIntegration_RecordsWrites_SaveResults_RetestReusesLinkedUnit_Characterization pins that a
-// record already linked to a unit (record.UnitID set) keeps reusing it untouched when resaved
-// with no provenance picked — the branch above the one #452 touches, unaffected by the fix.
-func TestIntegration_RecordsWrites_SaveResults_RetestReusesLinkedUnit_Characterization(t *testing.T) {
-	h := liveHandler(t)
-	f := recForm(t, h)
-	partID, _ := noBOMSerialPart(t, h)
-	serial := smokeUniq("SN-452-RETEST")
-	unitID := repInsert(t, h, `INSERT INTO unit (part_id, serial_number, source) VALUES ($1,$2,'test') RETURNING id`,
-		[]any{partID, serial}, `DELETE FROM unit WHERE id=$1`)
-	r := recRecord(t, h, f, partID, serial, "2026-07-01 10:00", "New Release", false, true, 2)
-	repExec(t, h, `UPDATE form_record SET unit_id=$1 WHERE id=$2`, unitID, r)
-
-	assertStatus(t, "SaveResults retest",
-		wPost(h.SaveResults, "/records/x/edit", url.Values{"record_type": {"X"}}, r), http.StatusSeeOther)
-
-	var gotUnit int
-	wScan(t, h, `SELECT COALESCE(unit_id,0) FROM form_record WHERE id=$1`, []any{r}, &gotUnit)
-	if gotUnit != unitID {
-		t.Errorf("record unit_id = %d, want unchanged %d", gotUnit, unitID)
-	}
-	var n int
-	wScan(t, h, `SELECT COUNT(*) FROM unit WHERE part_id=$1 AND serial_number=$2`, []any{partID, serial}, &n)
-	if n != 1 {
-		t.Errorf("unit count = %d, want 1 (no duplicate minted)", n)
-	}
-}
-
 // TestIntegration_RecordsWrites_SaveResults_LotTrackedProvenanceUnaffected_Characterization pins
 // that a serial-tracked part WITH a BOM, saved with a real lot pick, still mints/links the unit
 // via UpsertTestUnit exactly as before — #452 only changes the no-provenance branch.

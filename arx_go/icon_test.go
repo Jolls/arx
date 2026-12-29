@@ -84,12 +84,6 @@ func assertICOHeader(t *testing.T, got []byte, w, h int) {
 	}
 }
 
-func TestAppIcon_NonEmpty(t *testing.T) {
-	if got := appIcon(); len(got) == 0 {
-		t.Fatal("appIcon() returned empty slice")
-	}
-}
-
 func TestAppIcon_ValidICOHeader(t *testing.T) {
 	w, h := decodedIconDims(t)
 	assertICOHeader(t, appIcon(), w, h)
@@ -103,12 +97,6 @@ func TestAppIcon_TotalLength(t *testing.T) {
 	got := appIcon()
 	if len(got) != wantTotal {
 		t.Errorf("len(appIcon()) = %d, want %d", len(got), wantTotal)
-	}
-}
-
-func TestFallbackIcon_NonEmpty(t *testing.T) {
-	if got := fallbackIcon(); len(got) == 0 {
-		t.Fatal("fallbackIcon() returned empty slice")
 	}
 }
 

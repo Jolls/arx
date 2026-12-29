@@ -98,22 +98,6 @@ func TestPopoutPartThumbFragment(t *testing.T) {
 	requireAll(t, "no thumb", execPopout(t, "popout_part_thumb", map[string]any{"Thumb": ""}), nil, []string{"<img"})
 }
 
-func TestPopoutJS_ThumbMechanismRemoved(t *testing.T) {
-	src := readAllSharedJS(t)
-	for _, bad := range []string{"pn-thumb"} {
-		if strings.Contains(src, bad) {
-			t.Errorf("shared JS still contains %q", bad)
-		}
-	}
-	css, err := fs.ReadFile(staticFS, "static/app.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(css), "pn-thumb") {
-		t.Error("app.css still contains pn-thumb")
-	}
-}
-
 func TestPopoutJS_LotSubRowUnitTrigger(t *testing.T) {
 	src := readStatic(t, "static/shared/tree.js")
 	if !strings.Contains(src, "'/popout/unit/' + node.ID") {

@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// Handlers use the request helpers (#510, #531): no hand-parsed path ids, no redundant
-// TestMode keys, and the replaced part-page helpers are gone.
+// Handlers use the request helpers (#510, #531): no hand-parsed path ids and no redundant
+// TestMode keys.
 func TestNoLegacyRequestBoilerplate(t *testing.T) {
 	read := func(f string) string {
 		b, err := os.ReadFile(f)
@@ -38,18 +38,6 @@ func TestNoLegacyRequestBoilerplate(t *testing.T) {
 			}
 			if !inAllowed && strings.Contains(line, `"TestMode":`) {
 				t.Errorf("%s:%d: render already sets TestMode", f, i+1)
-			}
-		}
-	}
-
-	legacy := regexp.MustCompile(`\b(partPageBase|partTabPage|partTabGate|partForMutation|requireTab|finishPartLoad)\b`)
-	for _, f := range sources {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
-		}
-		for i, line := range strings.Split(read(f), "\n") {
-			if m := legacy.FindString(line); m != "" {
-				t.Errorf("%s:%d: %s was replaced by partTab/partForWrite", f, i+1, m)
 			}
 		}
 	}

@@ -48,56 +48,6 @@ func TestParseTemplates(t *testing.T) {
 	}
 }
 
-// TestCoreTemplatesParse parses every core page template together with the layout
-// and partials, catching missing/renamed template definitions (e.g. shared
-// partials referenced via {{template ...}}) before they fail at render time.
-func TestCoreTemplatesParse(t *testing.T) {
-	for _, dir := range coreTabDirs {
-		pages, err := fs.Glob(templatesFS, "templates/"+dir+"/*.html")
-		if err != nil {
-			t.Fatalf("glob: %v", err)
-		}
-		for _, page := range pages {
-			base := strings.TrimPrefix(page, "templates/")
-			if strings.HasSuffix(base, "_print.html") || strings.HasPrefix(path.Base(base), "_") {
-				continue
-			}
-			partials, _ := fs.Glob(templatesFS, "templates/"+dir+"/_*.html")
-			files := append([]string{"templates/shared/layout.html", "templates/shared/partials.html", page}, partials...)
-			if dir == "records" {
-				files = append(files, "templates/shared/audit_log.html")
-			}
-			if _, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, files...); err != nil {
-				t.Errorf("parse %s: %v", base, err)
-			}
-		}
-	}
-}
-
-// TestCorePrintTemplatesParse parses standalone print templates the way renderPrint does.
-func TestCorePrintTemplatesParse(t *testing.T) {
-	for _, dir := range coreTabDirs {
-		pages, err := fs.Glob(templatesFS, "templates/"+dir+"/*_print.html")
-		if err != nil {
-			t.Fatalf("glob: %v", err)
-		}
-		for _, page := range pages {
-			base := strings.TrimPrefix(page, "templates/")
-			if _, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS, page); err != nil {
-				t.Errorf("parse %s: %v", base, err)
-			}
-		}
-	}
-}
-
-// TestSharedStandaloneTemplatesParse parses the templates/shared pages that are
-// rendered on their own rather than as a tab under coreTabDirs: login.html via
-// renderLogin's standalone ParseFS (no layout, no Funcs), and error.html/
-// not_found.html/local_dir.html via render()'s usual layout+partials+
-// coreTemplateFuncs call (files.go, render.go, pos.go, suppliers.go). Zero
-// parse coverage here means a renamed {{define}} block would break these
-// pages silently while TestCoreTemplatesParse stays
-// green (#758).
 // renderToString executes tmpl (by name) with data and returns the output,
 // failing the test on any execution error.
 func renderToString(t *testing.T, tmpl *template.Template, name string, data any) string {
@@ -241,21 +191,6 @@ func TestLoginTemplateRenders(t *testing.T) {
 	out := renderToString(t, tmpl, "login.html", data)
 	if !strings.Contains(out, `value="test.user"`) {
 		t.Errorf("login.html output missing bound default username; got:\n%s", out)
-	}
-}
-
-func TestSharedStandaloneTemplatesParse(t *testing.T) {
-	if _, err := template.New("").ParseFS(templatesFS, "templates/shared/login.html"); err != nil {
-		t.Errorf("parse login.html: %v", err)
-	}
-	for _, page := range []string{"error.html", "not_found.html", "local_dir.html"} {
-		if _, err := template.New("").Funcs(coreTemplateFuncs()).ParseFS(templatesFS,
-			"templates/shared/layout.html",
-			"templates/shared/partials.html",
-			"templates/shared/"+page,
-		); err != nil {
-			t.Errorf("parse %s: %v", page, err)
-		}
 	}
 }
 

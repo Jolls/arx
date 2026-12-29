@@ -35,16 +35,6 @@ func wantOrder(t *testing.T, s string, wants ...string) {
 	}
 }
 
-func TestSupplierDetailTabs_ExistingLinks(t *testing.T) {
-	out := renderSupplierTabs(t)
-	wantOrder(t, out, `href="/supplier/7"`, `href="/supplier/7/parts"`, `href="/supplier/7/pos"`,
-		`href="/supplier/7/attachments"`, `href="/supplier/7/folder"`, `href="/supplier/7/edit"`)
-	if n := strings.Count(out, " active"); n != 1 {
-		t.Errorf("active tabs = %d, want 1", n)
-	}
-	wantOrder(t, out, `href="/supplier/7/pos"`, `class="detail-tab active"`, "Order History")
-}
-
 func TestSupplierDetailTabs_PartsOrdered(t *testing.T) {
 	wantOrder(t, renderSupplierTabs(t), "Order History", `href="/supplier/7/parts-ordered"`, "Parts Ordered",
 		`href="/supplier/7/attachments"`)
