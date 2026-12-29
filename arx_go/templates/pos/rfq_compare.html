@@ -79,6 +79,12 @@
                 <div class="small text-muted mb-2">Total ${{printf "%.2f" .TotalCost}} &middot; {{template "po_status_badge" .Status}}</div>
                 {{if eq .Status "rfq"}}
                 <form method="POST" action="/rfq/{{.Number}}/convert" data-confirm="Create a PO from this quote and close out the RFQ?">
+                    {{if .NeedsPreferred}}
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" name="make_preferred" value="1" id="make-preferred-{{.Number}}" checked>
+                        <label class="form-check-label small" for="make-preferred-{{.Number}}">Make preferred for parts that have none</label>
+                    </div>
+                    {{end}}
                     <button type="submit" class="btn btn-sm btn-success w-100">Convert to PO</button>
                 </form>
                 {{else}}

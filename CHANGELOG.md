@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.210] - 2026-12-28
+### Added
+- Create RFQs: assign parts with no preferred supplier to a supplier in the preview, and ask several suppliers to quote the same parts ([#667](https://github.com/Jolls/arx/issues/667))
+- Converting a quote to a PO offers to make its supplier the preferred one for the parts that have none ([#667](https://github.com/Jolls/arx/issues/667))
+### Fixed
+- Create RFQs says why there is nothing to order, and no longer says so when parts only lack a preferred supplier ([#667](https://github.com/Jolls/arx/issues/667))
+
 ## [0.8.209] - 2026-12-28
 ### Added
 - A part's Suppliers tab marks the preferred supplier and has a "Set preferred" button on the others, so a part can be put on an RFQ without a price

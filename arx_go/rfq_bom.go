@@ -3,8 +3,11 @@ package main
 import (
 	"cmp"
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 
@@ -51,8 +54,9 @@ type rfqSupplierGroup struct {
 }
 
 type rfqPlan struct {
-	Groups     []rfqSupplierGroup
-	Unsupplied []rfqLine // need purchasing but have no default supplier
+	Groups       []rfqSupplierGroup
+	Unsupplied   []rfqLine // need purchasing but have no preferred supplier
+	HasPurchased bool      // some BOM part is in a Purchased category
 }
 
 // bomPostOrder returns the parts reachable from root, each after all of its
@@ -176,6 +180,12 @@ func (h *Handler) buildRFQPlan(ctx context.Context, root int, n decimal.Decimal)
 		return rfqPlan{}, err
 	}
 	var plan rfqPlan
+	for _, p := range byID {
+		if h.isPurchasedCategory(p.Category) {
+			plan.HasPurchased = true
+			break
+		}
+	}
 	bySupplier := map[int]*rfqSupplierGroup{}
 	for _, l := range lines {
 		if l.Part.SupplierID == nil {
@@ -218,10 +228,98 @@ func (h *Handler) PartCreateRFQs(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "parts/part_create_rfqs.html", data)
 }
 
+// rfqSection is one section of the preview: the suppliers to quote it, in quote order, and its lines.
+type rfqSection struct {
+	Suppliers []int
+	Lines     []rfqLine
+}
+
+// rfqSections reads the preview's parallel pid/qty/sec fields and each section's sup_<sec> ids.
+// Only planned parts with a section and a positive qty are kept. Sections come in first-line order,
+// lines by part number.
+func rfqSections(form url.Values, planned map[int]rfqLine) ([]rfqSection, error) {
+	pids, qtys, secs := form["pid"], form["qty"], form["sec"]
+	if len(qtys) != len(pids) || len(secs) != len(pids) {
+		return nil, badRequest("Incomplete RFQ form; preview again.")
+	}
+	var out []rfqSection
+	index := map[string]int{} // sec -> position in out
+	seen := map[int]bool{}
+	for i, s := range pids {
+		pid, _ := strconv.Atoi(s)
+		if seen[pid] {
+			return nil, badRequest("A part is listed twice; nothing was created.")
+		}
+		seen[pid] = true
+		l, ok := planned[pid]
+		q, _ := parseDecimal(qtys[i])
+		if !ok || secs[i] == "" || !q.IsPositive() {
+			continue
+		}
+		j, ok := index[secs[i]]
+		if !ok {
+			ids, err := rfqSupplierIDs(form["sup_"+secs[i]])
+			if err != nil {
+				return nil, err
+			}
+			j = len(out)
+			index[secs[i]] = j
+			out = append(out, rfqSection{Suppliers: ids})
+		}
+		l.Qty = q
+		out[j].Lines = append(out[j].Lines, l)
+	}
+	for _, s := range out {
+		slices.SortStableFunc(s.Lines, func(a, b rfqLine) int { return cmp.Compare(a.Part.PartNumber, b.Part.PartNumber) })
+	}
+	return out, nil
+}
+
+// rfqSupplierIDs parses one section's supplier ids: at least one, none twice.
+func rfqSupplierIDs(vals []string) ([]int, error) {
+	if len(vals) == 0 {
+		return nil, badRequest("A section has no supplier; nothing was created.")
+	}
+	var ids []int
+	for _, v := range vals {
+		id, err := strconv.Atoi(v)
+		if err != nil || id <= 0 {
+			return nil, badRequest("Unknown supplier; nothing was created.")
+		}
+		if slices.Contains(ids, id) {
+			return nil, badRequest("A supplier is on a section twice; nothing was created.")
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+// rfqSuppliers loads each company the sections ask for. An id that isn't a company, or is neither
+// flagged as a supplier nor a planned part's preferred supplier, is refused.
+func (h *Handler) rfqSuppliers(ctx context.Context, sections []rfqSection, preferred map[int]bool) (map[int]purchasing.SupplierBasic, error) {
+	out := map[int]purchasing.SupplierBasic{}
+	for _, s := range sections {
+		for _, id := range s.Suppliers {
+			if _, ok := out[id]; ok {
+				continue
+			}
+			su, err := h.purchasing().GetSupplierBasic(ctx, id)
+			if errors.Is(err, sql.ErrNoRows) || (err == nil && !su.IsSupplier && !preferred[id]) {
+				return nil, badRequest(fmt.Sprintf("Company id %d is not a supplier; nothing was created.", id))
+			}
+			if err != nil {
+				return nil, serverErr("Error loading supplier", err)
+			}
+			out[id] = su
+		}
+	}
+	return out, nil
+}
+
 // ── PartCreateRFQsConfirm — POST /part/{id}/create-rfqs ──────────────────────
-// Creates one RFQ per supplier from the previewed lines (parallel pid/qty
-// fields; removed lines are simply absent). The plan is recomputed server-side,
-// so only parts it produces can be ordered.
+// Creates one RFQ per previewed section, with one quote per supplier on it. The plan is recomputed
+// server-side, so only parts it produces can be ordered; which suppliers quote which of them comes
+// from the form (see rfqSections).
 
 func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.partForWrite(w, r, "bom")
@@ -242,14 +340,29 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 		h.renderError(w, r, h.userErr("Error planning RFQs", err))
 		return
 	}
-	qtys := map[int]decimal.Decimal{}
-	for i, pid := range r.Form["pid"] {
-		pidN, _ := strconv.Atoi(pid)
-		if i < len(r.Form["qty"]) {
-			if q, _ := parseDecimal(r.Form["qty"][i]); q.IsPositive() {
-				qtys[pidN] = q
-			}
+	planned, preferred := map[int]rfqLine{}, map[int]bool{}
+	for _, g := range plan.Groups {
+		preferred[g.SupplierID] = true
+		for _, l := range g.Lines {
+			planned[l.Part.ID] = l
 		}
+	}
+	for _, l := range plan.Unsupplied {
+		planned[l.Part.ID] = l
+	}
+	sections, err := rfqSections(r.Form, planned)
+	if err != nil {
+		h.failPage(w, r, err, "Error creating RFQs")
+		return
+	}
+	if len(sections) == 0 {
+		h.renderError(w, r, "No RFQs to create: no part has both a supplier and an order quantity.")
+		return
+	}
+	suppliers, err := h.rfqSuppliers(r.Context(), sections, preferred)
+	if err != nil {
+		h.failPage(w, r, err, "Error creating RFQs")
+		return
 	}
 
 	// #432: read before inTx — nothing this transaction writes affects the current
@@ -260,25 +373,34 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 	}
 	h.applyPODefaults(r, &po)
 
-	type created struct{ Number, SupplierName string }
-	var made []created
+	type createdQuote struct{ Number, SupplierName string }
+	var made [][]createdQuote // one entry per RFQ
+	ordered := map[int]bool{}
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
-		for _, g := range plan.Groups {
-			var lines []rfqLine
-			for _, l := range g.Lines {
-				if q, ok := qtys[l.Part.ID]; ok {
-					l.Qty = q
-					lines = append(lines, l)
-				}
-			}
-			if len(lines) == 0 {
-				continue
-			}
-			number, err := h.insertBOMRFQ(r, tx, g, lines, p, po)
+		for _, s := range sections {
+			// #432: tx-backed, so no second pool connection while the save is open.
+			base, err := purchasing.New(tx).NextPONumber(r.Context())
 			if err != nil {
-				return serverErr("Error creating RFQ for "+g.SupplierName, err)
+				return serverErr("Error getting PO number", err)
 			}
-			made = append(made, created{number, g.SupplierName})
+			var quotes []createdQuote
+			var groupID *int // the first quote's id
+			for i, sid := range s.Suppliers {
+				su := suppliers[sid]
+				number := fmt.Sprintf("%sR%d", base, i+1) // same form as NextQuoteNumber
+				id, err := h.insertBOMRFQ(r, tx, number, groupID, sid, su, s.Lines, p, po)
+				if err != nil {
+					return serverErr("Error creating RFQ for "+su.Name, err)
+				}
+				if groupID == nil {
+					groupID = &id
+				}
+				quotes = append(quotes, createdQuote{number, su.Name})
+			}
+			for _, l := range s.Lines {
+				ordered[l.Part.ID] = true
+			}
+			made = append(made, quotes)
 		}
 		return nil
 	}); err != nil {
@@ -287,30 +409,24 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 	}
 
 	h.render(w, r, "parts/part_create_rfqs.html", map[string]any{
-		"Part": p, "ActiveTab": "parts", "ActiveDetailTab": "bom",
-		"Created": made, "Unsupplied": plan.Unsupplied,
+		"Part": p, "ActiveTab": "parts", "ActiveDetailTab": "bom", "Created": made,
+		"Unsupplied": slices.DeleteFunc(plan.Unsupplied, func(l rfqLine) bool { return ordered[l.Part.ID] }),
 	})
 }
 
-// insertBOMRFQ inserts one RFQ (status 'rfq', its own sequence number, group =
-// itself) for supplier group g, with its lines and status-history row, and links
-// the supplier to the parts on it.
-func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup, lines []rfqLine, root parts.Part, po purchasing.PO) (string, error) {
+// insertBOMRFQ inserts quote number (status 'rfq') for supplier supplierID in RFQ group groupID
+// (nil starts a group named after the quote's own id), links the supplier to the parts on it, and
+// returns the quote's id.
+func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, number string, groupID *int, supplierID int,
+	su purchasing.SupplierBasic, lines []rfqLine, root parts.Part, po purchasing.PO) (int, error) {
 	ctx := r.Context()
-	// #432: pur/contactsSvc are tx-backed so these reads don't need a second pool
-	// connection while this handler's own save transaction is open.
-	pur := purchasing.New(tx)
+	// #432: tx-backed so this read doesn't need a second pool connection while this
+	// handler's own save transaction is open.
 	contactsSvc := contacts.New(tx)
-	base, err := pur.NextPONumber(ctx)
-	if err != nil {
-		return "", err
-	}
-	number := base + "R1"
 
-	su, _ := pur.GetSupplierBasic(ctx, g.SupplierID)
 	var sc contacts.Contact
 	if su.DefaultContact != nil {
-		for _, c := range contactSummariesForSupplier(ctx, contactsSvc, g.SupplierID) {
+		for _, c := range contactSummariesForSupplier(ctx, contactsSvc, supplierID) {
 			if c.ID == *su.DefaultContact {
 				sc = c
 				break
@@ -320,8 +436,8 @@ func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup
 
 	now := h.userNow(r)
 	zero := decimal.Zero
-	rfq := purchasing.PO{Number: number, Status: "rfq", Orderer: po.Orderer,
-		SupplierID: g.SupplierID, SupplierName: g.SupplierName, SupplierContact: sc.DisplayName, SupplierEmail: sc.Email,
+	rfq := purchasing.PO{Number: number, Status: "rfq", RfqGroupID: groupID, Orderer: po.Orderer,
+		SupplierID: supplierID, SupplierName: su.Name, SupplierContact: sc.DisplayName, SupplierEmail: sc.Email,
 		SupplierAddress: sc.Address, SupplierCity: sc.City, SupplierState: sc.State, SupplierZipcode: sc.Zipcode,
 		SupplierCountry: sc.Country, SupplierPhoneNumber: sc.Phone1, SupplierFaxNumber: sc.Fax,
 		ReceiverID: po.ReceiverID, ReceiverName: po.ReceiverName, ReceiverContact: po.ReceiverContact,
@@ -333,23 +449,10 @@ func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup
 	if sc.ID > 0 {
 		rfq.SupplierContactID = &sc.ID
 	}
-	poID, err := pur.CreatePO(ctx, rfq)
-	if err != nil {
-		return "", err
-	}
-	if err := pur.SetRFQGroup(ctx, poID, poID); err != nil {
-		return "", err
-	}
-	if err := pur.CreatePOStatusEvent(ctx, poID, nil, "rfq", h.actorName(r)); err != nil {
-		return "", err
-	}
 	poLines := make([]purchasing.POLine, len(lines))
 	for i, l := range lines {
 		poLines[i] = purchasing.POLine{LineNumber: i + 1, PartNumberSnapshot: l.Part.PartNumber,
 			RevisionSnapshot: l.Part.Revision, Description: l.Part.Description, Qty: l.Qty, PartID: &l.Part.ID}
 	}
-	if err := pur.InsertPOLines(ctx, poID, poLines); err != nil {
-		return "", err
-	}
-	return number, pur.LinkRFQParts(ctx, poID)
+	return purchasing.New(tx).CreatePOWithLines(ctx, rfq, poLines, h.actorName(r))
 }

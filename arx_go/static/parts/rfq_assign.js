@@ -1,0 +1,115 @@
+// Create RFQs preview (#667): a data-rfq-assign form moves parts with no preferred supplier into
+// supplier sections and adds further suppliers to a section. Nothing is sent until the form is.
+(function () {
+    function formOf() { return document.querySelector('[data-rfq-assign]'); }
+
+    function sync(form) {
+        form.querySelectorAll('[data-rfq-added-section]').forEach(function (s) {
+            if (!s.querySelector('tbody tr')) s.remove();
+        });
+        var pool = form.querySelector('[data-rfq-unassigned]');
+        if (pool) {
+            var rows = pool.querySelectorAll('[data-rfq-pick]').length;
+            var ticked = pool.querySelectorAll('[data-rfq-pick]:checked').length;
+            pool.classList.toggle('d-none', rows === 0);
+            pool.querySelector('[data-rfq-assign-btn]').disabled = ticked === 0;
+            pool.querySelector('[data-rfq-select-all]').checked = rows > 0 && ticked === rows;
+        }
+        var submit = form.querySelector('[data-rfq-submit]');
+        if (submit) submit.disabled = !form.querySelector('[data-rfq-section] tbody tr');
+    }
+
+    // move puts a row at the end of tbody, with the controls of a section's row or of an unassigned one.
+    function move(row, tbody, assigned) {
+        row.querySelector('[data-rfq-pick]').checked = false;
+        row.querySelector('[data-rfq-pick-cell]').classList.toggle('d-none', assigned);
+        row.querySelector('[data-rfq-undo]').classList.toggle('d-none', !assigned);
+        tbody.appendChild(row);
+    }
+
+    function newSection(form, sid, name) {
+        var s = document.getElementById('rfq-section-tpl').content.firstElementChild.cloneNode(true);
+        s.dataset.rfqSection = sid;
+        s.setAttribute('data-rfq-added-section', '');
+        s.querySelector('[data-rfq-section-name]').textContent = name;
+        var primary = s.querySelector('[data-rfq-primary]');
+        primary.name = 'sup_' + sid;
+        primary.value = sid;
+        form.querySelector('[data-rfq-sections]').appendChild(s);
+        return s;
+    }
+
+    function assign(form) {
+        var input = form.querySelector('[data-rfq-assign-supplier]');
+        var id = document.getElementById(input.dataset.typeaheadId);
+        var sid = id.value;
+        if (!sid) { input.classList.add('is-invalid'); input.focus(); return; }
+        var section = form.querySelector('[data-rfq-section="' + sid + '"]') || newSection(form, sid, input.value);
+        form.querySelectorAll('[data-rfq-unassigned] [data-rfq-pick]:checked').forEach(function (box) {
+            move(box.closest('tr'), section.querySelector('tbody'), true);
+        });
+        input.value = '';
+        id.value = '';
+    }
+
+    function addSupplier(section, supplier) {
+        var name = 'sup_' + section.dataset.rfqSection;
+        var sid = String(supplier.id);
+        if (Array.from(section.querySelectorAll('[name="' + name + '"]')).some(function (i) { return i.value === sid; })) return;
+        var chip = document.getElementById('rfq-supplier-tpl').content.firstElementChild.cloneNode(true);
+        chip.querySelector('[data-rfq-extra-name]').textContent = supplier.name;
+        var hidden = chip.querySelector('input');
+        hidden.name = name;
+        hidden.value = sid;
+        section.querySelector('[data-rfq-extras]').appendChild(chip);
+    }
+
+    document.addEventListener('typeahead:select', function (e) {
+        var input = e.target.closest('[data-rfq-add-supplier]');
+        if (!input) return;
+        addSupplier(input.closest('[data-rfq-section]'), e.detail.item);
+        input.value = '';
+    });
+
+    // Buttons only: syncing on a checkbox click would reset select-all before its change event.
+    // The form is looked up from the document because remove_row.js has already detached the row.
+    document.addEventListener('click', function (e) {
+        var form = formOf();
+        if (!form || !e.target.closest('button')) return;
+        if (e.target.closest('[data-rfq-assign-btn]')) assign(form);
+        var undo = e.target.closest('[data-rfq-undo]');
+        if (undo) move(undo.closest('tr'), form.querySelector('[data-rfq-unassigned-rows]'), false);
+        var drop = e.target.closest('[data-rfq-remove-supplier]');
+        if (drop) drop.closest('[data-rfq-extra]').remove();
+        sync(form);
+    });
+
+    document.addEventListener('change', function (e) {
+        var form = e.target.closest('[data-rfq-assign]');
+        if (!form) return;
+        if (e.target.matches('[data-rfq-select-all]')) {
+            form.querySelectorAll('[data-rfq-unassigned] [data-rfq-pick]').forEach(function (b) { b.checked = e.target.checked; });
+        }
+        sync(form);
+    });
+
+    // Enter in a supplier box picks from its list; it must not create the RFQs.
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && e.target.matches('[data-rfq-assign] input[data-typeahead]')) e.preventDefault();
+    });
+
+    // Each line's section is where its row is now. Set here, not when the row moves: after Back the
+    // browser can restore an old field value while the row is back in its original place.
+    document.addEventListener('submit', function (e) {
+        if (!e.target.matches('[data-rfq-assign]')) return;
+        e.target.querySelectorAll('[name="sec"]').forEach(function (sec) {
+            var section = sec.closest('[data-rfq-section]');
+            sec.value = section ? section.dataset.rfqSection : '';
+        });
+    });
+
+    window.addEventListener('pageshow', function () {
+        var form = formOf();
+        if (form) sync(form);
+    });
+})();

@@ -41,6 +41,12 @@ func TestPartsScriptHooks(t *testing.T) {
 	}
 }
 
+// TestRFQAssignScriptHooks pins what rfq_assign.js reads from the Create RFQs preview (#667).
+func TestRFQAssignScriptHooks(t *testing.T) {
+	requireTemplate(t, "templates/parts/part_create_rfqs.html", " data-rfq-assign>", "data-rfq-sections", "data-rfq-unassigned-rows",
+		"data-rfq-add-supplier", `id="rfq-section-tpl"`, `id="rfq-supplier-tpl"`, `src="/static/parts/rfq_assign.js?v={{.AppVersion}}"`)
+}
+
 // partsJSPrelude adds click and submit events to the paste scripts' fake browser.
 const partsJSPrelude = pasteJSPrelude + `
 function ev(target) { return {target: target, defaultPrevented: false, preventDefault: function () { this.defaultPrevented = true; }}; }

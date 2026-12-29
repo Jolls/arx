@@ -26,7 +26,7 @@ WHERE su.id = $1;
 -- name: GetSupplierBasic :one
 -- The one-row company fields behind PO and RFQ actions, without GetSupplier's join and counts (#264).
 SELECT name, COALESCE(supplier_code, '') AS supplier_code, default_contact,
-       bulk_order_delimiter, bulk_order_pn_source
+       bulk_order_delimiter, bulk_order_pn_source, COALESCE(is_supplier, FALSE)::boolean AS is_supplier
 FROM company WHERE id = $1;
 
 -- name: CreateSupplier :one
@@ -173,13 +173,15 @@ WHERE number = $1;
 SELECT supplier_id FROM purchase_order WHERE number = $1;
 
 -- name: ListPOLines :many
--- A PO's lines by line number, with the part's tracking mode and primary attachment.
+-- A PO's lines by line number, with the part's tracking mode, primary attachment and whether it has
+-- no preferred supplier.
 SELECT pol.id, pol.line_number, COALESCE(pol.part_number_snapshot, '') AS part_number_snapshot,
        COALESCE(pol.revision_snapshot, '') AS revision_snapshot, COALESCE(pol.description, '') AS description,
        pol.qty, pol.unit_cost, COALESCE(pol.vendor_part_number, '') AS vendor_part_number, pol.part_id,
        pol.lead_time_days, pol.received_qty, pol.date_received,
        COALESCE(p.tracking_mode, '') AS tracking_mode,
-       fil.id AS att_id, COALESCE(fil.file_name, '') AS att_file_name, COALESCE(fil.category, '') AS att_category
+       fil.id AS att_id, COALESCE(fil.file_name, '') AS att_file_name, COALESCE(fil.category, '') AS att_category,
+       (p.id IS NOT NULL AND p.default_supplier_id IS NULL)::boolean AS needs_preferred
 FROM po_line pol
 JOIN purchase_order po ON pol.po_id = po.id
 LEFT JOIN part p ON pol.part_id = p.id
@@ -247,9 +249,11 @@ SELECT po.number, COALESCE(po.supplier_name, '') AS supplier_name, po.supplier_i
        COALESCE(po.total_cost, 0) AS total_cost,
        pol.id AS pol_id, COALESCE(pol.part_number_snapshot, '') AS part_number,
        COALESCE(pol.revision_snapshot, '') AS revision, COALESCE(pol.description, '') AS description,
-       COALESCE(pol.qty, 0) AS qty, COALESCE(pol.unit_cost, 0) AS unit_cost, pol.lead_time_days
+       COALESCE(pol.qty, 0) AS qty, COALESCE(pol.unit_cost, 0) AS unit_cost, pol.lead_time_days,
+       (p.id IS NOT NULL AND p.default_supplier_id IS NULL)::boolean AS needs_preferred
 FROM purchase_order po
 LEFT JOIN po_line pol ON pol.po_id = po.id
+LEFT JOIN part p ON p.id = pol.part_id
 WHERE po.rfq_group_id = sqlc.arg(group_id)::int
 ORDER BY po.id, pol.line_number;
 
@@ -363,6 +367,18 @@ JOIN purchase_order po ON po.id = pol.po_id
 WHERE pol.po_id = sqlc.arg(po_id) AND pol.part_id IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM supplier_part sp WHERE sp.part_id = pol.part_id AND sp.supplier_id = po.supplier_id)
 ORDER BY pol.part_id, NULLIF(pol.vendor_part_number, '') IS NULL, pol.line_number;
+
+-- name: SetPreferredFromPO :exec
+-- Makes PO po_id's supplier the preferred one of every part on its lines that has none (#667). The
+-- parts are locked ascending by id, like LockParts, so it can't deadlock with a stock write.
+WITH locked AS (
+    SELECT p.id FROM part p
+    WHERE p.default_supplier_id IS NULL
+      AND p.id IN (SELECT pol.part_id FROM po_line pol WHERE pol.po_id = sqlc.arg(po_id)::int)
+    ORDER BY p.id FOR NO KEY UPDATE
+)
+UPDATE part SET default_supplier_id = (SELECT po.supplier_id FROM purchase_order po WHERE po.id = sqlc.arg(po_id)::int)
+WHERE part.id IN (SELECT locked.id FROM locked);
 
 -- name: UpdatePOLines :exec
 UPDATE po_line l SET line_number = u.line_number, part_number_snapshot = u.part_number,

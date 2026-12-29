@@ -12,14 +12,15 @@ import (
 
 // CreatePOWithLines writes a new PO: its header (CreatePO's fields), the creation status event, its
 // lines and its total. A PO in status "rfq" also joins RFQ group po.RfqGroupID; nil starts a group
-// named after the PO's own id (#270). An RFQ's supplier is linked to the parts on its lines too.
-func (s *Service) CreatePOWithLines(ctx context.Context, po PO, lines []POLine, actor string) error {
+// named after the PO's own id (#270). An RFQ's supplier is linked to the parts on its lines too. It
+// returns the PO's id.
+func (s *Service) CreatePOWithLines(ctx context.Context, po PO, lines []POLine, actor string) (int, error) {
 	id, err := s.CreatePO(ctx, po)
 	if err != nil {
-		return fmt.Errorf("creating PO: %w", err)
+		return 0, fmt.Errorf("creating PO: %w", err)
 	}
 	if err := s.CreatePOStatusEvent(ctx, id, nil, po.Status, actor); err != nil {
-		return fmt.Errorf("recording PO status: %w", err)
+		return 0, fmt.Errorf("recording PO status: %w", err)
 	}
 	if po.Status == "rfq" {
 		groupID := id
@@ -27,15 +28,15 @@ func (s *Service) CreatePOWithLines(ctx context.Context, po PO, lines []POLine, 
 			groupID = *po.RfqGroupID
 		}
 		if err := s.SetRFQGroup(ctx, id, groupID); err != nil {
-			return fmt.Errorf("setting RFQ group: %w", err)
+			return 0, fmt.Errorf("setting RFQ group: %w", err)
 		}
 	}
 	if err := s.InsertPOLines(ctx, id, lines); err != nil {
-		return fmt.Errorf("adding PO line: %w", err)
+		return 0, fmt.Errorf("adding PO line: %w", err)
 	}
 	if po.Status == "rfq" {
 		if err := s.LinkRFQParts(ctx, id); err != nil {
-			return fmt.Errorf("linking supplier to parts: %w", err)
+			return 0, fmt.Errorf("linking supplier to parts: %w", err)
 		}
 	}
 	var lineSum decimal.Decimal
@@ -43,9 +44,9 @@ func (s *Service) CreatePOWithLines(ctx context.Context, po PO, lines []POLine, 
 		lineSum = lineSum.Add(l.Qty.Mul(l.UnitCost))
 	}
 	if err := s.SetPOTotal(ctx, id, poTotal(lineSum, po)); err != nil {
-		return fmt.Errorf("updating PO total: %w", err)
+		return 0, fmt.Errorf("updating PO total: %w", err)
 	}
-	return nil
+	return id, nil
 }
 
 // POEdit is one save of a PO: its header (PO.Number says which PO) and the line changes.

@@ -9,7 +9,7 @@
     {{if .Created}}
     <div class="alert alert-success mb-3">Created {{plural (len .Created) "RFQ"}}.</div>
     <ul class="mb-3">
-        {{range .Created}}<li><a href="/po/{{.Number}}">RFQ {{.Number}}</a> &mdash; {{.SupplierName}}</li>{{end}}
+        {{range .Created}}<li>{{range $i, $q := .}}{{if $i}}, {{end}}<a href="/po/{{$q.Number}}">RFQ {{$q.Number}}</a> &mdash; {{$q.SupplierName}}{{end}}</li>{{end}}
     </ul>
     {{else if not .Plan}}
     <form method="get" class="d-flex align-items-end gap-2 mb-3">
@@ -22,60 +22,110 @@
     {{end}}
 
     {{if .Plan}}
-    <form method="post" action="/part/{{.Part.ID}}/create-rfqs">
+    <form method="post" action="/part/{{.Part.ID}}/create-rfqs" data-rfq-assign>
         <input type="hidden" name="n" value="{{.N}}">
-        <p class="text-muted">Building {{.N}} &times; {{.Part.PartNumber}}. Adjust quantities or remove lines; nothing is created until you confirm.</p>
-        {{range .Plan.Groups}}
-        <h6 class="mt-3">{{.SupplierName}}</h6>
-        <div class="table-responsive-sm">
-        <table class="table table-bordered table-sm">
-            <thead class="table-dark">
-                <tr>
-                    <th>Part Number</th><th>Description</th>
-                    <th class="text-end">Need</th><th class="text-end">On Hand</th><th class="text-end">Reorder Min</th>
-                    <th style="width:130px;">Order Qty</th><th style="width:50px;"></th>
-                </tr>
-            </thead>
-            <tbody>
-                {{range .Lines}}
-                <tr>
-                    <td><a href="/part/{{.Part.ID}}">{{.Part.PartNumber}}</a></td>
-                    <td>{{.Part.Description}}</td>
-                    <td class="text-end">{{printf "%.5g" .Need}}</td>
-                    <td class="text-end">{{printf "%.5g" .Part.Stock}}</td>
-                    <td class="text-end">{{if .Part.ReorderMin}}{{printf "%.5g" (deref .Part.ReorderMin)}}{{end}}</td>
-                    <td>
-                        <input type="hidden" name="pid" value="{{.Part.ID}}">
-                        <input type="number" name="qty" class="form-control form-control-sm" min="0" step="any" value="{{printf "%.5g" .Qty}}">
-                    </td>
-                    <td class="text-center"><button type="button" class="btn btn-secondary btn-sm" data-remove-row title="Remove line">&times;</button></td>
-                </tr>
-                {{end}}
-            </tbody>
-        </table>
+        <p class="text-muted">Building {{.N}} &times; {{.Part.PartNumber}}. Adjust quantities, remove lines or assign suppliers; nothing is created until you confirm.</p>
+        <div data-rfq-sections>
+        {{range .Plan.Groups}}{{template "rfq_section" dict "ID" .SupplierID "Name" .SupplierName "Lines" .Lines}}{{end}}
+        </div>
+
+        {{if .Plan.Unsupplied}}
+        <div data-rfq-unassigned>
+            <div class="alert alert-warning mt-3 mb-2"><strong>No preferred supplier.</strong> Tick parts and pick a supplier to order them; parts left here are not ordered.</div>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                <input type="hidden" id="rfq-assign-supplier-id">
+                <input type="text" class="form-control form-control-sm w-auto" placeholder="Supplier" aria-label="Supplier to assign" autocomplete="off"
+                       data-typeahead="supplier" data-typeahead-id="rfq-assign-supplier-id" data-typeahead-supplier-only data-rfq-assign-supplier>
+                <button type="button" class="btn btn-secondary btn-sm" data-rfq-assign-btn disabled>Assign to supplier</button>
+            </div>
+            <div class="table-responsive-sm">
+            <table class="table table-bordered table-sm">
+                <thead class="table-dark">
+                    <tr><th><input type="checkbox" class="form-check-input" data-rfq-select-all aria-label="Select all"></th>{{template "rfq_head"}}</tr>
+                </thead>
+                <tbody data-rfq-unassigned-rows>
+                    {{range .Plan.Unsupplied}}{{template "rfq_row" dict "Line" . "Sec" ""}}{{end}}
+                </tbody>
+            </table>
+            </div>
         </div>
         {{end}}
-        {{if not .Plan.Groups}}<div class="alert alert-info">Nothing to order &mdash; stock covers the need, or no BOM parts are in a Purchased category.</div>{{end}}
 
-        {{template "rfq_unsupplied" .Plan.Unsupplied}}
+        {{if and (not .Plan.Groups) (not .Plan.Unsupplied)}}
+        <div class="alert alert-info">Nothing to order &mdash; {{if .Plan.HasPurchased}}stock covers the need.{{else}}no BOM part is in a Purchased category.{{end}}</div>
+        {{end}}
 
         <div class="d-flex gap-2 mt-3">
-            {{if .Plan.Groups}}<button type="submit" class="btn btn-primary">Create RFQs</button>{{end}}
+            {{if or .Plan.Groups .Plan.Unsupplied}}<button type="submit" class="btn btn-primary" data-rfq-submit>Create RFQs</button>{{end}}
             <a href="/part/{{.Part.ID}}/create-rfqs" class="btn btn-secondary">Change quantity</a>
         </div>
     </form>
+    <template id="rfq-section-tpl">{{template "rfq_section" dict "ID" "" "Name" ""}}</template>
+    <template id="rfq-supplier-tpl">
+        <span class="badge text-bg-secondary d-flex align-items-center gap-1" data-rfq-extra>
+            <span data-rfq-extra-name></span>
+            <input type="hidden">
+            <button type="button" class="btn-close" data-bs-theme="dark" data-rfq-remove-supplier aria-label="Remove supplier"></button>
+        </span>
+    </template>
     {{else if .Created}}
     {{template "rfq_unsupplied" .Unsupplied}}
     <a href="/part/{{.Part.ID}}/bom" class="btn btn-secondary">Back to BOM</a>
     {{end}}
 </div>
 <script src="/static/parts/remove_row.js?v={{.AppVersion}}"></script>
+<script src="/static/parts/rfq_assign.js?v={{.AppVersion}}"></script>
+{{end}}
+
+{{define "rfq_head"}}
+<th>Part Number</th><th>Description</th>
+<th class="text-end">Need</th><th class="text-end">On Hand</th><th class="text-end">Reorder Min</th>
+<th style="width:130px;">Order Qty</th><th style="width:50px;"></th>
+{{end}}
+
+{{define "rfq_section"}}
+<div data-rfq-section="{{.ID}}">
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-3 mb-2">
+        <h6 class="mb-0" data-rfq-section-name>{{.Name}}</h6>
+        <input type="hidden" name="sup_{{.ID}}" value="{{.ID}}" data-rfq-primary>
+        <div class="d-flex flex-wrap gap-1" data-rfq-extras></div>
+        <input type="text" class="form-control form-control-sm w-auto" placeholder="Also ask supplier" aria-label="Add supplier" autocomplete="off"
+               data-typeahead="supplier" data-typeahead-supplier-only data-rfq-add-supplier>
+    </div>
+    <div class="table-responsive-sm">
+    <table class="table table-bordered table-sm">
+        <thead class="table-dark"><tr>{{template "rfq_head"}}</tr></thead>
+        <tbody>{{$id := .ID}}{{range .Lines}}{{template "rfq_row" dict "Line" . "Sec" $id}}{{end}}</tbody>
+    </table>
+    </div>
+</div>
+{{end}}
+
+{{/* A row is either planned (Sec = its supplier: remove button) or unassigned (Sec "": pick box; undo button once assigned). */}}
+{{define "rfq_row"}}
+<tr>
+    <td class="text-center{{if .Sec}} d-none{{end}}" data-rfq-pick-cell><input type="checkbox" class="form-check-input" data-rfq-pick aria-label="Select {{.Line.Part.PartNumber}}"></td>
+    <td><a href="/part/{{.Line.Part.ID}}">{{.Line.Part.PartNumber}}</a></td>
+    <td>{{.Line.Part.Description}}</td>
+    <td class="text-end">{{printf "%.5g" .Line.Need}}</td>
+    <td class="text-end">{{printf "%.5g" .Line.Part.Stock}}</td>
+    <td class="text-end">{{if .Line.Part.ReorderMin}}{{printf "%.5g" (deref .Line.Part.ReorderMin)}}{{end}}</td>
+    <td>
+        <input type="hidden" name="pid" value="{{.Line.Part.ID}}">
+        <input type="hidden" name="sec" value="{{.Sec}}">
+        <input type="number" name="qty" class="form-control form-control-sm" min="0" step="any" value="{{printf "%.5g" .Line.Qty}}">
+    </td>
+    <td class="text-center">
+        {{if .Sec}}<button type="button" class="btn btn-secondary btn-sm" data-remove-row title="Remove line">&times;</button>
+        {{else}}<button type="button" class="btn btn-secondary btn-sm d-none" data-rfq-undo title="Return to parts with no preferred supplier">Undo</button>{{end}}
+    </td>
+</tr>
 {{end}}
 
 {{define "rfq_unsupplied"}}
 {{if .}}
 <div class="alert alert-warning mt-3">
-    <strong>No default supplier &mdash; not orderable here.</strong> Set a default supplier on each part and re-run.
+    <strong>No preferred supplier &mdash; not ordered.</strong>
     <ul class="mb-0">
         {{range .}}<li><a href="/part/{{.Part.ID}}">{{.Part.PartNumber}}</a> &mdash; {{.Part.Description}} (qty {{printf "%.5g" .Qty}})</li>{{end}}
     </ul>

@@ -561,7 +561,7 @@ func (q *Queries) GetSupplier(ctx context.Context, id int) (GetSupplierRow, erro
 
 const getSupplierBasic = `-- name: GetSupplierBasic :one
 SELECT name, COALESCE(supplier_code, '') AS supplier_code, default_contact,
-       bulk_order_delimiter, bulk_order_pn_source
+       bulk_order_delimiter, bulk_order_pn_source, COALESCE(is_supplier, FALSE)::boolean AS is_supplier
 FROM company WHERE id = $1
 `
 
@@ -571,6 +571,7 @@ type GetSupplierBasicRow struct {
 	DefaultContact     *int
 	BulkOrderDelimiter string
 	BulkOrderPnSource  string
+	IsSupplier         bool
 }
 
 // The one-row company fields behind PO and RFQ actions, without GetSupplier's join and counts (#264).
@@ -583,6 +584,7 @@ func (q *Queries) GetSupplierBasic(ctx context.Context, id int) (GetSupplierBasi
 		&i.DefaultContact,
 		&i.BulkOrderDelimiter,
 		&i.BulkOrderPnSource,
+		&i.IsSupplier,
 	)
 	return i, err
 }
@@ -871,7 +873,8 @@ SELECT pol.id, pol.line_number, COALESCE(pol.part_number_snapshot, '') AS part_n
        pol.qty, pol.unit_cost, COALESCE(pol.vendor_part_number, '') AS vendor_part_number, pol.part_id,
        pol.lead_time_days, pol.received_qty, pol.date_received,
        COALESCE(p.tracking_mode, '') AS tracking_mode,
-       fil.id AS att_id, COALESCE(fil.file_name, '') AS att_file_name, COALESCE(fil.category, '') AS att_category
+       fil.id AS att_id, COALESCE(fil.file_name, '') AS att_file_name, COALESCE(fil.category, '') AS att_category,
+       (p.id IS NOT NULL AND p.default_supplier_id IS NULL)::boolean AS needs_preferred
 FROM po_line pol
 JOIN purchase_order po ON pol.po_id = po.id
 LEFT JOIN part p ON pol.part_id = p.id
@@ -897,9 +900,11 @@ type ListPOLinesRow struct {
 	AttID              *int
 	AttFileName        string
 	AttCategory        string
+	NeedsPreferred     bool
 }
 
-// A PO's lines by line number, with the part's tracking mode and primary attachment.
+// A PO's lines by line number, with the part's tracking mode, primary attachment and whether it has
+// no preferred supplier.
 func (q *Queries) ListPOLines(ctx context.Context, number string) ([]ListPOLinesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPOLines, number)
 	if err != nil {
@@ -926,6 +931,7 @@ func (q *Queries) ListPOLines(ctx context.Context, number string) ([]ListPOLines
 			&i.AttID,
 			&i.AttFileName,
 			&i.AttCategory,
+			&i.NeedsPreferred,
 		); err != nil {
 			return nil, err
 		}
@@ -1049,26 +1055,29 @@ SELECT po.number, COALESCE(po.supplier_name, '') AS supplier_name, po.supplier_i
        COALESCE(po.total_cost, 0) AS total_cost,
        pol.id AS pol_id, COALESCE(pol.part_number_snapshot, '') AS part_number,
        COALESCE(pol.revision_snapshot, '') AS revision, COALESCE(pol.description, '') AS description,
-       COALESCE(pol.qty, 0) AS qty, COALESCE(pol.unit_cost, 0) AS unit_cost, pol.lead_time_days
+       COALESCE(pol.qty, 0) AS qty, COALESCE(pol.unit_cost, 0) AS unit_cost, pol.lead_time_days,
+       (p.id IS NOT NULL AND p.default_supplier_id IS NULL)::boolean AS needs_preferred
 FROM purchase_order po
 LEFT JOIN po_line pol ON pol.po_id = po.id
+LEFT JOIN part p ON p.id = pol.part_id
 WHERE po.rfq_group_id = $1::int
 ORDER BY po.id, pol.line_number
 `
 
 type ListRFQGroupLinesRow struct {
-	Number       string
-	SupplierName string
-	SupplierID   int
-	Status       string
-	TotalCost    decimal.Decimal
-	PolID        *int
-	PartNumber   string
-	Revision     string
-	Description  string
-	Qty          decimal.Decimal
-	UnitCost     decimal.Decimal
-	LeadTimeDays *int
+	Number         string
+	SupplierName   string
+	SupplierID     int
+	Status         string
+	TotalCost      decimal.Decimal
+	PolID          *int
+	PartNumber     string
+	Revision       string
+	Description    string
+	Qty            decimal.Decimal
+	UnitCost       decimal.Decimal
+	LeadTimeDays   *int
+	NeedsPreferred bool
 }
 
 // One row per (quote, line) in an RFQ group, quotes in id order; a quote without lines once,
@@ -1095,6 +1104,7 @@ func (q *Queries) ListRFQGroupLines(ctx context.Context, groupID int) ([]ListRFQ
 			&i.Qty,
 			&i.UnitCost,
 			&i.LeadTimeDays,
+			&i.NeedsPreferred,
 		); err != nil {
 			return nil, err
 		}
@@ -1820,6 +1830,24 @@ type SetPOTotalParams struct {
 
 func (q *Queries) SetPOTotal(ctx context.Context, arg SetPOTotalParams) error {
 	_, err := q.db.ExecContext(ctx, setPOTotal, arg.TotalCost, arg.ID)
+	return err
+}
+
+const setPreferredFromPO = `-- name: SetPreferredFromPO :exec
+WITH locked AS (
+    SELECT p.id FROM part p
+    WHERE p.default_supplier_id IS NULL
+      AND p.id IN (SELECT pol.part_id FROM po_line pol WHERE pol.po_id = $1::int)
+    ORDER BY p.id FOR NO KEY UPDATE
+)
+UPDATE part SET default_supplier_id = (SELECT po.supplier_id FROM purchase_order po WHERE po.id = $1::int)
+WHERE part.id IN (SELECT locked.id FROM locked)
+`
+
+// Makes PO po_id's supplier the preferred one of every part on its lines that has none (#667). The
+// parts are locked ascending by id, like LockParts, so it can't deadlock with a stock write.
+func (q *Queries) SetPreferredFromPO(ctx context.Context, poID int) error {
+	_, err := q.db.ExecContext(ctx, setPreferredFromPO, poID)
 	return err
 }
 
