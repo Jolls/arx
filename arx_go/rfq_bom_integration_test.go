@@ -5,7 +5,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -289,6 +292,253 @@ func TestIntegration_PartCreateRFQs_ShowsCycle(t *testing.T) {
 	assertStatus(t, "PartCreateRFQs", rec, 200)
 	if want := "BOM cycle detected at part " + aPN; !strings.Contains(rec.Body.String(), want) {
 		t.Errorf("preview lacks %q", want)
+	}
+}
+
+// confirmRFQs posts the preview form for root; the quotes it creates and the parts' supplier links
+// are removed when the test ends.
+func confirmRFQs(t *testing.T, f *rfqBOM, root int, rootPN string, vals url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx := context.Background()
+		const mine = `(SELECT id FROM purchase_order WHERE internal_notes=$1)`
+		notes := "Created from BOM of " + rootPN
+		smokeExec(ctx, f.h, `DELETE FROM po_line WHERE po_id IN `+mine, notes)
+		smokeExec(ctx, f.h, `DELETE FROM purchase_order_history WHERE po_id IN `+mine, notes)
+		smokeExec(ctx, f.h, `DELETE FROM purchase_order WHERE internal_notes=$1`, notes)
+		for _, id := range f.ids {
+			smokeExec(ctx, f.h, `DELETE FROM supplier_part WHERE part_id=$1`, id)
+		}
+	})
+	rec := httptest.NewRecorder()
+	f.h.PartCreateRFQsConfirm(rec, withID(postForm("/part/x/create-rfqs", vals), root))
+	return rec
+}
+
+// bomQuotes lists the quotes created from rootPN's BOM, oldest first, as "supplier:R<n>:<part ids>".
+func bomQuotes(t *testing.T, h *Handler, rootPN string) string {
+	t.Helper()
+	return rfqStr(t, h, `SELECT COALESCE(string_agg(supplier_id || ':' || substring(number from 'R[0-9]+$') || ':' ||
+		(SELECT string_agg(part_id::text, '+' ORDER BY line_number) FROM po_line WHERE po_id=po.id), ' ' ORDER BY id), '')
+		FROM purchase_order po WHERE internal_notes=$1`, "Created from BOM of "+rootPN)
+}
+
+// partLinks lists part's supplier links as "supplier:preference", "∅" for no preference.
+func partLinks(t *testing.T, h *Handler, part int) string {
+	t.Helper()
+	return rfqStr(t, h, `SELECT COALESCE(string_agg(supplier_id || ':' || COALESCE(preference::text,'∅'), ' ' ORDER BY supplier_id), '')
+		FROM supplier_part WHERE part_id=$1`, part)
+}
+
+// TestIntegration_RFQ_BOMConfirm_LinksAndKeepsPreferred: an RFQ from a BOM links its supplier to the
+// part without a preference, keeps the preferred supplier, and ignores a part that isn't in the plan.
+func TestIntegration_RFQ_BOMConfirm_LinksAndKeepsPreferred(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, rootPN := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", 1001)
+	stranger, _ := f.part("X", "BUY", 1001)
+	f.link(root, a)
+
+	rec := confirmRFQs(t, f, root, rootPN, url.Values{"n": {"1"}, "pid": {strconv.Itoa(a), strconv.Itoa(stranger)},
+		"qty": {"1", "1"}, "sec": {"1001", "1001"}, "sup_1001": {"1001"}})
+	assertStatus(t, "PartCreateRFQsConfirm", rec, 200)
+	if got, want := bomQuotes(t, h, rootPN), fmt.Sprintf("1001:R1:%d", a); got != want {
+		t.Errorf("quotes = %q, want %q", got, want)
+	}
+	if got := partLinks(t, h, a); got != "1001:∅" {
+		t.Errorf("links = %q, want 1001 without a preference", got)
+	}
+	if got := defaultSupplier(t, h, a); got != 1001 {
+		t.Errorf("preferred supplier = %d, want 1001", got)
+	}
+}
+
+// TestIntegration_RFQ_BOMConfirm_RollsBack: a failure while creating the RFQs creates nothing.
+func TestIntegration_RFQ_BOMConfirm_RollsBack(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, rootPN := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", 1001)
+	f.link(root, a)
+
+	restore := withFault(t, h, "LinkRFQParts")
+	rec := confirmRFQs(t, f, root, rootPN, url.Values{"n": {"1"}, "pid": {strconv.Itoa(a)}, "qty": {"1"},
+		"sec": {"1001"}, "sup_1001": {"1001"}})
+	restore()
+	if want := "Error creating RFQ for Acme Fasteners"; !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("response lacks %q", want)
+	}
+	if got := bomQuotes(t, h, rootPN); got != "" {
+		t.Errorf("quotes = %q, want none", got)
+	}
+}
+
+// previewRFQs renders the Create RFQs preview of one root assembly.
+func previewRFQs(t *testing.T, h *Handler, root int) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.PartCreateRFQs(rec, withID(httptest.NewRequest("GET", "/part/x/create-rfqs?n=1", nil), root))
+	assertStatus(t, "PartCreateRFQs", rec, 200)
+	return rec.Body.String()
+}
+
+// TestIntegration_PartCreateRFQs_PreviewContent: the preview shows parts with and without a
+// preferred supplier.
+func TestIntegration_PartCreateRFQs_PreviewContent(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, _ := f.part("ROOT", "ASM", nil)
+	a, aPN := f.part("A", "BUY", 1001)
+	b, bPN := f.part("B", "BUY", nil)
+	f.link(root, a, b)
+	requireContains(t, "preview", previewRFQs(t, h, root), "Acme Fasteners", aPN, bPN)
+}
+
+// TestIntegration_RFQ_BOMConfirm_SeveralSuppliers (#667): each section becomes one RFQ with a quote
+// per supplier, for parts with and without a preferred supplier; no preferred supplier changes, and
+// only the part left unassigned is reported as not ordered.
+func TestIntegration_RFQ_BOMConfirm_SeveralSuppliers(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, rootPN := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", 1001)
+	b, bPN := f.part("B", "BUY", nil)
+	c, cPN := f.part("C", "BUY", nil)
+	d, dPN := f.part("D", "BUY", nil)
+	f.link(root, a, b, c, d)
+
+	rec := confirmRFQs(t, f, root, rootPN, url.Values{"n": {"1"},
+		"pid": {strconv.Itoa(a), strconv.Itoa(b), strconv.Itoa(c), strconv.Itoa(d)}, "qty": {"1", "2", "3", "4"},
+		"sec": {"1001", "1001", "", "1002"}, "sup_1001": {"1001", "1002"}, "sup_1002": {"1002"}})
+	assertStatus(t, "PartCreateRFQsConfirm", rec, 200)
+
+	if got, want := bomQuotes(t, h, rootPN), fmt.Sprintf("1001:R1:%d+%d 1002:R2:%d+%d 1002:R1:%d", a, b, a, b, d); got != want {
+		t.Fatalf("quotes = %q, want %q", got, want)
+	}
+	// Per quote: whether it shares the first quote's group, and whether it shares its base number.
+	got := rfqStr(t, h, `SELECT string_agg((rfq_group_id = first_id) || '/' || (base = first_base), ' ' ORDER BY id) FROM (
+		SELECT id, rfq_group_id, substring(number from '^[0-9]+') AS base, first_value(id) OVER w AS first_id,
+			first_value(substring(number from '^[0-9]+')) OVER w AS first_base
+		FROM purchase_order WHERE internal_notes=$1 WINDOW w AS (ORDER BY id)) q`, "Created from BOM of "+rootPN)
+	if want := "true/true true/true false/false"; got != want {
+		t.Errorf("same group/base as the first quote = %q, want %q", got, want)
+	}
+	for _, p := range []struct {
+		name            string
+		id, preferred   int
+		links, inReport string
+	}{{"A", a, 1001, "1001:∅ 1002:∅", ""}, {"B", b, 0, "1001:∅ 1002:∅", bPN}, {"C", c, 0, "", cPN}, {"D", d, 0, "1002:∅", dPN}} {
+		if got := partLinks(t, h, p.id); got != p.links {
+			t.Errorf("%s links = %q, want %q", p.name, got, p.links)
+		}
+		if got := defaultSupplier(t, h, p.id); got != p.preferred {
+			t.Errorf("%s preferred supplier = %d, want %d", p.name, got, p.preferred)
+		}
+		if p.inReport != "" && strings.Contains(rec.Body.String(), p.inReport) != (p.name == "C") {
+			t.Errorf("%s reported as not ordered = %t, want %t", p.name, p.name != "C", p.name == "C")
+		}
+	}
+}
+
+// TestIntegration_RFQ_BOMConfirm_Refuses (#667): one bad section refuses the whole form.
+func TestIntegration_RFQ_BOMConfirm_Refuses(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, rootPN := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", 1001)
+	b, _ := f.part("B", "BUY", nil)
+	f.link(root, a, b)
+	sa, sb := strconv.Itoa(a), strconv.Itoa(b)
+
+	for _, c := range []struct {
+		name string
+		edit func(url.Values)
+		want string
+	}{
+		{"unknown company", func(v url.Values) { v["sup_x"] = []string{"2147483000"} }, "Company id 2147483000 is not a supplier"},
+		{"not a supplier", func(v url.Values) { v["sup_x"] = []string{"1004"} }, "Company id 1004 is not a supplier"},
+		{"not a number", func(v url.Values) { v["sup_x"] = []string{"abc"} }, "Unknown supplier"},
+		{"supplier twice", func(v url.Values) { v["sup_x"] = []string{"1002", "1002"} }, "A supplier is on a section twice"},
+		{"no supplier", func(v url.Values) { delete(v, "sup_x") }, "A section has no supplier"},
+		{"part twice", func(v url.Values) {
+			v["pid"], v["qty"], v["sec"] = append(v["pid"], sb), append(v["qty"], "1"), append(v["sec"], "1001")
+		}, "A part is listed twice"},
+		{"missing section field", func(v url.Values) { v["sec"] = v["sec"][:1] }, "Incomplete RFQ form"},
+		{"nothing assigned", func(v url.Values) { v["sec"] = []string{"", ""} }, "No RFQs to create"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := url.Values{"n": {"1"}, "pid": {sa, sb}, "qty": {"1", "1"}, "sec": {"1001", "x"}, "sup_1001": {"1001"}, "sup_x": {"1002"}}
+			c.edit(v)
+			rec := confirmRFQs(t, f, root, rootPN, v)
+			if !strings.Contains(rec.Body.String(), c.want) {
+				t.Errorf("response lacks %q", c.want)
+			}
+			if got := bomQuotes(t, h, rootPN); got != "" {
+				t.Errorf("quotes = %q, want none", got)
+			}
+		})
+	}
+}
+
+// TestIntegration_RFQ_BOMConfirm_UnflaggedPreferred (#667): a part's preferred supplier can be asked
+// to quote even when its company isn't flagged as a supplier.
+func TestIntegration_RFQ_BOMConfirm_UnflaggedPreferred(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, rootPN := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", 1004)
+	f.link(root, a)
+	confirmRFQs(t, f, root, rootPN, url.Values{"n": {"1"}, "pid": {strconv.Itoa(a)}, "qty": {"1"}, "sec": {"1004"}, "sup_1004": {"1004"}})
+	if got, want := bomQuotes(t, h, rootPN), fmt.Sprintf("1004:R1:%d", a); got != want {
+		t.Errorf("quotes = %q, want %q", got, want)
+	}
+}
+
+// TestIntegration_PartCreateRFQs_NothingToOrderReason (#667): the preview says why nothing can be
+// ordered, and doesn't claim so when parts only lack a preferred supplier.
+func TestIntegration_PartCreateRFQs_NothingToOrderReason(t *testing.T) {
+	h := liveHandler(t)
+	const stock, category = "stock covers the need", "no BOM part is in a Purchased category"
+	for _, c := range []struct {
+		name, category string
+		stock          float64
+		want           string // "" = no such message
+	}{{"in stock", "BUY", 100, stock}, {"not purchased", "OPS", 0, category}, {"no preferred supplier", "BUY", 0, ""}} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newRFQBOM(t, h)
+			root, _ := f.part("ROOT", "ASM", nil)
+			a, _ := f.part("A", c.category, nil)
+			f.link(root, a)
+			if _, err := h.execContext(context.Background(), `UPDATE part SET stock_on_hand=$2 WHERE id=$1`, a, c.stock); err != nil {
+				t.Fatal(err)
+			}
+			body := previewRFQs(t, h, root)
+			if got := strings.Contains(body, "Nothing to order"); got != (c.want != "") {
+				t.Errorf("says nothing to order = %t, want %t", got, c.want != "")
+			}
+			for _, reason := range []string{stock, category} {
+				if got := strings.Contains(body, reason); got != (reason == c.want) {
+					t.Errorf("says %q = %t, want %t", reason, got, reason == c.want)
+				}
+			}
+		})
+	}
+}
+
+// TestIntegration_PartCreateRFQs_AssignControls (#667): a BOM whose parts all lack a preferred
+// supplier can still be ordered from the preview.
+func TestIntegration_PartCreateRFQs_AssignControls(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, _ := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", nil)
+	f.link(root, a)
+	body := previewRFQs(t, h, root)
+	for _, want := range []string{"data-rfq-assign-btn", fmt.Sprintf(`name="pid" value="%d"`, a), `name="sec" value=""`, ">Create RFQs</button>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("preview lacks %q", want)
+		}
 	}
 }
 

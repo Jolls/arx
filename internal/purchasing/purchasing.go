@@ -377,6 +377,12 @@ func (s *Service) LinkRFQParts(ctx context.Context, poID int) error {
 	return s.q.LinkRFQParts(ctx, poID)
 }
 
+// SetPreferredFromPO makes PO poID's supplier the preferred one of the parts on its lines that have
+// none.
+func (s *Service) SetPreferredFromPO(ctx context.Context, poID int) error {
+	return s.q.SetPreferredFromPO(ctx, poID)
+}
+
 // UpdatePOLines overwrites the lines, by ID, with the fields InsertPOLines writes; a line on another
 // PO is left alone.
 func (s *Service) UpdatePOLines(ctx context.Context, poID int, lines []POLine) error {

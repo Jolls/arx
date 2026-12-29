@@ -92,6 +92,12 @@
         <span class="vr"></span>
         <form method="POST" action="/rfq/{{.PO.Number}}/convert" class="d-inline" data-confirm="Create a PO from this quote and close out the RFQ?">
             <button type="submit" class="btn btn-sm btn-success">Convert to PO</button>
+            {{if .NeedsPreferred}}
+            <div class="form-check form-check-inline ms-2 mb-0">
+                <input class="form-check-input" type="checkbox" name="make_preferred" value="1" id="make-preferred" checked>
+                <label class="form-check-label small" for="make-preferred">Make this supplier preferred for parts that have none</label>
+            </div>
+            {{end}}
         </form>
         <form method="POST" action="/po/{{.PO.Number}}/status" class="d-inline" data-confirm="Decline this RFQ?">
             <input type="hidden" name="target" value="cancelled">

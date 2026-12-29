@@ -298,6 +298,87 @@ func TestIntegration_RFQ_ConvertBaseInUse(t *testing.T) {
 	}
 }
 
+// preferredQuote seeds a one-quote RFQ on the fixture company with a line for P1, one for P2 and a
+// freeform one. P1 has no preferred supplier and P2 prefers Acme (1001); neither is linked to the
+// company. It returns the quote number and the PO number it converts to.
+func preferredQuote(t *testing.T, h *Handler, f poFixture) (num, base string) {
+	t.Helper()
+	rfqNoFolder(h, t)
+	ctx := context.Background()
+	base = strings.TrimSuffix(f.Full, "-f") + "-p"
+	num = base + "R1"
+	id := seedRFQPO(t, h, f, num, "rfq", 0)
+	seedRFQLine(t, h, id, 1, f.P1, 1, 2, nil)
+	seedRFQLine(t, h, id, 2, f.P2, 1, 2, nil)
+	seedRFQLine(t, h, id, 3, nil, 1, 2, nil)
+	if _, err := h.execContext(ctx, `UPDATE part SET default_supplier_id = CASE WHEN id=$1 THEN 1001 END WHERE id IN ($1,$2)`, f.P2, f.P1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.execContext(ctx, `DELETE FROM supplier_part WHERE part_id IN ($1,$2)`, f.P1, f.P2); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		smokeExec(ctx, h, `DELETE FROM po_line WHERE po_id IN (SELECT id FROM purchase_order WHERE number=$1)`, base)
+		smokeExec(ctx, h, `DELETE FROM purchase_order_history WHERE po_id IN (SELECT id FROM purchase_order WHERE number=$1)`, base)
+		smokeExec(ctx, h, `DELETE FROM purchase_order WHERE number=$1`, base)
+		smokeExec(ctx, h, `DELETE FROM supplier_part WHERE part_id IN ($1,$2)`, f.P1, f.P2)
+	})
+	return num, base
+}
+
+// TestIntegration_RFQ_ConvertKeepsPreferred: a plain convert changes no part's preferred supplier.
+func TestIntegration_RFQ_ConvertKeepsPreferred(t *testing.T) {
+	h, f := lifecycleSetup(t)
+	num, base := preferredQuote(t, h, f)
+	rec := httptest.NewRecorder()
+	h.RFQConvert(rec, withPath(postForm("/rfq/x/convert", url.Values{}), "id", num))
+	assert302To(t, "RFQConvert", rec, "/po/"+base)
+	if d1, d2 := defaultSupplier(t, h, f.P1), defaultSupplier(t, h, f.P2); d1 != 0 || d2 != 1001 {
+		t.Errorf("preferred suppliers = %d, %d, want none, 1001", d1, d2)
+	}
+}
+
+// TestIntegration_RFQ_ConvertMakesPreferred (#667): on request, a convert makes the supplier the
+// preferred one of the quote's parts that have none, and links it to the parts.
+func TestIntegration_RFQ_ConvertMakesPreferred(t *testing.T) {
+	h, f := lifecycleSetup(t)
+	num, base := preferredQuote(t, h, f)
+	rec := httptest.NewRecorder()
+	h.RFQConvert(rec, withPath(postForm("/rfq/x/convert", url.Values{"make_preferred": {"1"}}), "id", num))
+	assert302To(t, "RFQConvert", rec, "/po/"+base)
+	if d1, d2 := defaultSupplier(t, h, f.P1), defaultSupplier(t, h, f.P2); d1 != f.Co || d2 != 1001 {
+		t.Errorf("preferred suppliers = %d, %d, want %d, 1001", d1, d2, f.Co)
+	}
+	if got, want := partLinks(t, h, f.P1), fmt.Sprintf("%d:∅", f.Co); got != want {
+		t.Errorf("P1 links = %q, want %q", got, want)
+	}
+}
+
+// TestIntegration_RFQ_ConvertPreferredCheckbox (#667): the RFQ and comparison pages offer to set the
+// preferred supplier only while a part on the quote has none.
+func TestIntegration_RFQ_ConvertPreferredCheckbox(t *testing.T) {
+	h, f := lifecycleSetup(t)
+	num, _ := preferredQuote(t, h, f)
+	group := rfqStr(t, h, `SELECT rfq_group_id::text FROM purchase_order WHERE number=$1`, num)
+	check := func(want bool) {
+		t.Helper()
+		detail, compare := httptest.NewRecorder(), httptest.NewRecorder()
+		h.PODetail(detail, withPath(getReq("/po/x"), "id", num))
+		h.RFQCompare(compare, withGroupParam(getReq("/rfq/x/compare"), group))
+		for page, rec := range map[string]*httptest.ResponseRecorder{"RFQ page": detail, "comparison": compare} {
+			assertStatus(t, page, rec, 200)
+			if got := strings.Contains(rec.Body.String(), `name="make_preferred" value="1"`); got != want {
+				t.Errorf("%s has the checkbox = %t, want %t", page, got, want)
+			}
+		}
+	}
+	check(true)
+	if _, err := h.execContext(context.Background(), `UPDATE part SET default_supplier_id=1001 WHERE id=$1`, f.P1); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
+
 func TestIntegration_RFQ_BOMConfirmCreatesQuotes(t *testing.T) {
 	h, f := lifecycleSetup(t)
 	ctx := context.Background()
@@ -336,7 +417,8 @@ func TestIntegration_RFQ_BOMConfirmCreatesQuotes(t *testing.T) {
 	}
 
 	req := withID(postForm("/part/x/create-rfqs", url.Values{
-		"n": {"2"}, "pid": {strconv.Itoa(f.P1), strconv.Itoa(f.P2)}, "qty": {"7", "2"},
+		"n": {"2"}, "pid": {strconv.Itoa(f.P2), strconv.Itoa(f.P1)}, "qty": {"2", "7"},
+		"sec": {"1001", strconv.Itoa(f.Co)}, "sup_1001": {"1001"}, "sup_" + strconv.Itoa(f.Co): {strconv.Itoa(f.Co)},
 	}), rootID)
 	actor := h.actorName(req)
 	rec := httptest.NewRecorder()

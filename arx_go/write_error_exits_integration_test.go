@@ -90,6 +90,8 @@ func TestIntegration_WriteHandlerErrorExits(t *testing.T) {
 			{"GetPOState", "Error checking PO number"}, {"CopyPOForConversion", "Error creating PO"}, {"CopyPOLines", "Error copying line items"},
 			{"CreatePOStatusEvent", "Error recording PO creation"}, {"ListOpenRFQSiblings", "Error finding sibling quotes"},
 			{"DeclineRFQQuote", "Error declining quote"}}},
+		{"RFQConvertPreferred", h.RFQConvert, url.Values{"make_preferred": {"1"}}, []string{"id", base + "xR1"}, true, []exit{
+			{"LinkRFQParts", "Error linking supplier to parts"}, {"SetPreferredFromPO", "Error setting preferred supplier"}}},
 		{"CreateRecord", h.CreateRecord, url.Values{}, []string{"id", strconv.Itoa(formID)}, false, []exit{
 			{"BEGIN", "commit error"}, {"LockSerialAllocation", "serial lock error"}, {"NextFormSerial", "serial number error"},
 			{"InsertRecord", "insert error"}, {"InsertResults", "materialize error"}}},

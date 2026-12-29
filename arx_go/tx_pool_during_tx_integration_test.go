@@ -251,6 +251,7 @@ func TestIntegration_PoolDuringTx_PartCreateRFQsConfirm(t *testing.T) {
 	defer cancel()
 	req := withID(postForm("/part/x/create-rfqs", url.Values{
 		"n": {"1"}, "pid": {strconv.Itoa(f.P1)}, "qty": {"1"},
+		"sec": {strconv.Itoa(f.Co)}, "sup_" + strconv.Itoa(f.Co): {strconv.Itoa(f.Co)},
 	}).WithContext(reqCtx), rootID)
 	rec := httptest.NewRecorder()
 	start := time.Now()

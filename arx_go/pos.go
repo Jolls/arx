@@ -452,6 +452,7 @@ func (h *Handler) PODetail(w http.ResponseWriter, r *http.Request) {
 		"CanSend":            purchasing.ApprovalAllowsSend(po.ApprovalStatus),
 		"BulkOrderDelimiter": bulkOrderDelimiter,
 		"BulkOrderPNSource":  bulkOrderPNSource,
+		"NeedsPreferred":     slices.ContainsFunc(items, func(l purchasing.POLine) bool { return l.NeedsPreferred }),
 	}
 	if r.URL.Query().Get("suggest_links") == "1" {
 		if links := h.fetchSuggestLinks(r, num); len(links) > 0 {
@@ -640,7 +641,8 @@ func (h *Handler) POCreate(w http.ResponseWriter, r *http.Request) {
 		po.Status, po.RfqGroupID = "rfq", intPtrOrNil(rfqGroup)
 	}
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
-		return stepErr(purchasing.New(tx).CreatePOWithLines(r.Context(), po, newPOLines(r.Form), h.actorName(r)))
+		_, err := purchasing.New(tx).CreatePOWithLines(r.Context(), po, newPOLines(r.Form), h.actorName(r))
+		return stepErr(err)
 	}); err != nil {
 		h.failPage(w, r, err, "Error saving PO")
 		return
@@ -1584,12 +1586,13 @@ type rfqRow struct {
 
 // rfqSupplier is one quote (one PO) in the group — a column in the grid.
 type rfqSupplier struct {
-	Number       string
-	SupplierName string
-	SupplierID   *int
-	Status       string
-	TotalCost    decimal.Decimal
-	Best         bool // lowest non-zero total in the group
+	Number         string
+	SupplierName   string
+	SupplierID     *int
+	Status         string
+	TotalCost      decimal.Decimal
+	Best           bool // lowest non-zero total in the group
+	NeedsPreferred bool // a part on this quote has no preferred supplier
 }
 
 // buildRFQGrid turns the flat (quote, line) rows into the comparison grid: one
@@ -1612,6 +1615,9 @@ func buildRFQGrid(lines []purchasing.RFQGroupLine) (suppliers []rfqSupplier, row
 		}
 		if ln.PolID == nil {
 			continue // quote with no lines yet
+		}
+		if ln.NeedsPreferred {
+			suppliers[col].NeedsPreferred = true
 		}
 		key := ln.PartNumber
 		if key == "" {
@@ -1828,6 +1834,17 @@ func (h *Handler) RFQConvert(w http.ResponseWriter, r *http.Request) {
 		// Close out the awarded quote (retained for the record).
 		if err := pur.CreatePOStatusEventNote(r.Context(), poID, &rfq, "closed", "Awarded — converted to PO #"+base, actor); err != nil {
 			return serverErr("Error recording award", err)
+		}
+
+		// #667: optionally make the awarded supplier preferred for the quote's parts that have none.
+		// The link is added first: an RFQ saved before #666 may lack it.
+		if fv(r, "make_preferred") == "1" {
+			if err := pur.LinkRFQParts(r.Context(), poID); err != nil {
+				return serverErr("Error linking supplier to parts", err)
+			}
+			if err := pur.SetPreferredFromPO(r.Context(), poID); err != nil {
+				return serverErr("Error setting preferred supplier", err)
+			}
 		}
 
 		// Decline the other quotes in the group (retained, not deleted).
