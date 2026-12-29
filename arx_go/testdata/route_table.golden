@@ -148,6 +148,7 @@ POST /part/{id}/mfg-parts/{mid}
 POST /part/{id}/mfg-parts/{mid}/delete
 GET /part/{id}/suppliers
 POST /part/{id}/suppliers
+POST /part/{id}/suppliers/preferred
 GET /part/{id}/suppliers/{spID}/edit
 POST /part/{id}/suppliers/{spID}
 POST /part/{id}/suppliers/{spID}/delete

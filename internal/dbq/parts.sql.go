@@ -327,7 +327,15 @@ func (q *Queries) DeletePartCategory(ctx context.Context, code string) error {
 }
 
 const deleteSupplierPart = `-- name: DeleteSupplierPart :exec
-DELETE FROM supplier_part WHERE id = $1 AND part_id = $2
+WITH old AS (
+  DELETE FROM supplier_part WHERE supplier_part.id = $1 AND supplier_part.part_id = $2
+  RETURNING id, part_id, supplier_id
+)
+UPDATE part p SET default_supplier_id = NULL
+FROM old
+WHERE p.id = old.part_id AND p.default_supplier_id = old.supplier_id
+  AND NOT EXISTS (SELECT 1 FROM supplier_part sp WHERE sp.part_id = old.part_id AND sp.supplier_id = old.supplier_id AND sp.id <> old.id)
+  AND NOT EXISTS (SELECT 1 FROM price pr WHERE pr.part_id = old.part_id AND pr.supplier_id = old.supplier_id AND pr.is_active)
 `
 
 type DeleteSupplierPartParams struct {
@@ -335,6 +343,7 @@ type DeleteSupplierPartParams struct {
 	PartID int
 }
 
+// Also clears the part's preferred supplier if it was this one and has no other link or active price.
 func (q *Queries) DeleteSupplierPart(ctx context.Context, arg DeleteSupplierPartParams) error {
 	_, err := q.db.ExecContext(ctx, deleteSupplierPart, arg.ID, arg.PartID)
 	return err
@@ -839,12 +848,19 @@ func (q *Queries) InsertBOMLines(ctx context.Context, arg InsertBOMLinesParams) 
 }
 
 const linkSupplierPN = `-- name: LinkSupplierPN :exec
+WITH existing AS (
+  SELECT id, COALESCE(supplier_part.supplier_pn, '') AS pn FROM supplier_part
+  WHERE part_id = $1::int AND supplier_id = $2::int
+), filled AS (
+  UPDATE supplier_part SET supplier_pn = $3::text
+  WHERE id = (SELECT MIN(id) FROM existing WHERE pn = '')
+    AND NOT EXISTS (SELECT 1 FROM existing WHERE pn = $3::text)
+  RETURNING id
+)
 INSERT INTO supplier_part (part_id, supplier_id, supplier_pn)
 SELECT $1::int, $2::int, $3::text
-WHERE NOT EXISTS (
-  SELECT 1 FROM supplier_part
-  WHERE part_id = $1::int AND supplier_id = $2::int AND supplier_pn = $3::text
-)
+WHERE NOT EXISTS (SELECT 1 FROM filled)
+  AND NOT EXISTS (SELECT 1 FROM existing WHERE pn = $3::text)
 `
 
 type LinkSupplierPNParams struct {
@@ -853,7 +869,8 @@ type LinkSupplierPNParams struct {
 	SupplierPn string
 }
 
-// Links a supplier part number unless that exact link already exists.
+// Links a supplier part number unless that exact link already exists. A link of the pair without a
+// part number (an RFQ adds those) gets this one instead of a second link.
 func (q *Queries) LinkSupplierPN(ctx context.Context, arg LinkSupplierPNParams) error {
 	_, err := q.db.ExecContext(ctx, linkSupplierPN, arg.PartID, arg.SupplierID, arg.SupplierPn)
 	return err
@@ -1872,7 +1889,8 @@ SELECT sp.id, sp.supplier_id, sp.part_id, sp.preference, COALESCE(sp.supplier_pn
        COALESCE(sp.supplier_desc, '') AS supplier_desc, COALESCE(sp.lead_time, '') AS lead_time,
        sp.min_increment, sp.uom_id, c.name AS supplier_name,
        COALESCE(pu.abbreviation, bu.abbreviation, '') AS purchase_unit_abbr,
-       (sp.uom_id IS NOT NULL)::boolean AS purchase_unit_is_explicit
+       (sp.uom_id IS NOT NULL)::boolean AS purchase_unit_is_explicit,
+       COALESCE(sp.supplier_id = p.default_supplier_id, FALSE)::boolean AS is_preferred
 FROM supplier_part sp
 JOIN company c  ON sp.supplier_id = c.id
 LEFT JOIN uom pu ON sp.uom_id   = pu.uom_id
@@ -1895,6 +1913,7 @@ type ListSupplierPartsRow struct {
 	SupplierName           string
 	PurchaseUnitAbbr       string
 	PurchaseUnitIsExplicit bool
+	IsPreferred            bool
 }
 
 func (q *Queries) ListSupplierParts(ctx context.Context, partID int) ([]ListSupplierPartsRow, error) {
@@ -1919,6 +1938,7 @@ func (q *Queries) ListSupplierParts(ctx context.Context, partID int) ([]ListSupp
 			&i.SupplierName,
 			&i.PurchaseUnitAbbr,
 			&i.PurchaseUnitIsExplicit,
+			&i.IsPreferred,
 		); err != nil {
 			return nil, err
 		}
@@ -2252,35 +2272,46 @@ func (q *Queries) UpdatePart(ctx context.Context, arg UpdatePartParams) error {
 }
 
 const updateSupplierPart = `-- name: UpdateSupplierPart :exec
-UPDATE supplier_part SET supplier_id = $1, preference = $2,
-  supplier_pn = $3::text, supplier_desc = $4::text,
-  lead_time = $5::text, min_increment = $6, uom_id = $7
-WHERE id = $8 AND part_id = $9
+WITH old AS (
+  SELECT id, part_id, supplier_id FROM supplier_part WHERE supplier_part.id = $2 AND supplier_part.part_id = $3
+), changed AS (
+  UPDATE supplier_part SET supplier_id = $1::int, preference = $4,
+    supplier_pn = $5::text, supplier_desc = $6::text,
+    lead_time = $7::text, min_increment = $8, uom_id = $9
+  WHERE supplier_part.id = $2 AND supplier_part.part_id = $3
+)
+UPDATE part p SET default_supplier_id = $1::int
+FROM old
+WHERE p.id = old.part_id AND p.default_supplier_id = old.supplier_id AND old.supplier_id <> $1::int
+  AND NOT EXISTS (SELECT 1 FROM supplier_part sp WHERE sp.part_id = old.part_id AND sp.supplier_id = old.supplier_id AND sp.id <> old.id)
+  AND NOT EXISTS (SELECT 1 FROM price pr WHERE pr.part_id = old.part_id AND pr.supplier_id = old.supplier_id AND pr.is_active)
 `
 
 type UpdateSupplierPartParams struct {
 	SupplierID   int
+	ID           int
+	PartID       int
 	Preference   *int
 	SupplierPn   string
 	SupplierDesc string
 	LeadTime     string
 	MinIncrement *decimal.Decimal
 	UomID        *int
-	ID           int
-	PartID       int
 }
 
+// A link moved off the part's preferred supplier takes the preference along, unless that supplier
+// still has another link or an active price for the part.
 func (q *Queries) UpdateSupplierPart(ctx context.Context, arg UpdateSupplierPartParams) error {
 	_, err := q.db.ExecContext(ctx, updateSupplierPart,
 		arg.SupplierID,
+		arg.ID,
+		arg.PartID,
 		arg.Preference,
 		arg.SupplierPn,
 		arg.SupplierDesc,
 		arg.LeadTime,
 		arg.MinIncrement,
 		arg.UomID,
-		arg.ID,
-		arg.PartID,
 	)
 	return err
 }

@@ -12,7 +12,7 @@ import (
 
 // CreatePOWithLines writes a new PO: its header (CreatePO's fields), the creation status event, its
 // lines and its total. A PO in status "rfq" also joins RFQ group po.RfqGroupID; nil starts a group
-// named after the PO's own id (#270).
+// named after the PO's own id (#270). An RFQ's supplier is linked to the parts on its lines too.
 func (s *Service) CreatePOWithLines(ctx context.Context, po PO, lines []POLine, actor string) error {
 	id, err := s.CreatePO(ctx, po)
 	if err != nil {
@@ -32,6 +32,11 @@ func (s *Service) CreatePOWithLines(ctx context.Context, po PO, lines []POLine, 
 	}
 	if err := s.InsertPOLines(ctx, id, lines); err != nil {
 		return fmt.Errorf("adding PO line: %w", err)
+	}
+	if po.Status == "rfq" {
+		if err := s.LinkRFQParts(ctx, id); err != nil {
+			return fmt.Errorf("linking supplier to parts: %w", err)
+		}
 	}
 	var lineSum decimal.Decimal
 	for _, l := range lines {
@@ -53,8 +58,9 @@ type POEdit struct {
 
 // UpdatePOWithLines writes in to the PO in st: line deletes, updates and inserts, then the header
 // with the total of the remaining lines. An approved or pending PO goes back to not_submitted
-// (#267). Status and is_active are left alone: they change only through ChangeStatus. st must come
-// from LockPOState on the same transaction, so the approval can't go stale (#261).
+// (#267). An RFQ's supplier is linked to the parts on its lines, as in CreatePOWithLines. Status and
+// is_active are left alone: they change only through ChangeStatus. st must come from LockPOState on
+// the same transaction, so the approval can't go stale (#261).
 func (s *Service) UpdatePOWithLines(ctx context.Context, st POState, in POEdit, actor string) error {
 	if err := s.DeletePOLines(ctx, st.ID, in.Delete); err != nil {
 		return fmt.Errorf("deleting PO line: %w", err)
@@ -72,6 +78,12 @@ func (s *Service) UpdatePOWithLines(ctx context.Context, st POState, in POEdit, 
 	}
 	if err := s.UpdatePOHeader(ctx, in.PO.Number, poTotal(lineSum, in.PO), in.PO); err != nil {
 		return fmt.Errorf("saving PO: %w", err)
+	}
+	// After the header, which can change the supplier.
+	if st.Status == "rfq" {
+		if err := s.LinkRFQParts(ctx, st.ID); err != nil {
+			return fmt.Errorf("linking supplier to parts: %w", err)
+		}
 	}
 	if st.ApprovalStatus == "approved" || st.ApprovalStatus == "pending" {
 		if err := s.ResetApproval(ctx, st.ID, "PO edited after "+st.ApprovalStatus, actor); err != nil {

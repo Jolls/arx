@@ -63,7 +63,8 @@ SELECT sp.id, sp.supplier_id, sp.part_id, sp.preference, COALESCE(sp.supplier_pn
        COALESCE(sp.supplier_desc, '') AS supplier_desc, COALESCE(sp.lead_time, '') AS lead_time,
        sp.min_increment, sp.uom_id, c.name AS supplier_name,
        COALESCE(pu.abbreviation, bu.abbreviation, '') AS purchase_unit_abbr,
-       (sp.uom_id IS NOT NULL)::boolean AS purchase_unit_is_explicit
+       (sp.uom_id IS NOT NULL)::boolean AS purchase_unit_is_explicit,
+       COALESCE(sp.supplier_id = p.default_supplier_id, FALSE)::boolean AS is_preferred
 FROM supplier_part sp
 JOIN company c  ON sp.supplier_id = c.id
 LEFT JOIN uom pu ON sp.uom_id   = pu.uom_id
@@ -86,13 +87,33 @@ VALUES (sqlc.arg(supplier_id), sqlc.arg(part_id), sqlc.narg(preference), sqlc.ar
         sqlc.arg(supplier_desc)::text, sqlc.arg(lead_time)::text, sqlc.narg(min_increment), sqlc.narg(uom_id));
 
 -- name: UpdateSupplierPart :exec
-UPDATE supplier_part SET supplier_id = sqlc.arg(supplier_id), preference = sqlc.narg(preference),
-  supplier_pn = sqlc.arg(supplier_pn)::text, supplier_desc = sqlc.arg(supplier_desc)::text,
-  lead_time = sqlc.arg(lead_time)::text, min_increment = sqlc.narg(min_increment), uom_id = sqlc.narg(uom_id)
-WHERE id = sqlc.arg(id) AND part_id = sqlc.arg(part_id);
+-- A link moved off the part's preferred supplier takes the preference along, unless that supplier
+-- still has another link or an active price for the part.
+WITH old AS (
+  SELECT id, part_id, supplier_id FROM supplier_part WHERE supplier_part.id = sqlc.arg(id) AND supplier_part.part_id = sqlc.arg(part_id)
+), changed AS (
+  UPDATE supplier_part SET supplier_id = sqlc.arg(supplier_id)::int, preference = sqlc.narg(preference),
+    supplier_pn = sqlc.arg(supplier_pn)::text, supplier_desc = sqlc.arg(supplier_desc)::text,
+    lead_time = sqlc.arg(lead_time)::text, min_increment = sqlc.narg(min_increment), uom_id = sqlc.narg(uom_id)
+  WHERE supplier_part.id = sqlc.arg(id) AND supplier_part.part_id = sqlc.arg(part_id)
+)
+UPDATE part p SET default_supplier_id = sqlc.arg(supplier_id)::int
+FROM old
+WHERE p.id = old.part_id AND p.default_supplier_id = old.supplier_id AND old.supplier_id <> sqlc.arg(supplier_id)::int
+  AND NOT EXISTS (SELECT 1 FROM supplier_part sp WHERE sp.part_id = old.part_id AND sp.supplier_id = old.supplier_id AND sp.id <> old.id)
+  AND NOT EXISTS (SELECT 1 FROM price pr WHERE pr.part_id = old.part_id AND pr.supplier_id = old.supplier_id AND pr.is_active);
 
 -- name: DeleteSupplierPart :exec
-DELETE FROM supplier_part WHERE id = sqlc.arg(id) AND part_id = sqlc.arg(part_id);
+-- Also clears the part's preferred supplier if it was this one and has no other link or active price.
+WITH old AS (
+  DELETE FROM supplier_part WHERE supplier_part.id = sqlc.arg(id) AND supplier_part.part_id = sqlc.arg(part_id)
+  RETURNING id, part_id, supplier_id
+)
+UPDATE part p SET default_supplier_id = NULL
+FROM old
+WHERE p.id = old.part_id AND p.default_supplier_id = old.supplier_id
+  AND NOT EXISTS (SELECT 1 FROM supplier_part sp WHERE sp.part_id = old.part_id AND sp.supplier_id = old.supplier_id AND sp.id <> old.id)
+  AND NOT EXISTS (SELECT 1 FROM price pr WHERE pr.part_id = old.part_id AND pr.supplier_id = old.supplier_id AND pr.is_active);
 
 -- name: ListActivePrices :many
 SELECT supplier_id, price_ea, price_pack, pack_size, effective_date
@@ -474,13 +495,21 @@ ORDER BY sp.preference
 LIMIT 1;
 
 -- name: LinkSupplierPN :exec
--- Links a supplier part number unless that exact link already exists.
+-- Links a supplier part number unless that exact link already exists. A link of the pair without a
+-- part number (an RFQ adds those) gets this one instead of a second link.
+WITH existing AS (
+  SELECT id, COALESCE(supplier_part.supplier_pn, '') AS pn FROM supplier_part
+  WHERE part_id = sqlc.arg(part_id)::int AND supplier_id = sqlc.arg(supplier_id)::int
+), filled AS (
+  UPDATE supplier_part SET supplier_pn = sqlc.arg(supplier_pn)::text
+  WHERE id = (SELECT MIN(id) FROM existing WHERE pn = '')
+    AND NOT EXISTS (SELECT 1 FROM existing WHERE pn = sqlc.arg(supplier_pn)::text)
+  RETURNING id
+)
 INSERT INTO supplier_part (part_id, supplier_id, supplier_pn)
 SELECT sqlc.arg(part_id)::int, sqlc.arg(supplier_id)::int, sqlc.arg(supplier_pn)::text
-WHERE NOT EXISTS (
-  SELECT 1 FROM supplier_part
-  WHERE part_id = sqlc.arg(part_id)::int AND supplier_id = sqlc.arg(supplier_id)::int AND supplier_pn = sqlc.arg(supplier_pn)::text
-);
+WHERE NOT EXISTS (SELECT 1 FROM filled)
+  AND NOT EXISTS (SELECT 1 FROM existing WHERE pn = sqlc.arg(supplier_pn)::text);
 
 -- name: DeactivatePrices :exec
 UPDATE price SET is_active = FALSE

@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.209] - 2026-12-28
+### Added
+- A part's Suppliers tab marks the preferred supplier and has a "Set preferred" button on the others, so a part can be put on an RFQ without a price
+### Changed
+- Adding a supplier to a part that has no preferred supplier makes it the preferred one
+- Removing a part's preferred supplier from its Suppliers tab, or changing that link to another supplier, updates the preferred supplier too, unless the old one still has an active price
+- Saving an RFQ adds its supplier to the Suppliers tab of every part on it, without changing the preferred supplier
+- Adding a supplier part number suggested after saving a PO or RFQ fills in the part's existing link to that supplier if it has no part number, instead of adding a second link
+
 ## [0.8.208] - 2026-12-23
 ### Changed
 - Lot and unit trace pages take the same number of database round trips however many lots and units are linked ([#657](https://github.com/Jolls/arx/issues/657))

@@ -59,6 +59,8 @@ type SupplierPart struct {
 	// ListSupplierParts only: the link's own unit, else the part's base unit.
 	PurchaseUnitAbbr       string
 	PurchaseUnitIsExplicit bool
+	// ListSupplierParts only: the supplier is the part's preferred one (part.default_supplier_id).
+	IsPreferred bool
 }
 
 // Price is an active price row of a part.
@@ -409,6 +411,7 @@ func (s *Service) ListSupplierParts(ctx context.Context, partID int) ([]Supplier
 			SupplierPN: r.SupplierPn, SupplierDesc: r.SupplierDesc, LeadTime: r.LeadTime,
 			MinIncrement: r.MinIncrement, UnitID: r.UomID, SupplierName: r.SupplierName,
 			PurchaseUnitAbbr: r.PurchaseUnitAbbr, PurchaseUnitIsExplicit: r.PurchaseUnitIsExplicit,
+			IsPreferred: r.IsPreferred,
 		})
 	}
 	return out, nil
@@ -435,7 +438,8 @@ func (s *Service) CreateSupplierPart(ctx context.Context, sp SupplierPart) error
 }
 
 // UpdateSupplierPart rewrites link sp.ID of sp.PartID; a link of another part
-// is left alone without error.
+// is left alone without error. If the part's preferred supplier has no link or
+// active price left after it, the link's new supplier becomes the preferred one.
 func (s *Service) UpdateSupplierPart(ctx context.Context, sp SupplierPart) error {
 	return s.q.UpdateSupplierPart(ctx, dbq.UpdateSupplierPartParams{
 		SupplierID: sp.SupplierID, Preference: sp.Preference,
@@ -444,7 +448,8 @@ func (s *Service) UpdateSupplierPart(ctx context.Context, sp SupplierPart) error
 	})
 }
 
-// DeleteSupplierPart hard-deletes supplier link id of partID.
+// DeleteSupplierPart hard-deletes supplier link id of partID. If that leaves the
+// part's preferred supplier without a link or active price, the part has none.
 func (s *Service) DeleteSupplierPart(ctx context.Context, id, partID int) error {
 	return s.q.DeleteSupplierPart(ctx, dbq.DeleteSupplierPartParams{ID: id, PartID: partID})
 }
@@ -1037,7 +1042,8 @@ func (s *Service) EnsureDefaultSupplier(ctx context.Context, partID, supplierID 
 	return s.q.EnsureDefaultSupplier(ctx, dbq.EnsureDefaultSupplierParams{SupplierID: supplierID, ID: partID})
 }
 
-// LinkSupplierPN links partID to supplierID's part number pn unless that exact link exists.
+// LinkSupplierPN links partID to supplierID's part number pn unless that exact link exists; a link
+// of the pair without a part number gets pn instead of a second link.
 func (s *Service) LinkSupplierPN(ctx context.Context, partID, supplierID int, pn string) error {
 	return s.q.LinkSupplierPN(ctx, dbq.LinkSupplierPNParams{PartID: partID, SupplierID: supplierID, SupplierPn: pn})
 }

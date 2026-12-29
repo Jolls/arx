@@ -227,6 +227,7 @@ func buildRouter(h *Handler) (http.Handler, []registeredRoute) {
 	authed.post("/part/{id}/mfg-parts/{mid}/delete", h.MfgPartDelete)
 	authed.get("/part/{id}/suppliers", h.PartSourcing)
 	authed.post("/part/{id}/suppliers", h.SupplierPartCreate)
+	authed.post("/part/{id}/suppliers/preferred", h.SupplierPartPreferred)
 	authed.get("/part/{id}/suppliers/{spID}/edit", h.SupplierPartEdit)
 	authed.post("/part/{id}/suppliers/{spID}", h.SupplierPartUpdate)
 	authed.post("/part/{id}/suppliers/{spID}/delete", h.SupplierPartDelete)

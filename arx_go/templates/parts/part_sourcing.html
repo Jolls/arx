@@ -86,7 +86,18 @@
             <tbody>
                 {{range .Links}}
                 <tr>
-                    <td><a href="/supplier/{{.SupplierID}}" data-popout-url="/popout/supplier/{{.SupplierID}}">{{.SupplierName}}</a></td>
+                    <td>
+                        <a href="/supplier/{{.SupplierID}}" data-popout-url="/popout/supplier/{{.SupplierID}}">{{.SupplierName}}</a>
+                        {{if .IsPreferred}}
+                        <span class="badge bg-success ms-2" data-bs-toggle="tooltip"
+                              title="The part's default supplier: Create RFQs orders from it, and cost rollup uses its price">Preferred</span>
+                        {{else}}
+                        <form method="post" action="/part/{{$.Part.ID}}/suppliers/preferred" class="d-inline ms-2">
+                            <input type="hidden" name="supplier_id" value="{{.SupplierID}}">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary py-0">Set preferred</button>
+                        </form>
+                        {{end}}
+                    </td>
                     <td class="font-monospace">{{.SupplierPN}}</td>
                     <td>{{.SupplierDesc}}</td>
                     <td>{{supplierPrefLabel .Preference}}</td>
