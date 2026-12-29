@@ -353,6 +353,17 @@ FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb)
 LEFT JOIN part p ON p.id = u.part_id
 ORDER BY u.ord;
 
+-- name: LinkRFQParts :exec
+-- Links the PO's supplier to each part on its lines that has no link to it yet, with the line's
+-- vendor part number if it has one. preference is NULL: the column default, 1, means Primary.
+INSERT INTO supplier_part (part_id, supplier_id, supplier_pn, preference)
+SELECT DISTINCT ON (pol.part_id) pol.part_id, po.supplier_id, NULLIF(pol.vendor_part_number, ''), NULL::int
+FROM po_line pol
+JOIN purchase_order po ON po.id = pol.po_id
+WHERE pol.po_id = sqlc.arg(po_id) AND pol.part_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM supplier_part sp WHERE sp.part_id = pol.part_id AND sp.supplier_id = po.supplier_id)
+ORDER BY pol.part_id, NULLIF(pol.vendor_part_number, '') IS NULL, pol.line_number;
+
 -- name: UpdatePOLines :exec
 UPDATE po_line l SET line_number = u.line_number, part_number_snapshot = u.part_number,
   revision_snapshot = COALESCE(NULLIF(u.revision, ''), p.revision, ''), description = u.description,

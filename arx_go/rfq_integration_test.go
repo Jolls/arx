@@ -700,3 +700,60 @@ func TestIntegration_RFQConvert_RejectsWhenBaseNumberTaken(t *testing.T) {
 		t.Errorf("expected \"already in use\" rejection, got: %s", rec.Body.String())
 	}
 }
+
+// TestIntegration_RFQ_CreateLinksSupplier: creating an RFQ links its supplier to the parts on it
+// once, keeps existing links, and sets no preferred supplier; a plain PO links nothing. A part
+// number added later fills in the RFQ's link instead of adding a second one.
+func TestIntegration_RFQ_CreateLinksSupplier(t *testing.T) {
+	h, f := lifecycleSetup(t) // P1 is linked to Co as SPN-1; P2 has no link
+	links := func() string {
+		return rfqStr(t, h, `SELECT COALESCE(string_agg(part_id || ':' || COALESCE(supplier_pn,'∅') || ':' || COALESCE(preference::text,'∅'), ',' ORDER BY part_id, id),'')
+			FROM supplier_part WHERE supplier_id=$1`, f.Co)
+	}
+	form := func(rfq string) url.Values {
+		v := url.Values{"rfq": {rfq}, "supplier_id": {strconv.Itoa(f.Co)}}
+		for i, partID := range []string{strconv.Itoa(f.P1), strconv.Itoa(f.P2), strconv.Itoa(f.P2), ""} {
+			k := fmt.Sprintf("new_pol[%d]", i)
+			v.Set(k+"[POLItem]", strconv.Itoa(i+1))
+			v.Set(k+"[POLDesc]", "x")
+			v.Set(k+"[POLQty]", "1")
+			v.Set(k+"[POLPNID]", partID)
+		}
+		return v
+	}
+
+	before := links()
+	createPO(t, h, "", form("0"))
+	if got := links(); got != before {
+		t.Errorf("plain PO: links = %s, want %s", got, before)
+	}
+	want := fmt.Sprintf("%d:SPN-1:1,%d:∅:∅", f.P1, f.P2)
+	var rfqNumber string
+	for i := range 2 {
+		rfqNumber, _ = createPO(t, h, "", form("1"))
+		if got := links(); got != want {
+			t.Errorf("RFQ %d: links = %s, want %s", i+1, got, want)
+		}
+	}
+	if d1, d2 := defaultSupplier(t, h, f.P1), defaultSupplier(t, h, f.P2); d1 != 0 || d2 != 0 {
+		t.Errorf("preferred suppliers = %d, %d, want none", d1, d2)
+	}
+
+	// Editing the RFQ links the parts on lines added there.
+	smokeExec(context.Background(), h, `DELETE FROM supplier_part WHERE part_id=$1`, f.P2)
+	rec := httptest.NewRecorder()
+	h.POUpdate(rec, withPath(postForm("/po/x", form("1")), "id", rfqNumber))
+	assert302(t, "POUpdate", rec)
+	if got := links(); got != want {
+		t.Errorf("after editing the RFQ: links = %s, want %s", got, want)
+	}
+
+	for _, pn := range []string{"NEW", "NEW", "NEW2"} {
+		if err := h.parts().LinkSupplierPN(context.Background(), f.P2, f.Co, pn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := links(), fmt.Sprintf("%d:SPN-1:1,%d:NEW:∅,%d:NEW2:1", f.P1, f.P2, f.P2); got != want {
+		t.Errorf("after adding part numbers: links = %s, want %s", got, want)
+	}
+}

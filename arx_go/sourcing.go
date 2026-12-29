@@ -112,7 +112,8 @@ func (h *Handler) renderSourcing(w http.ResponseWriter, r *http.Request, opts so
 
 // ── SupplierPartCreate — POST /part/{id}/suppliers ───────────────────────────
 
-// SupplierPartCreate adds a supplier link. When the Add Supplier form was
+// SupplierPartCreate adds a supplier link, and makes its supplier the preferred
+// one if the part has none yet. When the Add Supplier form was
 // filled via the DigiKey lookup (issue #27), the optional dk_* fields carry
 // prices/datasheet/photo/manufacturer data the user chose to import; those
 // are written in the same transaction as the supplier link so a failure
@@ -125,7 +126,10 @@ func (h *Handler) SupplierPartCreate(w http.ResponseWriter, r *http.Request) {
 	h.saveSupplierPart(w, r, p, "adding",
 		func(ctx context.Context, svc *parts.Service, sp *parts.SupplierPart) error {
 			sp.PartID = p.ID
-			return svc.CreateSupplierPart(ctx, *sp)
+			if err := svc.CreateSupplierPart(ctx, *sp); err != nil {
+				return err
+			}
+			return svc.EnsureDefaultSupplier(ctx, p.ID, sp.SupplierID)
 		},
 		func(msg string) {
 			h.renderSourcing(w, r, sourcingOpts{Draft: supplierPartFromForm(r), Err: msg})
@@ -401,6 +405,12 @@ func (h *Handler) SupplierPartDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/suppliers", p.ID), http.StatusFound)
+}
+
+// ── SupplierPartPreferred — POST /part/{id}/suppliers/preferred ──────────────
+
+func (h *Handler) SupplierPartPreferred(w http.ResponseWriter, r *http.Request) {
+	h.setPreferredSupplier(w, r, "suppliers")
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────

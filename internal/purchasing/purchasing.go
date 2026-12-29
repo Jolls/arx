@@ -371,6 +371,12 @@ func (s *Service) InsertPOLines(ctx context.Context, poID int, lines []POLine) e
 	return s.q.InsertPOLines(ctx, dbq.InsertPOLinesParams{PoID: poID, Rows: arg})
 }
 
+// LinkRFQParts links RFQ poID's supplier to the parts on its lines that have no link to it yet. The
+// parts' preferred suppliers are left alone.
+func (s *Service) LinkRFQParts(ctx context.Context, poID int) error {
+	return s.q.LinkRFQParts(ctx, poID)
+}
+
 // UpdatePOLines overwrites the lines, by ID, with the fields InsertPOLines writes; a line on another
 // PO is left alone.
 func (s *Service) UpdatePOLines(ctx context.Context, poID int, lines []POLine) error {

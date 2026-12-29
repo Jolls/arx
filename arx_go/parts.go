@@ -1669,7 +1669,14 @@ func (h *Handler) ensureDefaultSupplier(ctx context.Context, partID, supplierID 
 // PricePreferred — POST /part/{id}/pricing/preferred. Sets the preferred supplier
 // used for cost rollup (the multi-supplier review case from migration #484).
 func (h *Handler) PricePreferred(w http.ResponseWriter, r *http.Request) {
-	p, ok := h.partForWrite(w, r, "pricing")
+	h.setPreferredSupplier(w, r, "pricing")
+}
+
+// setPreferredSupplier is the shared body of PricePreferred and
+// SupplierPartPreferred: it sets the part's preferred supplier from the form's
+// supplier_id and returns to detailTab, whose path is the tab's own key.
+func (h *Handler) setPreferredSupplier(w http.ResponseWriter, r *http.Request, detailTab string) {
+	p, ok := h.partForWrite(w, r, detailTab)
 	if !ok {
 		return
 	}
@@ -1682,7 +1689,7 @@ func (h *Handler) PricePreferred(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, h.userErr("Error setting preferred supplier", err))
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/part/%d/pricing", p.ID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/part/%d/%s", p.ID, detailTab), http.StatusSeeOther)
 }
 
 func (h *Handler) PriceCreate(w http.ResponseWriter, r *http.Request) {

@@ -531,6 +531,10 @@ func seedRFQQuote(t *testing.T, h *Handler, ctx context.Context, supplierID, gro
 	).Scan(&id); err != nil {
 		t.Fatalf("look up created RFQ quote id: %v", err)
 	}
+	// The quote links its supplier to part 3001 if it had no link; seeded links have a part number.
+	t.Cleanup(func() {
+		smokeExec(ctx, h, "DELETE FROM supplier_part WHERE part_id=3001 AND supplier_id=$1 AND supplier_pn IS NULL AND preference IS NULL", supplierID)
+	})
 	return id, number
 }
 

@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"arx/internal/docfiles"
+	"arx/internal/parts"
 )
 
 // seedSupplierPart creates a supplier_part row via SupplierPartCreate and
@@ -27,6 +28,11 @@ import (
 // is captured via MAX(id) for the part, same as seedMfgPart.
 func seedSupplierPart(t *testing.T, h *Handler, ctx context.Context, partID, supplierID int) (int, func()) {
 	t.Helper()
+	// Creating the link sets the part's preferred supplier if it had none; cleanup restores it.
+	var prevDefault *int
+	if err := h.queryRowContext(ctx, `SELECT default_supplier_id FROM part WHERE id=$1`, partID).Scan(&prevDefault); err != nil {
+		t.Fatalf("seedSupplierPart: read default supplier: %v", err)
+	}
 	rec := httptest.NewRecorder()
 	h.SupplierPartCreate(rec, withID(postForm(fmt.Sprintf("/part/%d/suppliers", partID), url.Values{
 		"supplier_id":   {strconv.Itoa(supplierID)},
@@ -45,6 +51,7 @@ func seedSupplierPart(t *testing.T, h *Handler, ctx context.Context, partID, sup
 		t.Fatalf("seedSupplierPart: capture new id: %v", err)
 	}
 	return spID, func() {
+		smokeExec(ctx, h, "UPDATE part SET default_supplier_id=$1 WHERE id=$2", prevDefault, partID)
 		smokeExec(ctx, h, "DELETE FROM supplier_part WHERE id=$1", spID)
 	}
 }
@@ -827,4 +834,97 @@ func TestIntegration_SourcingRenders(t *testing.T) {
 			t.Errorf("Location = %q", loc)
 		}
 	})
+}
+
+// TestIntegration_SupplierPartPreferred: the first supplier added to a part becomes its preferred
+// one, later ones don't, and the Suppliers tab's button switches it.
+func TestIntegration_SupplierPartPreferred(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	partID, pc := seedPart(t, h, ctx, "BUY")
+	defer pc()
+	first, sc1 := seedSupplier(t, h, ctx)
+	defer sc1()
+	second, sc2 := seedSupplier(t, h, ctx)
+	defer sc2()
+	defer deleteSourcingRows(ctx, h, partID)
+
+	for _, id := range []int{first, second} {
+		assert302(t, "SupplierPartCreate", createSupplierPart(h, partID, url.Values{"supplier_id": {strconv.Itoa(id)}}))
+		if got := defaultSupplier(t, h, partID); got != first {
+			t.Fatalf("after adding %d: preferred = %d, want the first supplier %d", id, got, first)
+		}
+	}
+
+	// checkPage wants the badge on preferred and the button on other.
+	checkPage := func(preferred, other int) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.PartSourcing(rec, withID(httptest.NewRequest(http.MethodGet, "/x", nil), partID))
+		body := rec.Body.String()
+		button := func(id int) string { return fmt.Sprintf(`name="supplier_id" value="%d"`, id) }
+		if strings.Count(body, ">Preferred</span>") != 1 || strings.Contains(body, button(preferred)) || !strings.Contains(body, button(other)) {
+			t.Errorf("want the Preferred badge on %d and the button on %d", preferred, other)
+		}
+	}
+	checkPage(first, second)
+
+	rec := httptest.NewRecorder()
+	h.SupplierPartPreferred(rec, withID(postForm("/x", url.Values{"supplier_id": {strconv.Itoa(second)}}), partID))
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != fmt.Sprintf("/part/%d/suppliers", partID) {
+		t.Fatalf("SupplierPartPreferred: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if got := defaultSupplier(t, h, partID); got != second {
+		t.Errorf("preferred = %d, want %d", got, second)
+	}
+	checkPage(second, first)
+
+	// Changing the preferred link's supplier moves the preference; a non-preferred one doesn't.
+	third, sc3 := seedSupplier(t, h, ctx)
+	defer sc3()
+	defer deleteSourcingRows(ctx, h, partID) // before sc3 (FK order)
+	linkID := func(supplierID int) (id int) {
+		t.Helper()
+		if err := h.queryRowContext(ctx, `SELECT id FROM supplier_part WHERE part_id=$1 AND supplier_id=$2`, partID, supplierID).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	svc := h.parts()
+	check := func(step string, want int) {
+		t.Helper()
+		if got := defaultSupplier(t, h, partID); got != want {
+			t.Errorf("%s: preferred = %d, want %d", step, got, want)
+		}
+	}
+	move := func(from, to int) {
+		t.Helper()
+		if err := svc.UpdateSupplierPart(ctx, parts.SupplierPart{ID: linkID(from), PartID: partID, SupplierID: to}); err != nil {
+			t.Fatal(err)
+		}
+		linkID(to)
+	}
+	move(first, third)
+	check("moved the other link", second)
+	move(second, first)
+	check("moved the preferred link", first)
+
+	// Deleting: kept while an active price remains, else cleared.
+	remove := func(supplierID int) {
+		t.Helper()
+		if err := svc.DeleteSupplierPart(ctx, linkID(supplierID), partID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove(third)
+	check("deleted the other link", first)
+	if err := svc.CreatePrice(ctx, partID, first, nil, nil, nil, "2026-01-01"); err != nil {
+		t.Fatal(err)
+	}
+	remove(first)
+	check("deleted the preferred link, price left", first)
+	smokeExec(ctx, h, `DELETE FROM price WHERE part_id=$1`, partID)
+	assert302(t, "SupplierPartCreate", createSupplierPart(h, partID, url.Values{"supplier_id": {strconv.Itoa(first)}}))
+	remove(first)
+	check("deleted the preferred link", 0)
 }

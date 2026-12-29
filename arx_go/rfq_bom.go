@@ -293,7 +293,8 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 }
 
 // insertBOMRFQ inserts one RFQ (status 'rfq', its own sequence number, group =
-// itself) for supplier group g, with its lines and status-history row.
+// itself) for supplier group g, with its lines and status-history row, and links
+// the supplier to the parts on it.
 func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup, lines []rfqLine, root parts.Part, po purchasing.PO) (string, error) {
 	ctx := r.Context()
 	// #432: pur/contactsSvc are tx-backed so these reads don't need a second pool
@@ -347,5 +348,8 @@ func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, g rfqSupplierGroup
 		poLines[i] = purchasing.POLine{LineNumber: i + 1, PartNumberSnapshot: l.Part.PartNumber,
 			RevisionSnapshot: l.Part.Revision, Description: l.Part.Description, Qty: l.Qty, PartID: &l.Part.ID}
 	}
-	return number, pur.InsertPOLines(ctx, poID, poLines)
+	if err := pur.InsertPOLines(ctx, poID, poLines); err != nil {
+		return "", err
+	}
+	return number, pur.LinkRFQParts(ctx, poID)
 }

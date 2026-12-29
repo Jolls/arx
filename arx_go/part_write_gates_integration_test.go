@@ -56,6 +56,7 @@ var partGateRows = []partGateRow{
 	{"MfgPartDelete", func(h *Handler) http.HandlerFunc { return h.MfgPartDelete }, "mfg-parts", true, "mid"},
 	{"MfgPartEdit", func(h *Handler) http.HandlerFunc { return h.MfgPartEdit }, "mfg-parts", false, "mid"},
 	{"SupplierPartCreate", func(h *Handler) http.HandlerFunc { return h.SupplierPartCreate }, "suppliers", true, ""},
+	{"SupplierPartPreferred", func(h *Handler) http.HandlerFunc { return h.SupplierPartPreferred }, "suppliers", true, ""},
 	{"SupplierPartUpdate", func(h *Handler) http.HandlerFunc { return h.SupplierPartUpdate }, "suppliers", true, "spID"},
 	{"SupplierPartDelete", func(h *Handler) http.HandlerFunc { return h.SupplierPartDelete }, "suppliers", true, "spID"},
 	{"SupplierPartEdit", func(h *Handler) http.HandlerFunc { return h.SupplierPartEdit }, "suppliers", false, "spID"},
