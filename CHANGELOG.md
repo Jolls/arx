@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.214] - 2026-12-30
+### Changed
+- Welded, glued and bonded assemblies are `MFG`: clearer built-in `ASM` and `MFG` descriptions and README chart. Migration `20261230130000_676_part_category_joined.sql` updates the two descriptions unless you edited them ([#676](https://github.com/Jolls/arx/issues/676))
+- "Parts Missing Attachments" also lists `MFG` parts ([#676](https://github.com/Jolls/arx/issues/676))
+
 ## [0.8.213] - 2026-12-30
 ### Added
 - Two built-in part categories: `CAT` / "Catalog Item" for what customers order, and `FIXT` / "Fixture" for tools and fixtures built in-house, which is also in the "Parts Missing Attachments" list. Needs migration `20261230120000_673_part_category_cat_fixt.sql`: close Arx everywhere, run it, then start the new version ([#673](https://github.com/Jolls/arx/issues/673))

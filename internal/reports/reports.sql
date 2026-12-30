@@ -165,7 +165,7 @@ END;
 -- name: ListPartsNoAttachments :many
 SELECT part_number, description, COALESCE(category, '') AS category
 FROM part p
-WHERE is_active = TRUE AND category IN ('BUY','FAB','ASM','DWG','FIXT')
+WHERE is_active = TRUE AND category IN ('BUY','FAB','ASM','MFG','DWG','FIXT')
   AND NOT EXISTS (SELECT 1 FROM part_attachment f WHERE f.part_id = p.id AND f.is_active)
 ORDER BY part_number ASC;
 
