@@ -352,6 +352,7 @@ erDiagram
     part_category {
         varchar code                  PK
         varchar label
+        varchar description
         bit     is_purchased
         bit     is_bom_visible        "plus orders/pricing/mfg_parts/suppliers/inventory tab flags"
         int     sort_order

@@ -8,6 +8,7 @@ DROP TABLE IF EXISTS part_category CASCADE;
 CREATE TABLE part_category (
   code                 VARCHAR(10)  NOT NULL PRIMARY KEY,   -- = part.category (FK_part_category)
   label                VARCHAR(255) NOT NULL DEFAULT '',
+  description          VARCHAR(255) NOT NULL DEFAULT '',     -- shown on the part form and header bar (#671)
   is_purchased         BOOLEAN      NOT NULL DEFAULT FALSE,  -- bought, not built: "Create RFQs" orders it (#99)
   is_bom_visible       BOOLEAN      NOT NULL DEFAULT FALSE,  -- the flags below show/hide part detail tabs
   is_orders_visible    BOOLEAN      NOT NULL DEFAULT FALSE,

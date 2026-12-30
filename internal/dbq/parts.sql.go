@@ -1341,7 +1341,7 @@ func (q *Queries) ListMfgParts(ctx context.Context, partID int) ([]ListMfgPartsR
 }
 
 const listPartCategories = `-- name: ListPartCategories :many
-SELECT code, label, is_purchased, is_bom_visible, is_orders_visible, is_pricing_visible,
+SELECT code, label, description, is_purchased, is_bom_visible, is_orders_visible, is_pricing_visible,
        is_mfg_parts_visible, is_suppliers_visible, is_inventory_visible
 FROM part_category
 ORDER BY sort_order, code
@@ -1350,6 +1350,7 @@ ORDER BY sort_order, code
 type ListPartCategoriesRow struct {
 	Code               string
 	Label              string
+	Description        string
 	IsPurchased        bool
 	IsBomVisible       bool
 	IsOrdersVisible    bool
@@ -1371,6 +1372,7 @@ func (q *Queries) ListPartCategories(ctx context.Context) ([]ListPartCategoriesR
 		if err := rows.Scan(
 			&i.Code,
 			&i.Label,
+			&i.Description,
 			&i.IsPurchased,
 			&i.IsBomVisible,
 			&i.IsOrdersVisible,
@@ -2317,12 +2319,12 @@ func (q *Queries) UpdateSupplierPart(ctx context.Context, arg UpdateSupplierPart
 }
 
 const upsertPartCategory = `-- name: UpsertPartCategory :exec
-INSERT INTO part_category (code, label, is_purchased, is_bom_visible, is_orders_visible, is_pricing_visible,
+INSERT INTO part_category (code, label, description, is_purchased, is_bom_visible, is_orders_visible, is_pricing_visible,
                            is_mfg_parts_visible, is_suppliers_visible, is_inventory_visible, sort_order)
-VALUES ($1, $2, $3, $4,
-        $5, $6, $7,
-        $8, $9, $10)
-ON CONFLICT (code) DO UPDATE SET label=EXCLUDED.label, is_purchased=EXCLUDED.is_purchased,
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7, $8,
+        $9, $10, $11)
+ON CONFLICT (code) DO UPDATE SET label=EXCLUDED.label, description=EXCLUDED.description, is_purchased=EXCLUDED.is_purchased,
   is_bom_visible=EXCLUDED.is_bom_visible, is_orders_visible=EXCLUDED.is_orders_visible,
   is_pricing_visible=EXCLUDED.is_pricing_visible, is_mfg_parts_visible=EXCLUDED.is_mfg_parts_visible,
   is_suppliers_visible=EXCLUDED.is_suppliers_visible, is_inventory_visible=EXCLUDED.is_inventory_visible,
@@ -2332,6 +2334,7 @@ ON CONFLICT (code) DO UPDATE SET label=EXCLUDED.label, is_purchased=EXCLUDED.is_
 type UpsertPartCategoryParams struct {
 	Code               string
 	Label              string
+	Description        string
 	IsPurchased        bool
 	IsBomVisible       bool
 	IsOrdersVisible    bool
@@ -2346,6 +2349,7 @@ func (q *Queries) UpsertPartCategory(ctx context.Context, arg UpsertPartCategory
 	_, err := q.db.ExecContext(ctx, upsertPartCategory,
 		arg.Code,
 		arg.Label,
+		arg.Description,
 		arg.IsPurchased,
 		arg.IsBomVisible,
 		arg.IsOrdersVisible,

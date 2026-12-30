@@ -231,18 +231,19 @@ END $$;
     -- ============================================================
     -- part_category / attachment_category (#194): mirror models.DefaultCategories() and the
     -- former app_config attachment list. Before part, which FKs part_category.
-    INSERT INTO part_category (code, label, is_purchased, is_bom_visible, is_orders_visible, is_pricing_visible,
+    INSERT INTO part_category (code, label, description, is_purchased, is_bom_visible, is_orders_visible, is_pricing_visible,
                                is_mfg_parts_visible, is_suppliers_visible, is_inventory_visible, sort_order, created_at, updated_at) VALUES
-        ('ASM', 'Assembly', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 0, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('BUY', 'Purchased', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 1, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('DWG', 'Drawing', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 2, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('DOC', 'Document', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 3, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('FORM', 'Test Form', FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE, 4, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('MFG', 'Manufactured', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 5, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('OPS', 'Operation / Labor', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 6, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('RAW', 'Raw Material', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 7, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('SVC', 'Service', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,FALSE, 8, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('TOOL', 'Tooling', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,FALSE, 9, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z');
+        ('ASM', 'Assembly', 'Built in-house by putting together the parts on its BOM.', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 0, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('BUY', 'Purchased', 'Off-the-shelf part bought from a vendor''s or manufacturer''s catalog and kept in stock.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 1, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('FAB', 'Custom Fabricated', 'Part made to our drawing by an outside shop, such as a machine shop, and bought finished.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 2, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('DWG', 'Drawing', 'Drawing tracked under its own part number, such as a wiring diagram. Not bought or stocked.', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 3, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('DOC', 'Document', 'Document, such as a procedure or specification, tracked under its own part number. Not bought or stocked.', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 4, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('FORM', 'Test Form', 'Test or inspection form used to create test records.', FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE, 5, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('MFG', 'Manufactured', 'Part we make in-house from the material on its BOM.', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 6, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('OPS', 'Operation / Labor', 'Labor or a process step added to a BOM so its cost is included. The part''s cost is the hourly rate.', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 7, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('RAW', 'Raw Material', 'Material bought in bulk, such as sheet, bar or wire, and used to make other parts.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 8, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('SVC', 'Service', 'Outside work bought from a vendor, such as plating or calibration. Not stocked.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,FALSE, 9, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('TOOL', 'Tooling', 'Tool, fixture or mold that is bought to make parts but does not go into them. Not stocked.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,FALSE, 10, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z');
     INSERT INTO attachment_category (display_name, sort_order, created_at, updated_at) VALUES
         ('Vendor Link', 0, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
         ('Drawing', 1, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),

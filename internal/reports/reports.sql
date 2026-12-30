@@ -165,14 +165,14 @@ END;
 -- name: ListPartsNoAttachments :many
 SELECT part_number, description, COALESCE(category, '') AS category
 FROM part p
-WHERE is_active = TRUE AND category IN ('BUY','ASM','DWG')
+WHERE is_active = TRUE AND category IN ('BUY','FAB','ASM','DWG')
   AND NOT EXISTS (SELECT 1 FROM part_attachment f WHERE f.part_id = p.id AND f.is_active)
 ORDER BY part_number ASC;
 
 -- name: ListPartsMissingDefaultSupplier :many
 SELECT part_number, description, COALESCE(category, '') AS category
 FROM part
-WHERE is_active = TRUE AND category = 'BUY' AND default_supplier_id IS NULL
+WHERE is_active = TRUE AND category IN ('BUY','FAB') AND default_supplier_id IS NULL
 ORDER BY part_number ASC;
 
 -- name: ListPartsStaleRollup :many

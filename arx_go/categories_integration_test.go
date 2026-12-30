@@ -64,6 +64,7 @@ func categoryFormValues(cats []parts.Category) url.Values {
 		n := strconv.Itoa(i)
 		vals.Set("code_"+n, c.Code)
 		vals.Set("label_"+n, c.Label)
+		vals.Set("description_"+n, c.Description)
 		vals.Set("purchased_"+n, flag(c.Purchased))
 		vals.Set("bom_"+n, flag(c.BOM))
 		vals.Set("orders_"+n, flag(c.Orders))
@@ -104,7 +105,7 @@ func defaultCategoriesWithout(code string) []parts.Category {
 func readPersistedCategories(t *testing.T, h *Handler) []parts.Category {
 	t.Helper()
 	rows, err := h.queryContext(context.Background(),
-		`SELECT code, label, is_purchased, is_bom_visible, is_orders_visible, is_pricing_visible,
+		`SELECT code, label, description, is_purchased, is_bom_visible, is_orders_visible, is_pricing_visible,
 		        is_mfg_parts_visible, is_suppliers_visible, is_inventory_visible
 		 FROM part_category ORDER BY sort_order, code`)
 	if err != nil {
@@ -114,7 +115,7 @@ func readPersistedCategories(t *testing.T, h *Handler) []parts.Category {
 	cats := []parts.Category{}
 	for rows.Next() {
 		var c parts.Category
-		if err := rows.Scan(&c.Code, &c.Label, &c.Purchased, &c.BOM, &c.Orders, &c.Pricing,
+		if err := rows.Scan(&c.Code, &c.Label, &c.Description, &c.Purchased, &c.BOM, &c.Orders, &c.Pricing,
 			&c.MfgParts, &c.Suppliers, &c.Inventory); err != nil {
 			t.Fatal(err)
 		}
@@ -147,6 +148,29 @@ func TestIntegration_SettingsCategoriesSave_PersistsRows(t *testing.T) {
 	h.loadPartCategories(context.Background())
 	if got := h.st().partCategories; !reflect.DeepEqual(got, want) {
 		t.Errorf("cold loadPartCategories = %+v, want %+v", got, want)
+	}
+}
+
+// TestIntegration_SettingsCategoriesSave_PersistsDescription: a posted description is
+// trimmed and stored, reaches the cache, and can be blanked again (#671).
+func TestIntegration_SettingsCategoriesSave_PersistsDescription(t *testing.T) {
+	h := liveHandler(t)
+	withRestoredPartCategories(t, h)
+
+	for _, c := range []struct{ posted, want string }{{"  Some text  ", "Some text"}, {"", ""}} {
+		rec := httptest.NewRecorder()
+		h.SettingsCategoriesSave(rec, postCategoriesSave(withExtraCategory("ZZD", "Desc", map[string]string{"description": c.posted})))
+		assert302(t, "SettingsCategoriesSave", rec)
+		var got string
+		if err := h.queryRowContext(context.Background(), `SELECT description FROM part_category WHERE code='ZZD'`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Errorf("posted %q: stored description = %q, want %q", c.posted, got, c.want)
+		}
+		if tip, want := parts.CategoryTooltip(h.st().partCategories, "ZZD"), strings.TrimSuffix("Desc — "+c.want, " — "); tip != want {
+			t.Errorf("posted %q: cached tooltip = %q, want %q", c.posted, tip, want)
+		}
 	}
 }
 
@@ -217,6 +241,43 @@ func TestIntegration_SettingsCategoriesSave_RejectsEmpty(t *testing.T) {
 	if got := readPersistedCategories(t, h); !reflect.DeepEqual(got, parts.DefaultCategories()) {
 		t.Errorf("part_category changed on rejected save: %+v", got)
 	}
+}
+
+// TestIntegration_SettingsCategoriesSave_RefusesAfterFailedRead: when part_category could not be
+// read, the form holds the built-in defaults, so the save is refused and the stored rows are kept
+// and reloaded (#671).
+func TestIntegration_SettingsCategoriesSave_RefusesAfterFailedRead(t *testing.T) {
+	h := liveHandler(t)
+	withRestoredPartCategories(t, h)
+	ctx := context.Background()
+	want := append(parts.DefaultCategories(), parts.Category{Code: "ZZK", Label: "Keep"})
+	want[0].Label = "Shop Assembly"
+	if err := h.savePartCategories(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	h.loadPartCategories(cancelled)
+	if s := h.st(); !s.partCategoriesUnread || !reflect.DeepEqual(s.partCategories, parts.DefaultCategories()) {
+		t.Fatalf("after a failed read: unread = %v, categories = %+v", s.partCategoriesUnread, s.partCategories)
+	}
+
+	form := categoryFormValues(parts.DefaultCategories())
+	rec := httptest.NewRecorder()
+	h.SettingsCategoriesSave(rec, postCategoriesSave(form))
+	if !strings.Contains(rec.Body.String(), "Nothing was saved: the form was showing the built-in part categories.") {
+		t.Errorf("status %d, want the refusal message", rec.Code)
+	}
+	if got := readPersistedCategories(t, h); !reflect.DeepEqual(got, want) {
+		t.Errorf("stored categories changed: %+v", got)
+	}
+	if s := h.st(); s.partCategoriesUnread || !reflect.DeepEqual(s.partCategories, want) {
+		t.Errorf("not reloaded: unread = %v, categories = %+v", s.partCategoriesUnread, s.partCategories)
+	}
+	rec = httptest.NewRecorder()
+	h.SettingsCategoriesSave(rec, postCategoriesSave(categoryFormValues(want)))
+	assert302(t, "save after the reload", rec)
 }
 
 // TestIntegration_SettingsCategoriesSave_ReordersAndUpdatesExisting: saving the

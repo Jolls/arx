@@ -26,6 +26,8 @@ type CategoryTabs struct {
 type Category struct {
 	Code  string `json:"code"`
 	Label string `json:"label"`
+	// Description says what the category is for (#671); "" = none.
+	Description string `json:"description"`
 	// Purchased marks parts bought from a vendor: "Create RFQs" (#99) orders
 	// them rather than exploding their BOM. Absent in older saved JSON = false.
 	Purchased bool `json:"purchased"`
@@ -45,16 +47,17 @@ func DefaultCategories() []Category {
 	svc := proc                                                                                                     // purchased but not stocked (service, tooling)
 	svc.Inventory = false
 	return []Category{
-		{"ASM", "Assembly", false, built},
-		{"BUY", "Purchased", true, proc},
-		{"DWG", "Drawing", false, CategoryTabs{}},
-		{"DOC", "Document", false, CategoryTabs{}},
-		{"FORM", "Test Form", false, CategoryTabs{BOM: true}},
-		{"MFG", "Manufactured", false, built},
-		{"OPS", "Operation / Labor", false, CategoryTabs{}},
-		{"RAW", "Raw Material", true, proc},
-		{"SVC", "Service", true, svc},
-		{"TOOL", "Tooling", true, svc},
+		{"ASM", "Assembly", "Built in-house by putting together the parts on its BOM.", false, built},
+		{"BUY", "Purchased", "Off-the-shelf part bought from a vendor's or manufacturer's catalog and kept in stock.", true, proc},
+		{"FAB", "Custom Fabricated", "Part made to our drawing by an outside shop, such as a machine shop, and bought finished.", true, proc},
+		{"DWG", "Drawing", "Drawing tracked under its own part number, such as a wiring diagram. Not bought or stocked.", false, CategoryTabs{}},
+		{"DOC", "Document", "Document, such as a procedure or specification, tracked under its own part number. Not bought or stocked.", false, CategoryTabs{}},
+		{"FORM", "Test Form", "Test or inspection form used to create test records.", false, CategoryTabs{BOM: true}},
+		{"MFG", "Manufactured", "Part we make in-house from the material on its BOM.", false, built},
+		{"OPS", "Operation / Labor", "Labor or a process step added to a BOM so its cost is included. The part's cost is the hourly rate.", false, CategoryTabs{}},
+		{"RAW", "Raw Material", "Material bought in bulk, such as sheet, bar or wire, and used to make other parts.", true, proc},
+		{"SVC", "Service", "Outside work bought from a vendor, such as plating or calibration. Not stocked.", true, svc},
+		{"TOOL", "Tooling", "Tool, fixture or mold that is bought to make parts but does not go into them. Not stocked.", true, svc},
 	}
 }
 
@@ -67,6 +70,20 @@ func TabsForCategory(cats []Category, code string) CategoryTabs {
 		}
 	}
 	return DefaultCategoryTabs
+}
+
+// CategoryTooltip is the header bar's text for code: "Label — Description", the label alone when the
+// description is blank, "" when code isn't in cats.
+func CategoryTooltip(cats []Category, code string) string {
+	for _, c := range cats {
+		if c.Code == code {
+			if c.Label != "" && c.Description != "" {
+				return c.Label + " — " + c.Description
+			}
+			return c.Label + c.Description
+		}
+	}
+	return ""
 }
 
 // BaseNumberConfig configures how the next-available "base number" is

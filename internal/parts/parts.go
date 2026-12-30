@@ -174,10 +174,12 @@ type Part struct {
 	PriceEa             decimal.Decimal
 	PriceSupplierName   string
 	UserFields          [10]string // user_field_1..10
-	// Not columns: Tabs is the category's detail-tab visibility (ApplyCategoryTabs in arx_go);
+	// Not columns: Tabs is the category's detail-tab visibility and CategoryTip its label and
+	// description for the header bar (both set by applyCategoryTabs in arx_go);
 	// ThumbnailURL is the resolved URL of the active Thumbnail attachment, "" when none (#56);
 	// PrimaryAtt is the primary attachment when set and it belongs to this part (#514).
 	Tabs         CategoryTabs
+	CategoryTip  string
 	ThumbnailURL string
 	PrimaryAtt   *Attachment
 }
@@ -290,7 +292,7 @@ func (s *Service) ListCategories(ctx context.Context) ([]Category, error) {
 	}
 	cats := make([]Category, 0, len(rows))
 	for _, r := range rows {
-		cats = append(cats, Category{Code: r.Code, Label: r.Label, Purchased: r.IsPurchased, CategoryTabs: CategoryTabs{
+		cats = append(cats, Category{Code: r.Code, Label: r.Label, Description: r.Description, Purchased: r.IsPurchased, CategoryTabs: CategoryTabs{
 			BOM: r.IsBomVisible, Orders: r.IsOrdersVisible, Pricing: r.IsPricingVisible,
 			MfgParts: r.IsMfgPartsVisible, Suppliers: r.IsSuppliersVisible, Inventory: r.IsInventoryVisible,
 		}})
@@ -322,7 +324,7 @@ func (s *Service) SaveCategories(ctx context.Context, cats []Category) error {
 	for i, c := range cats {
 		keep[c.Code] = true
 		if err := s.q.UpsertPartCategory(ctx, dbq.UpsertPartCategoryParams{
-			Code: c.Code, Label: c.Label, IsPurchased: c.Purchased,
+			Code: c.Code, Label: c.Label, Description: c.Description, IsPurchased: c.Purchased,
 			IsBomVisible: c.BOM, IsOrdersVisible: c.Orders, IsPricingVisible: c.Pricing,
 			IsMfgPartsVisible: c.MfgParts, IsSuppliersVisible: c.Suppliers, IsInventoryVisible: c.Inventory,
 			SortOrder: i,

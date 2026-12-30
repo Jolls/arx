@@ -16,15 +16,16 @@ import (
 // render path stays DB-free, falling back to the built-in defaults when no DB
 // is connected or the read fails. Safe to call when db is nil.
 func (h *Handler) loadPartCategories(ctx context.Context) {
-	cats := parts.DefaultCategories()
+	cats, unread := parts.DefaultCategories(), false
 	if h.database() != nil {
 		if rows, err := h.fetchPartCategories(ctx); err != nil {
 			log.Printf("warning: could not load part categories: %v", err)
+			unread = true
 		} else {
 			cats = rows
 		}
 	}
-	h.updateFromDB(ctx, func(s *runtimeState) { s.partCategories = cats })
+	h.updateFromDB(ctx, func(s *runtimeState) { s.partCategories, s.partCategoriesUnread = cats, unread })
 }
 
 // fetchPartCategories reads part_category in editor order (#194).
@@ -53,14 +54,17 @@ func (h *Handler) savePartCategories(ctx context.Context, cats []parts.Category)
 }
 
 // applyCategoryTabs resolves p.Category against the configured categories and
-// sets p.Tabs, which the part_detail_tabs partial uses to show/hide detail tabs.
+// sets p.Tabs, which the part_detail_tabs partial uses to show/hide detail tabs,
+// and p.CategoryTip, the header bar's category tooltip.
 func (h *Handler) applyCategoryTabs(p *parts.Part) {
-	p.Tabs = parts.TabsForCategory(h.st().partCategories, p.Category)
+	cats := h.st().partCategories
+	p.Tabs = parts.TabsForCategory(cats, p.Category)
+	p.CategoryTip = parts.CategoryTooltip(cats, p.Category)
 }
 
 // SettingsCategoriesSave persists the part-category editor table to the
 // part_category table (#194). Rows are submitted indexed (code_i, label_i,
-// bom_i, ...) with cat_count rows; rows with an empty or repeated code are
+// description_i, bom_i, ...) with cat_count rows; rows with an empty or repeated code are
 // dropped. Removing a code that parts still use is refused.
 func (h *Handler) SettingsCategoriesSave(w http.ResponseWriter, r *http.Request) {
 	if h.database() == nil {
@@ -69,6 +73,16 @@ func (h *Handler) SettingsCategoriesSave(w http.ResponseWriter, r *http.Request)
 	}
 	settingsError := func(msg string) {
 		h.render(w, r, "settings/settings.html", h.settingsData(r, map[string]any{"Error": msg}))
+	}
+	if h.st().partCategoriesUnread {
+		// The form showed the built-in defaults; saving them would overwrite the stored rows (#671).
+		h.loadPartCategories(r.Context())
+		if h.st().partCategoriesUnread {
+			settingsError("Nothing was saved: the part categories could not be read from the database. Check that all database migrations have been applied.")
+			return
+		}
+		settingsError("Nothing was saved: the form was showing the built-in part categories. It now shows the ones in the database; make your change again.")
+		return
 	}
 	n, _ := strconv.Atoi(r.FormValue("cat_count"))
 	var cats []parts.Category
@@ -80,9 +94,10 @@ func (h *Handler) SettingsCategoriesSave(w http.ResponseWriter, r *http.Request)
 		}
 		seen[code] = true
 		cats = append(cats, parts.Category{
-			Code:      code,
-			Label:     strings.TrimSpace(r.FormValue("label_" + strconv.Itoa(i))),
-			Purchased: r.FormValue("purchased_"+strconv.Itoa(i)) == "1",
+			Code:        code,
+			Label:       strings.TrimSpace(r.FormValue("label_" + strconv.Itoa(i))),
+			Description: strings.TrimSpace(r.FormValue("description_" + strconv.Itoa(i))),
+			Purchased:   r.FormValue("purchased_"+strconv.Itoa(i)) == "1",
 			CategoryTabs: parts.CategoryTabs{
 				BOM:       r.FormValue("bom_"+strconv.Itoa(i)) == "1",
 				Orders:    r.FormValue("orders_"+strconv.Itoa(i)) == "1",
