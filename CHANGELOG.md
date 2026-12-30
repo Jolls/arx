@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.213] - 2026-12-30
+### Added
+- Two built-in part categories: `CAT` / "Catalog Item" for what customers order, and `FIXT` / "Fixture" for tools and fixtures built in-house, which is also in the "Parts Missing Attachments" list. Needs migration `20261230120000_673_part_category_cat_fixt.sql`: close Arx everywhere, run it, then start the new version ([#673](https://github.com/Jolls/arx/issues/673))
+- README: a chart for choosing a part category and a table of the default settings ([#673](https://github.com/Jolls/arx/issues/673))
+### Changed
+- Clearer built-in descriptions for the `BUY`, `FAB`, `MFG`, `RAW`, `TOOL` and `DOC` categories; the migration leaves descriptions you edited alone ([#673](https://github.com/Jolls/arx/issues/673))
+
 ## [0.8.212] - 2026-12-29
 ### Added
 - Part categories have an optional description, edited in Settings and shown under the part form's Category dropdown and as a tooltip in the part header bar. Needs migration `20261229120000_671_part_category_description_fab.sql`: close Arx everywhere, run it, then start the new version ([#671](https://github.com/Jolls/arx/issues/671))

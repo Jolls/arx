@@ -105,6 +105,14 @@ func TestRollupWalk_RepeatedSubAssembly(t *testing.T) {
 	}
 }
 
+// A BOM line at quantity 0, such as a tool, adds no cost (#673).
+func TestRollupWalk_ZeroQty(t *testing.T) {
+	tree := map[int][]BOMTreeEdge{1: {{ComponentID: 2, Qty: d(2), CurrentCost: d(3)}, {ComponentID: 3, Qty: d(0), CurrentCost: d(1500)}}}
+	if res := rollupWalk(tree, 1, map[int]bool{}, map[int]RollupResult{}); !res.Cost.Equal(d(6)) {
+		t.Errorf("cost = %s, want 6", res.Cost)
+	}
+}
+
 func TestRollupWalk_Cycle(t *testing.T) {
 	for name, tree := range map[string]map[int][]BOMTreeEdge{
 		"two node":   {1: {{ComponentID: 2, Qty: d(1), HasBOM: true}}, 2: {{ComponentID: 1, Qty: d(1), HasBOM: true}}},

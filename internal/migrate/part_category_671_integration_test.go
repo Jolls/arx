@@ -4,11 +4,8 @@ package migrate
 
 import (
 	"os"
-	"reflect"
 	"testing"
 	"testing/fstest"
-
-	"arx/internal/parts"
 )
 
 const migration671 = "20261229120000_671_part_category_description_fab.sql"
@@ -29,8 +26,22 @@ const partCategoryPre671 = `CREATE TABLE part_category (
   updated_at           TIMESTAMPTZ  NOT NULL DEFAULT now()
 )`
 
+// builtInsPre671 are the built-in categories as migration 20260926093727 seeded them.
+const builtInsPre671 = `INSERT INTO part_category (code, label, is_purchased, is_bom_visible, is_orders_visible, is_pricing_visible,
+	is_mfg_parts_visible, is_suppliers_visible, is_inventory_visible, sort_order) VALUES
+	('ASM', 'Assembly', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 0),
+	('BUY', 'Purchased', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 1),
+	('DWG', 'Drawing', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 2),
+	('DOC', 'Document', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 3),
+	('FORM', 'Test Form', FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE, 4),
+	('MFG', 'Manufactured', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 5),
+	('OPS', 'Operation / Labor', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 6),
+	('RAW', 'Raw Material', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 7),
+	('SVC', 'Service', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,FALSE, 8),
+	('TOOL', 'Tooling', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,FALSE, 9)`
+
 // TestIntegration_PartCategoryDescriptionMigration runs the real #671 migration on categories
-// as a shop may have left them.
+// as a shop may have left them. The #673 test covers the built-in ones.
 func TestIntegration_PartCategoryDescriptionMigration(t *testing.T) {
 	body, err := os.ReadFile("../../SQL/migrations/" + migration671)
 	if err != nil {
@@ -58,52 +69,6 @@ func TestIntegration_PartCategoryDescriptionMigration(t *testing.T) {
 		}
 		return v
 	}
-	defaultText := map[string]string{}
-	for _, c := range parts.DefaultCategories() {
-		defaultText[c.Code] = c.Description
-	}
-
-	t.Run("built-in categories end up equal to DefaultCategories", func(t *testing.T) {
-		s := migrated(t, `INSERT INTO part_category (code, label, is_purchased, is_bom_visible, is_orders_visible, is_pricing_visible,
-			is_mfg_parts_visible, is_suppliers_visible, is_inventory_visible, sort_order) VALUES
-			('ASM', 'Assembly', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 0),
-			('BUY', 'Purchased', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 1),
-			('DWG', 'Drawing', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 2),
-			('DOC', 'Document', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 3),
-			('FORM', 'Test Form', FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE, 4),
-			('MFG', 'Manufactured', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 5),
-			('OPS', 'Operation / Labor', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 6),
-			('RAW', 'Raw Material', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 7),
-			('SVC', 'Service', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,FALSE, 8),
-			('TOOL', 'Tooling', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,FALSE, 9)`)
-		check := func(when string) {
-			rows, err := s.db.Query(`SELECT code, label, description, is_purchased, is_bom_visible, is_orders_visible,
-				is_pricing_visible, is_mfg_parts_visible, is_suppliers_visible, is_inventory_visible
-				FROM part_category ORDER BY sort_order, code`)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer rows.Close()
-			var got []parts.Category
-			for rows.Next() {
-				var c parts.Category
-				if err := rows.Scan(&c.Code, &c.Label, &c.Description, &c.Purchased, &c.BOM, &c.Orders,
-					&c.Pricing, &c.MfgParts, &c.Suppliers, &c.Inventory); err != nil {
-					t.Fatal(err)
-				}
-				got = append(got, c)
-			}
-			if err := rows.Err(); err != nil {
-				t.Fatal(err)
-			}
-			if want := parts.DefaultCategories(); !reflect.DeepEqual(got, want) {
-				t.Errorf("%s: categories = %+v, want %+v", when, got, want)
-			}
-		}
-		check("after up")
-		mustExec(t, s.db, string(body))
-		check("after a second run")
-	})
 
 	t.Run("a shop's order, labels and own codes are kept", func(t *testing.T) {
 		s := migrated(t, `INSERT INTO part_category (code, label, sort_order) VALUES
@@ -121,7 +86,8 @@ func TestIntegration_PartCategoryDescriptionMigration(t *testing.T) {
 			one(t, s, "label", "FAB"),
 			one(t, s, "is_purchased OR is_bom_visible OR is_orders_visible OR is_pricing_visible OR is_mfg_parts_visible OR is_suppliers_visible OR is_inventory_visible", "FAB"),
 			one(t, s, "sort_order", "FAB"), one(t, s, "description", "FAB"),
-		}, []string{"Fab Shop", "false", "2", defaultText["FAB"]})
+		}, []string{"Fab Shop", "false", "2",
+			"Part made to our drawing by an outside shop, such as a machine shop, and bought finished."})
 	})
 
 	t.Run("without BUY, FAB goes last", func(t *testing.T) {

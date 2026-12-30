@@ -45,6 +45,71 @@ Cross-cutting: session-based login, local file/folder browsing for attachments, 
 
 ---
 
+## Part categories
+
+Every part has a category, which decides the tabs on its page and what Create RFQs does with it. This chart picks one of the built-in categories:
+
+```mermaid
+flowchart LR
+    phys{{"Is it a<br/>physical item?"}}
+    use{{"What is it for?"}}
+    get{{"Do we buy it<br/>or build it?"}}
+    from{{"How do we<br/>get it?"}}
+    what{{"What is it?"}}
+
+    phys -- Yes --> use
+    phys -- No --> what
+    use -- "Customers order it<br/>by this number" ---> CAT["<b>CAT</b><br/>Catalog Item"]
+    use -- "Finished<br/>tooling" --> get
+    use -- "Goes into something<br/>we build" --> from
+
+    get -- Buy --> TOOL["<b>TOOL</b><br/>Tooling"]
+    get -- Build --> FIXT["<b>FIXT</b><br/>Fixture"]
+
+    from -- "Put together<br/>from our parts" --> ASM["<b>ASM</b><br/>Assembly"]
+    from -- "Made or modified<br/>from our material" --> MFG["<b>MFG</b><br/>Manufactured"]
+    from -- "Made outside to our<br/>drawing, their material" --> FAB["<b>FAB</b><br/>Custom Fabricated"]
+    from -- "Bought as bulk<br/>material or supplies" --> RAW["<b>RAW</b><br/>Raw Material"]
+    from -- "Bought off<br/>the shelf" --> BUY["<b>BUY</b><br/>Purchased"]
+
+    what -- "Work we do" ---> OPS["<b>OPS</b><br/>Operation / Labor"]
+    what -- "Work a vendor<br/>does" ---> SVC["<b>SVC</b><br/>Service"]
+    what -- "Form that records<br/>test results" ---> FORM["<b>FORM</b><br/>Test Form"]
+    what -- "Drawing" ---> DWG["<b>DWG</b><br/>Drawing"]
+    what -- "Other document<br/>or digital file" ---> DOC["<b>DOC</b><br/>Document"]
+
+    classDef make fill:#cfe2ff,stroke:#0a58ca,color:#052c65
+    classDef order fill:#d1e7dd,stroke:#146c43,color:#0a3622
+    classDef other fill:#e2e3e5,stroke:#6c757d,color:#212529
+    class ASM,MFG,FIXT,CAT make
+    class BUY,FAB,RAW,SVC,TOOL order
+    class OPS,FORM,DWG,DOC other
+```
+
+- **Blue** is built from its own BOM. **Green** is bought, so Create RFQs can order it. **Grey** is neither.
+- **Finished tooling** is a tool or fixture that is used to make or test parts but does not go into them. The parts that a fixture is built from follow the "Goes into something we build" path.
+- To list a tool on the BOM of a part it helps make, give it a quantity of 0. It then shows on the BOM but is not ordered or added to the cost.
+
+These are the default settings. They can be changed, and categories added, in Settings → Part Categories.
+
+| Code | Label | Purchased | BOM | Orders | Pricing | Mfg Parts | Suppliers | Inventory |
+|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `CAT` | Catalog Item |  | ✓ |  |  |  |  | ✓ |
+| `ASM` | Assembly |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `BUY` | Purchased | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `FAB` | Custom Fabricated | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `DWG` | Drawing |  |  |  |  |  |  |  |
+| `DOC` | Document |  |  |  |  |  |  |  |
+| `FORM` | Test Form |  | ✓ |  |  |  |  |  |
+| `MFG` | Manufactured |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `OPS` | Operation / Labor |  |  |  |  |  |  |  |
+| `RAW` | Raw Material | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `SVC` | Service | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |
+| `TOOL` | Tooling | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |
+| `FIXT` | Fixture |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+---
+
 ## Build
 
 Requires Go 1.27+ and a PostgreSQL database (TLS required).

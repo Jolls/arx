@@ -30,6 +30,15 @@ func TestPlanRFQLines(t *testing.T) {
 		}
 	})
 
+	// The README tells users to list a tool at quantity 0 so it is shown but not ordered (#673).
+	t.Run("a purchased part at quantity 0 is not ordered", func(t *testing.T) {
+		byID := map[int]rfqPart{2: p(2, "PLATE", "BUY", 0, false), 3: p(3, "TOOL", "BUY", 0, false)}
+		lines, err := planRFQLines(1, d(5), map[int][]bomEdge{1: {edge(2, 1), edge(3, 0)}}, byID, buy)
+		if err != nil || len(lines) != 1 || lines[0].Part.ID != 2 {
+			t.Fatalf("got %v, %v; want only PLATE", lines, err)
+		}
+	})
+
 	t.Run("short part raised to reorder_min", func(t *testing.T) {
 		a := p(2, "A", "BUY", 10, false)
 		a.ReorderMin = dp(30)

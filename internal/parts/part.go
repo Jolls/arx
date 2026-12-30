@@ -47,17 +47,19 @@ func DefaultCategories() []Category {
 	svc := proc                                                                                                     // purchased but not stocked (service, tooling)
 	svc.Inventory = false
 	return []Category{
+		{"CAT", "Catalog Item", "What a customer orders, such as a product or spare part. Its BOM holds the assembly and any packaging.", false, CategoryTabs{BOM: true, Inventory: true}},
 		{"ASM", "Assembly", "Built in-house by putting together the parts on its BOM.", false, built},
-		{"BUY", "Purchased", "Off-the-shelf part bought from a vendor's or manufacturer's catalog and kept in stock.", true, proc},
-		{"FAB", "Custom Fabricated", "Part made to our drawing by an outside shop, such as a machine shop, and bought finished.", true, proc},
+		{"BUY", "Purchased", "Off-the-shelf part bought from a vendor or manufacturer and kept in stock.", true, proc},
+		{"FAB", "Custom Fabricated", "Part made to our drawing by an outside shop, such as a machine shop, from its own material, and bought finished.", true, proc},
 		{"DWG", "Drawing", "Drawing tracked under its own part number, such as a wiring diagram. Not bought or stocked.", false, CategoryTabs{}},
-		{"DOC", "Document", "Document, such as a procedure or specification, tracked under its own part number. Not bought or stocked.", false, CategoryTabs{}},
+		{"DOC", "Document", "Document or digital file, such as a procedure, specification or firmware, tracked under its own part number. Not bought or stocked.", false, CategoryTabs{}},
 		{"FORM", "Test Form", "Test or inspection form used to create test records.", false, CategoryTabs{BOM: true}},
-		{"MFG", "Manufactured", "Part we make in-house from the material on its BOM.", false, built},
+		{"MFG", "Manufactured", "Part made or modified from our own material, which is on its BOM. Includes work a vendor does on material we supply.", false, built},
 		{"OPS", "Operation / Labor", "Labor or a process step added to a BOM so its cost is included. The part's cost is the hourly rate.", false, CategoryTabs{}},
-		{"RAW", "Raw Material", "Material bought in bulk, such as sheet, bar or wire, and used to make other parts.", true, proc},
+		{"RAW", "Raw Material", "Material bought in bulk, such as sheet, bar or wire, and used to make other parts. Includes supplies such as glue and solder.", true, proc},
 		{"SVC", "Service", "Outside work bought from a vendor, such as plating or calibration. Not stocked.", true, svc},
-		{"TOOL", "Tooling", "Tool, fixture or mold that is bought to make parts but does not go into them. Not stocked.", true, svc},
+		{"TOOL", "Tooling", "Finished tool or fixture that is bought to make or test parts but does not go into them. Not stocked.", true, svc},
+		{"FIXT", "Fixture", "Tool or fixture we build in-house to make or test parts. Its BOM lists what it is built from.", false, built},
 	}
 }
 
