@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.215] - 2026-12-30
+### Fixed
+- Accepting a suggested vendor part number after saving a PO makes the PO's supplier the preferred one for parts that have none, as adding a supplier or price does ([#679](https://github.com/Jolls/arx/issues/679))
+
 ## [0.8.214] - 2026-12-30
 ### Changed
 - Welded, glued and bonded assemblies are `MFG`: clearer built-in `ASM` and `MFG` descriptions and README chart. Migration `20261230130000_676_part_category_joined.sql` updates the two descriptions unless you edited them ([#676](https://github.com/Jolls/arx/issues/676))

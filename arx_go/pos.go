@@ -726,6 +726,11 @@ func (h *Handler) POAddSuggestions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	supplierID := r.FormValue("supplier_id")
+	po, err := h.purchasing().GetRFQQuote(r.Context(), num)
+	if err != nil {
+		h.renderError(w, r, h.userErr("Error loading PO", err))
+		return
+	}
 
 	linksCount, _ := strconv.Atoi(r.FormValue("links_count"))
 	for i := range linksCount {
@@ -745,6 +750,10 @@ func (h *Handler) POAddSuggestions(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			h.renderError(w, r, h.userErr("Error adding supplier link", err))
 			return
+		}
+		// A quote, open or not, doesn't choose the supplier; converting it to a PO can (#679).
+		if po.RfqGroupID == nil {
+			h.ensureDefaultSupplier(r.Context(), pid, sid)
 		}
 	}
 
