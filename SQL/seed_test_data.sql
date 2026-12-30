@@ -233,17 +233,19 @@ END $$;
     -- former app_config attachment list. Before part, which FKs part_category.
     INSERT INTO part_category (code, label, description, is_purchased, is_bom_visible, is_orders_visible, is_pricing_visible,
                                is_mfg_parts_visible, is_suppliers_visible, is_inventory_visible, sort_order, created_at, updated_at) VALUES
-        ('ASM', 'Assembly', 'Built in-house by putting together the parts on its BOM.', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 0, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('BUY', 'Purchased', 'Off-the-shelf part bought from a vendor''s or manufacturer''s catalog and kept in stock.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 1, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('FAB', 'Custom Fabricated', 'Part made to our drawing by an outside shop, such as a machine shop, and bought finished.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 2, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('DWG', 'Drawing', 'Drawing tracked under its own part number, such as a wiring diagram. Not bought or stocked.', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 3, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('DOC', 'Document', 'Document, such as a procedure or specification, tracked under its own part number. Not bought or stocked.', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 4, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('FORM', 'Test Form', 'Test or inspection form used to create test records.', FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE, 5, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('MFG', 'Manufactured', 'Part we make in-house from the material on its BOM.', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 6, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('OPS', 'Operation / Labor', 'Labor or a process step added to a BOM so its cost is included. The part''s cost is the hourly rate.', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 7, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('RAW', 'Raw Material', 'Material bought in bulk, such as sheet, bar or wire, and used to make other parts.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 8, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('SVC', 'Service', 'Outside work bought from a vendor, such as plating or calibration. Not stocked.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,FALSE, 9, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
-        ('TOOL', 'Tooling', 'Tool, fixture or mold that is bought to make parts but does not go into them. Not stocked.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,FALSE, 10, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z');
+        ('CAT', 'Catalog Item', 'What a customer orders, such as a product or spare part. Its BOM holds the assembly and any packaging.', FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,TRUE, 0, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('ASM', 'Assembly', 'Built in-house by putting together the parts on its BOM.', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 1, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('BUY', 'Purchased', 'Off-the-shelf part bought from a vendor or manufacturer and kept in stock.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 2, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('FAB', 'Custom Fabricated', 'Part made to our drawing by an outside shop, such as a machine shop, from its own material, and bought finished.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 3, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('DWG', 'Drawing', 'Drawing tracked under its own part number, such as a wiring diagram. Not bought or stocked.', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 4, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('DOC', 'Document', 'Document or digital file, such as a procedure, specification or firmware, tracked under its own part number. Not bought or stocked.', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 5, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('FORM', 'Test Form', 'Test or inspection form used to create test records.', FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE, 6, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('MFG', 'Manufactured', 'Part made or modified from our own material, which is on its BOM. Includes work a vendor does on material we supply.', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 7, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('OPS', 'Operation / Labor', 'Labor or a process step added to a BOM so its cost is included. The part''s cost is the hourly rate.', FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE, 8, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('RAW', 'Raw Material', 'Material bought in bulk, such as sheet, bar or wire, and used to make other parts. Includes supplies such as glue and solder.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,TRUE, 9, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('SVC', 'Service', 'Outside work bought from a vendor, such as plating or calibration. Not stocked.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,FALSE, 10, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('TOOL', 'Tooling', 'Finished tool or fixture that is bought to make or test parts but does not go into them. Not stocked.', TRUE,FALSE,TRUE,TRUE,TRUE,TRUE,FALSE, 11, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
+        ('FIXT', 'Fixture', 'Tool or fixture we build in-house to make or test parts. Its BOM lists what it is built from.', FALSE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE, 12, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z');
     INSERT INTO attachment_category (display_name, sort_order, created_at, updated_at) VALUES
         ('Vendor Link', 0, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
         ('Drawing', 1, '2020-01-01T00:00:00Z','2020-01-01T00:00:00Z'),
@@ -288,7 +290,14 @@ END $$;
         -- Recurring-calibration fixture (#447): a serialized instrument (3015) and the yearly
         -- calibration form (3014 -> form 6003) its units are recorded against.
         (3014, 'FORM-1003','FORM', 'A', 'Torque Wrench Calibration Form', 'A', TRUE, 1,  0,      NULL, NULL, NULL),
-        (3015, 'MFG-1002', 'MFG', 'A', 'Torque Wrench 10-100 Nm (Serialized)',    'A', TRUE, 1,  0,      NULL, NULL, NULL);
+        (3015, 'MFG-1002', 'MFG', 'A', 'Torque Wrench 10-100 Nm (Serialized)',    'A', TRUE, 1,  0,      NULL, NULL, NULL),
+        -- Category examples (#673): a catalog item customers order (3016), a fixture built in-house (3017),
+        -- a part made outside to our drawing (3018), a bought tool (3019) and the kit's packaging (3020).
+        (3016, 'CAT-1001', 'CAT', 'A', 'Flight Controller Spare Kit', 'A', TRUE, 1, 0,      NULL, NULL, NULL),
+        (3017, 'FIXT-1001','FIXT','A', 'Housing Leak Test Fixture',  'A', TRUE, 1,  0,      NULL, NULL, NULL),
+        (3018, 'FAB-1001', 'FAB', 'A', 'Leak Test Base Plate',       'A', TRUE, 1,  48.00,  1002, NULL, NULL),
+        (3019, 'TOOL-1001','TOOL','A', 'Hex Key 2.5 mm',             'A', TRUE, 1,  3.50,   1001, NULL, NULL),
+        (3020, 'BUY-1005', 'BUY', 'A', 'Shipping Box 8x6x4 in',      'A', TRUE, 1,  0.85,   1001, NULL, NULL);
 
     -- Fully populated part so the detail card and edit round-trip show detail/notes/user fields.
     UPDATE part SET
@@ -336,8 +345,13 @@ END $$;
         (3913, 3010, 3012, 4, 1),   -- FORM part's BOM also covers 3012 (#867/#868) — its own BOM (3905/3906)
                                     -- + tracking_mode='lot' (not lot_serial) makes it a NewRecord-selectable,
                                     -- buildable whole-lot/batch part for testing the qty-at-test-time field
-        (3914, 3011, 3005, 1, 1);   -- FORM-1002 (the FT- serial-format form, #450) can test 3005, a serial-tracked
+        (3914, 3011, 3005, 1, 1),   -- FORM-1002 (the FT- serial-format form, #450) can test 3005, a serial-tracked
                                     -- part with existing units → exercises the NewRecord serial picker (#451)
+        (3915, 3016, 3012, 1, 1),   -- catalog item 3016 (#673): the assembly the customer gets
+        (3916, 3016, 3020, 2, 1),   -- + the box it ships in
+        (3917, 3017, 3018, 1, 1),   -- fixture 3017 (#673): base plate made outside
+        (3918, 3017, 3003, 2, 1),   -- + 1x O-ring
+        (3919, 3017, 3019, 3, 0);   -- + the tool used to build it, listed at qty 0 so it is not ordered
 
     -- ============================================================
     -- 8. supplier_part / mfg_part / price

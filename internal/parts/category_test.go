@@ -57,21 +57,23 @@ func TestDefaultCategories(t *testing.T) {
 	}
 }
 
-// TestDefaultCategories_DescriptionsAndFAB pins the built-in codes, their order and their
-// descriptions, and that FAB behaves like BUY (#671).
-func TestDefaultCategories_DescriptionsAndFAB(t *testing.T) {
+// TestDefaultCategories_BuiltIns pins the built-in codes, their order and their descriptions, and
+// the settings of FAB (like BUY, #671), FIXT (like ASM) and CAT (#673).
+func TestDefaultCategories_BuiltIns(t *testing.T) {
 	want := []struct{ code, description string }{
+		{"CAT", "What a customer orders, such as a product or spare part. Its BOM holds the assembly and any packaging."},
 		{"ASM", "Built in-house by putting together the parts on its BOM."},
-		{"BUY", "Off-the-shelf part bought from a vendor's or manufacturer's catalog and kept in stock."},
-		{"FAB", "Part made to our drawing by an outside shop, such as a machine shop, and bought finished."},
+		{"BUY", "Off-the-shelf part bought from a vendor or manufacturer and kept in stock."},
+		{"FAB", "Part made to our drawing by an outside shop, such as a machine shop, from its own material, and bought finished."},
 		{"DWG", "Drawing tracked under its own part number, such as a wiring diagram. Not bought or stocked."},
-		{"DOC", "Document, such as a procedure or specification, tracked under its own part number. Not bought or stocked."},
+		{"DOC", "Document or digital file, such as a procedure, specification or firmware, tracked under its own part number. Not bought or stocked."},
 		{"FORM", "Test or inspection form used to create test records."},
-		{"MFG", "Part we make in-house from the material on its BOM."},
+		{"MFG", "Part made or modified from our own material, which is on its BOM. Includes work a vendor does on material we supply."},
 		{"OPS", "Labor or a process step added to a BOM so its cost is included. The part's cost is the hourly rate."},
-		{"RAW", "Material bought in bulk, such as sheet, bar or wire, and used to make other parts."},
+		{"RAW", "Material bought in bulk, such as sheet, bar or wire, and used to make other parts. Includes supplies such as glue and solder."},
 		{"SVC", "Outside work bought from a vendor, such as plating or calibration. Not stocked."},
-		{"TOOL", "Tool, fixture or mold that is bought to make parts but does not go into them. Not stocked."},
+		{"TOOL", "Finished tool or fixture that is bought to make or test parts but does not go into them. Not stocked."},
+		{"FIXT", "Tool or fixture we build in-house to make or test parts. Its BOM lists what it is built from."},
 	}
 	cats := DefaultCategories()
 	byCode := map[string]Category{}
@@ -92,6 +94,13 @@ func TestDefaultCategories_DescriptionsAndFAB(t *testing.T) {
 	fab, buy := byCode["FAB"], byCode["BUY"]
 	if fab.Label != "Custom Fabricated" || !fab.Purchased || fab.CategoryTabs != buy.CategoryTabs {
 		t.Errorf("FAB = %+v, want Custom Fabricated with BUY's settings %+v", fab, buy)
+	}
+	fixt, asm := byCode["FIXT"], byCode["ASM"]
+	if fixt.Label != "Fixture" || fixt.Purchased || fixt.CategoryTabs != asm.CategoryTabs {
+		t.Errorf("FIXT = %+v, want Fixture with ASM's settings %+v", fixt, asm)
+	}
+	if cat := byCode["CAT"]; cat.Label != "Catalog Item" || cat.Purchased || (cat.CategoryTabs != CategoryTabs{BOM: true, Inventory: true}) {
+		t.Errorf("CAT = %+v, want Catalog Item, not purchased, with only BOM and Inventory", cat)
 	}
 }
 

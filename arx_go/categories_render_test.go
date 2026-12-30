@@ -41,7 +41,7 @@ func TestPartHeaderCategoryTooltip(t *testing.T) {
 	raw := parts.Part{Category: "RAW"}
 	h.applyCategoryTabs(&raw)
 	requireContains(t, "RAW", renderStatusBar(t, raw), `<span data-bs-toggle="tooltip" title="Raw Material — `+
-		`Material bought in bulk, such as sheet, bar or wire, and used to make other parts.">RAW</span>`)
+		`Material bought in bulk, such as sheet, bar or wire, and used to make other parts. Includes supplies such as glue and solder.">RAW</span>`)
 
 	unknown := parts.Part{Category: "ZZZ"}
 	h.applyCategoryTabs(&unknown)

@@ -586,3 +586,16 @@ func TestIntegration_NextBaseNumber_ScansAllParts(t *testing.T) {
 		t.Errorf("PartsNextNumber = %v, want suggestion %q", body, want)
 	}
 }
+
+// TestIntegration_CreateRFQs_FixtureExample: the seeded fixture 3017 orders its FAB plate, not the
+// tool its BOM lists at quantity 0 (#673).
+func TestIntegration_CreateRFQs_FixtureExample(t *testing.T) {
+	h := liveHandler(t)
+	rec := httptest.NewRecorder()
+	h.PartCreateRFQs(rec, withID(httptest.NewRequest("GET", "/part/3017/create-rfqs?n=1", nil), 3017))
+	body := rec.Body.String()
+	if !strings.Contains(body, ">FAB-1001</a>") || strings.Contains(body, "TOOL-1001") {
+		t.Errorf("status %d: lists FAB-1001 = %v, TOOL-1001 = %v; want only FAB-1001", rec.Code,
+			strings.Contains(body, ">FAB-1001</a>"), strings.Contains(body, "TOOL-1001"))
+	}
+}

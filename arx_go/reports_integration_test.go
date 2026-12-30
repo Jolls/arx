@@ -856,6 +856,28 @@ func TestIntegration_DataQuality_IncludesFAB(t *testing.T) {
 	}
 }
 
+// TestIntegration_DataQuality_FIXTNotCAT: a fixture with no attachment is listed, a catalog item
+// is not (#673).
+func TestIntegration_DataQuality_FIXTNotCAT(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	for code, want := range map[string]bool{"FIXT": true, "CAT": false} {
+		id, cl := seedPart(t, h, ctx, code)
+		t.Cleanup(cl)
+		var pn string
+		if err := h.queryRowContext(ctx, `SELECT part_number FROM part WHERE id=$1`, id).Scan(&pn); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := h.reports().PartsNoAttachments(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.ContainsFunc(rows, func(r reports.DataQualityPart) bool { return r.PartNumber == pn }); got != want {
+			t.Errorf("%s part listed = %v, want %v", code, got, want)
+		}
+	}
+}
+
 // TestIntegration_QueryDataQualityParts verifies the three data-quality gap
 // queries against pinned seed part rows (#815).
 func TestIntegration_QueryDataQualityParts(t *testing.T) {
