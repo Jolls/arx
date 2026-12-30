@@ -1,6 +1,9 @@
 package parts
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestTabsForCategory(t *testing.T) {
 	cats := DefaultCategories()
@@ -51,6 +54,53 @@ func TestDefaultCategories(t *testing.T) {
 	}
 	if (tabs["DOC"] != CategoryTabs{}) {
 		t.Errorf("DOC should expose no optional tabs, got %+v", tabs["DOC"])
+	}
+}
+
+// TestDefaultCategories_DescriptionsAndFAB pins the built-in codes, their order and their
+// descriptions, and that FAB behaves like BUY (#671).
+func TestDefaultCategories_DescriptionsAndFAB(t *testing.T) {
+	want := []struct{ code, description string }{
+		{"ASM", "Built in-house by putting together the parts on its BOM."},
+		{"BUY", "Off-the-shelf part bought from a vendor's or manufacturer's catalog and kept in stock."},
+		{"FAB", "Part made to our drawing by an outside shop, such as a machine shop, and bought finished."},
+		{"DWG", "Drawing tracked under its own part number, such as a wiring diagram. Not bought or stocked."},
+		{"DOC", "Document, such as a procedure or specification, tracked under its own part number. Not bought or stocked."},
+		{"FORM", "Test or inspection form used to create test records."},
+		{"MFG", "Part we make in-house from the material on its BOM."},
+		{"OPS", "Labor or a process step added to a BOM so its cost is included. The part's cost is the hourly rate."},
+		{"RAW", "Material bought in bulk, such as sheet, bar or wire, and used to make other parts."},
+		{"SVC", "Outside work bought from a vendor, such as plating or calibration. Not stocked."},
+		{"TOOL", "Tool, fixture or mold that is bought to make parts but does not go into them. Not stocked."},
+	}
+	cats := DefaultCategories()
+	byCode := map[string]Category{}
+	var codes, wantCodes []string
+	for _, c := range cats {
+		codes = append(codes, c.Code)
+		byCode[c.Code] = c
+	}
+	for _, w := range want {
+		wantCodes = append(wantCodes, w.code)
+		if got := byCode[w.code].Description; got != w.description {
+			t.Errorf("%s description = %q, want %q", w.code, got, w.description)
+		}
+	}
+	if !slices.Equal(codes, wantCodes) {
+		t.Errorf("codes = %v, want %v", codes, wantCodes)
+	}
+	fab, buy := byCode["FAB"], byCode["BUY"]
+	if fab.Label != "Custom Fabricated" || !fab.Purchased || fab.CategoryTabs != buy.CategoryTabs {
+		t.Errorf("FAB = %+v, want Custom Fabricated with BUY's settings %+v", fab, buy)
+	}
+}
+
+func TestCategoryTooltip(t *testing.T) {
+	cats := []Category{{Code: "A", Label: "Alpha", Description: "First."}, {Code: "B", Label: "Beta"}}
+	for code, want := range map[string]string{"A": "Alpha — First.", "B": "Beta", "ZZZ": "", "": ""} {
+		if got := CategoryTooltip(cats, code); got != want {
+			t.Errorf("CategoryTooltip(%q) = %q, want %q", code, got, want)
+		}
 	}
 }
 

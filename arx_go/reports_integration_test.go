@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -827,6 +828,31 @@ func TestIntegration_QueryPOCycleTime(t *testing.T) {
 			t.Errorf("%s PoCount = %d, want %d", want.stage, rows[i].PoCount, want.count)
 		}
 		assertFloatEqual(t, want.stage+" AvgDays", rows[i].AvgDays, want.avg)
+	}
+}
+
+// TestIntegration_DataQuality_IncludesFAB: a FAB part with no attachment and no default
+// supplier is on both lists (#671).
+func TestIntegration_DataQuality_IncludesFAB(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	id, cl := seedPart(t, h, ctx, "FAB")
+	t.Cleanup(cl)
+	var pn string
+	if err := h.queryRowContext(ctx, `SELECT part_number FROM part WHERE id=$1`, id).Scan(&pn); err != nil {
+		t.Fatal(err)
+	}
+	for name, list := range map[string]func(context.Context) ([]reports.DataQualityPart, error){
+		"PartsNoAttachments":          h.reports().PartsNoAttachments,
+		"PartsMissingDefaultSupplier": h.reports().PartsMissingDefaultSupplier,
+	} {
+		rows, err := list(ctx)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !slices.ContainsFunc(rows, func(r reports.DataQualityPart) bool { return r.PartNumber == pn }) {
+			t.Errorf("%s does not list FAB part %s", name, pn)
+		}
 	}
 }
 

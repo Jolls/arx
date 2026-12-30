@@ -48,7 +48,7 @@
      Pipeline: {Categories, Selected} — build with partCategoryCtx. */}}
 {{define "part_category_options"}}
 {{range .Categories}}
-<option value="{{.Code}}"{{if eq $.Selected .Code}} selected{{end}}>{{.Code}} — {{.Label}}</option>
+<option value="{{.Code}}"{{if eq $.Selected .Code}} selected{{end}}{{with .Description}} data-description="{{.}}"{{end}}>{{.Code}} — {{.Label}}</option>
 {{end}}
 {{end}}
 
@@ -419,7 +419,7 @@
         </div>
         <div class="part-status-cell">
             <div class="part-status-label"><i class="bi bi-tag me-1"></i>Category</div>
-            <div class="part-status-value">{{orDash .Part.Category}}</div>
+            <div class="part-status-value">{{if .Part.CategoryTip}}<span data-bs-toggle="tooltip" title="{{.Part.CategoryTip}}">{{.Part.Category}}</span>{{else}}{{orDash .Part.Category}}{{end}}</div>
         </div>
         <div class="part-status-cell">
             <div class="part-status-label" data-bs-toggle="tooltip" title="Revision letter or number"><i class="bi bi-hash me-1"></i>Rev</div>

@@ -431,7 +431,7 @@ func TestReportsPagesRender(t *testing.T) {
 			[]string{"draft", `<td class="text-end">2</td>`, "3.0"}},
 		{"data_quality.html", map[string]any{"ActiveDetailTab": "data-quality",
 			"NoAttachments": dq("NOATT-1"), "MissingDefaultSupplier": dq("NOSUP-1"), "StaleRollup": dq("STALE-1")},
-			[]string{"NOATT-1 desc", "NOSUP-1", "STALE-1 desc", "BUY"}},
+			[]string{"NOATT-1 desc", "NOSUP-1", "STALE-1 desc", "BUY and FAB Parts Missing Default Supplier"}},
 		{"yield_picker.html", map[string]any{"ActiveDetailTab": "yield", "Forms": forms},
 			[]string{`href="/forms/6001/yield"`, "FORM-1001", "Burn-in"}},
 		{"failure_modes_picker.html", map[string]any{"ActiveDetailTab": "failure-modes", "Forms": forms},

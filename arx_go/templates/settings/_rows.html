@@ -30,6 +30,7 @@
                     <tr class="cat-row">
                         <td class="px-2 py-0"><input class="form-control text-uppercase" data-f="code" maxlength="10"{{with .Code}} value="{{.}}"{{end}} style="width:80px;"></td>
                         <td class="px-2 py-0"><input class="form-control" data-f="label" maxlength="255"{{with .Label}} value="{{.}}"{{end}}></td>
+                        <td class="px-2 py-0"><input class="form-control" data-f="description" maxlength="255"{{with .Description}} value="{{.}}"{{end}} style="min-width:320px;"></td>
                         <td class="text-center"><input type="checkbox" data-f="purchased" {{if .Purchased}}checked{{end}}></td>
                         <td class="text-center"><input type="checkbox" data-f="bom" {{if .BOM}}checked{{end}}></td>
                         <td class="text-center"><input type="checkbox" data-f="orders" {{if .Orders}}checked{{end}}></td>

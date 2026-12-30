@@ -147,6 +147,30 @@ process.stdout.write(JSON.stringify(sorted.length));`, &got)
 	}
 }
 
+// The part form's category help follows the selected option (#671).
+func TestCategoryHelpScript(t *testing.T) {
+	var got struct{ Loaded, Changed, Other, Blank string }
+	runStaticJS(t, partsJSPrelude+`
+globalThis.addEventListener = function (type, fn) { document.addEventListener(type, fn); };
+`, []string{"static/parts/category_help.js"}, `
+var help = fakeEl('category-help');
+help.classList.add('d-none');
+var sel = {dataset: {categoryHelp: 'category-help'}, selectedIndex: 0,
+  options: [{dataset: {description: 'First'}}, {dataset: {description: 'Second'}}, {dataset: {}}],
+  matches: function (s) { return s === '[data-category-help]'; }};
+document.querySelectorAll = function (s) { return s === '[data-category-help]' ? [sel] : []; };
+function state() { return help.textContent + '|' + visible(help); }
+var out = {};
+fire('pageshow', {}); out.Loaded = state();
+sel.selectedIndex = 1; fire('change', ev(sel)); out.Changed = state();
+fire('change', ev({matches: function () { return false; }})); out.Other = state();
+sel.selectedIndex = 2; fire('change', ev(sel)); out.Blank = state();
+process.stdout.write(JSON.stringify(out));`, &got)
+	if got.Loaded != "First|true" || got.Changed != "Second|true" || got.Other != "Second|true" || got.Blank != "|false" {
+		t.Errorf("category help = %+v", got)
+	}
+}
+
 // Remove-line buttons opt in by data-remove-row (#571).
 func TestRemoveRowBinding(t *testing.T) {
 	for _, page := range []string{"part_create_rfqs", "part_bom_edit"} {

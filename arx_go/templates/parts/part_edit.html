@@ -47,10 +47,13 @@
             </div>
             <div class="detail-row">
                 <label for="category" class="form-label">Category</label>
-                <select id="category" name="category" class="form-select">
-                    {{$sel := .Part.Category}}{{if eq $sel ""}}{{$sel = "BUY"}}{{end}}
-                    {{template "part_category_options" (partCategoryCtx .Categories $sel)}}
-                </select>
+                <div>
+                    <select id="category" name="category" class="form-select" data-category-help="category-help">
+                        {{$sel := .Part.Category}}{{if eq $sel ""}}{{$sel = "BUY"}}{{end}}
+                        {{template "part_category_options" (partCategoryCtx .Categories $sel)}}
+                    </select>
+                    <div id="category-help" class="form-text d-none"></div>
+                </div>
             </div>
             <div class="detail-row">
                 <label for="PNUNID" class="form-label">Unit of Measure</label>
@@ -132,4 +135,5 @@
 {{if .IsNew}}
 <script src="/static/parts/next_number.js?v={{.AppVersion}}"></script>
 {{end}}
+<script src="/static/parts/category_help.js?v={{.AppVersion}}"></script>
 {{end}}

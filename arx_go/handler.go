@@ -86,6 +86,8 @@ type runtimeState struct {
 	dbConnError    string
 	companyLogo    string
 	partCategories []parts.Category
+	// partCategoriesUnread: reading part_category failed, so partCategories holds the built-in defaults.
+	partCategoriesUnread bool
 }
 
 type Handler struct {

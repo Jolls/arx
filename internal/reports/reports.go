@@ -191,13 +191,13 @@ func (s *Service) POCycleTime(ctx context.Context, r DateRange) ([]CycleStage, e
 // others convert to it.
 type DataQualityPart = dbq.ListPartsMissingDefaultSupplierRow
 
-// PartsNoAttachments lists active BUY/ASM/DWG parts with no attachments.
+// PartsNoAttachments lists active BUY/FAB/ASM/DWG parts with no attachments.
 func (s *Service) PartsNoAttachments(ctx context.Context) ([]DataQualityPart, error) {
 	rows, err := s.q.ListPartsNoAttachments(ctx)
 	return db.MapRows(rows, func(r dbq.ListPartsNoAttachmentsRow) DataQualityPart { return DataQualityPart(r) }), err
 }
 
-// PartsMissingDefaultSupplier lists active BUY parts with no default supplier.
+// PartsMissingDefaultSupplier lists active BUY/FAB parts with no default supplier.
 func (s *Service) PartsMissingDefaultSupplier(ctx context.Context) ([]DataQualityPart, error) {
 	return s.q.ListPartsMissingDefaultSupplier(ctx)
 }

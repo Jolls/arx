@@ -33,7 +33,7 @@ func settingsPageData(extra map[string]any) map[string]any {
 		"LandingPresets":        landingPresets,
 		"LandingRoute":          "/parts",
 		"PartCategories": []parts.Category{
-			{Code: "ASM", Label: "Assembly", CategoryTabs: parts.CategoryTabs{BOM: true}},
+			{Code: "ASM", Label: "Assembly", Description: "Built here", CategoryTabs: parts.CategoryTabs{BOM: true}},
 			{Code: "RES", Label: "Resistor", Purchased: true, CategoryTabs: parts.DefaultCategoryTabs},
 		},
 		"PartNumbering": parts.DefaultBaseNumberConfig(),
@@ -142,6 +142,32 @@ func TestSettingsPageRenders(t *testing.T) {
 	}
 	if !strings.Contains(beta, `value="list" selected`) || strings.Contains(beta, `data-f="active" checked`) {
 		t.Errorf("nq_beta row wrong:\n%s", beta)
+	}
+}
+
+// Part Categories has a description per row and a tooltip on every settings column (#671).
+func TestSettingsCategoryDescriptionsAndTooltips(t *testing.T) {
+	out := renderSettingsPage(t, nil)
+	cats := between(t, out, `<tbody id="cat-rows">`, `</tbody>`)
+	requireContains(t, "ASM row", between(t, cats, `value="ASM"`, `</tr>`), `data-f="description" maxlength="255" value="Built here"`)
+	for name, row := range map[string]string{
+		"RES row":      between(t, cats, `value="RES"`, `</tr>`),
+		"new-row tmpl": between(t, out, `id="cat-row-tmpl"`, `</template>`),
+	} {
+		if strings.Contains(between(t, row, `data-f="description"`, `>`), "value=") {
+			t.Errorf("%s: description has a value", name)
+		}
+	}
+	for col, tip := range map[string]string{
+		"Purchased": "Bought from a vendor. Create RFQs orders the part itself. When off, it orders the parts on its BOM instead, and skips a part with no BOM.",
+		"BOM":       "Turns on the BOM tab so you can add the first line. A part that already has a BOM always shows the tab.",
+		"Orders":    "Turns on the Order History tab, which lists the part's purchase orders.",
+		"Pricing":   "Turns on the Pricing and Price History tabs.",
+		"Mfg Parts": "Turns on the Mfg Parts tab, which lists manufacturers and their part numbers.",
+		"Suppliers": "Turns on the Suppliers tab, which lists who sells the part.",
+		"Inventory": "Turns on the Transactions tab. Builds take these parts from stock, and skip them when this is off.",
+	} {
+		requireContains(t, "settings page", out, `<span data-bs-toggle="tooltip" title="`+tip+`">`+col+`</span>`)
 	}
 }
 

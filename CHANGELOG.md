@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.212] - 2026-12-29
+### Added
+- Part categories have an optional description, edited in Settings and shown under the part form's Category dropdown and as a tooltip in the part header bar. Needs migration `20261229120000_671_part_category_description_fab.sql`: close Arx everywhere, run it, then start the new version ([#671](https://github.com/Jolls/arx/issues/671))
+- A built-in `FAB` / "Custom Fabricated" category for parts made to our drawing by an outside shop, included in the data-quality lists alongside BUY ([#671](https://github.com/Jolls/arx/issues/671))
+- Every settings column in Part Categories has a tooltip saying what it does ([#671](https://github.com/Jolls/arx/issues/671))
+### Fixed
+- Saving Part Categories no longer overwrites the stored categories with the built-in ones after Arx failed to read them ([#671](https://github.com/Jolls/arx/issues/671))
+
 ## [0.8.211] - 2026-12-28
 ### Removed
 - 51 redundant or obsolete tests; the few checks only they made moved into the tests that remain
