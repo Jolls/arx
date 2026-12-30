@@ -856,12 +856,12 @@ func TestIntegration_DataQuality_IncludesFAB(t *testing.T) {
 	}
 }
 
-// TestIntegration_DataQuality_FIXTNotCAT: a fixture with no attachment is listed, a catalog item
-// is not (#673).
-func TestIntegration_DataQuality_FIXTNotCAT(t *testing.T) {
+// TestIntegration_DataQuality_NoAttachmentCategories: a fixture (#673) or manufactured part (#676)
+// with no attachment is listed, a catalog item is not.
+func TestIntegration_DataQuality_NoAttachmentCategories(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
-	for code, want := range map[string]bool{"FIXT": true, "CAT": false} {
+	for code, want := range map[string]bool{"FIXT": true, "MFG": true, "CAT": false} {
 		id, cl := seedPart(t, h, ctx, code)
 		t.Cleanup(cl)
 		var pn string

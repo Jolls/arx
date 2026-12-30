@@ -11,20 +11,23 @@ import (
 	"arx/internal/parts"
 )
 
-const migration673 = "20261230120000_673_part_category_cat_fixt.sql"
+const (
+	migration673 = "20261230120000_673_part_category_cat_fixt.sql"
+	migration676 = "20261230130000_676_part_category_joined.sql"
+)
 
-// TestIntegration_PartCategoryCatFixtMigration runs the real #673 migration on categories that went
-// through #671 and that a shop may have changed since.
+// TestIntegration_PartCategoryCatFixtMigration runs the real #673 and #676 migrations on categories that
+// went through #671 and that a shop may have changed since.
 func TestIntegration_PartCategoryCatFixtMigration(t *testing.T) {
 	files := fstest.MapFS{}
-	for _, name := range []string{migration671, migration673} {
+	for _, name := range []string{migration671, migration673, migration676} {
 		body, err := os.ReadFile("../../SQL/migrations/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		files[name] = &fstest.MapFile{Data: body}
 	}
-	// migrated runs #671 on the rows of insert, then change, then #673.
+	// migrated runs #671 on the rows of insert, then change, then #673 and #676.
 	migrated := func(t *testing.T, insert, change string) scratch {
 		t.Helper()
 		s := newScratch(t, ledgerDDL(t), baselineRow, partCategoryPre671, insert)
@@ -33,7 +36,7 @@ func TestIntegration_PartCategoryCatFixtMigration(t *testing.T) {
 		}
 		mustExec(t, s.db, change)
 		if _, err := s.run(files, "up", "--yes"); err != nil {
-			t.Fatalf("up #673: %v", err)
+			t.Fatalf("up #673 and #676: %v", err)
 		}
 		return s
 	}
@@ -71,16 +74,17 @@ func TestIntegration_PartCategoryCatFixtMigration(t *testing.T) {
 		check("after up")
 		mustExec(t, s.db, string(files[migration671].Data))
 		mustExec(t, s.db, string(files[migration673].Data))
+		mustExec(t, s.db, string(files[migration676].Data))
 		check("after a second run")
 	})
 
 	t.Run("edited descriptions, order and own codes are kept", func(t *testing.T) {
 		s := migrated(t, `INSERT INTO part_category (code, label, sort_order) VALUES
 			('TOOL', 'Tooling', 0), ('BUY', 'Bought', 1), ('ZZZ', 'Own', 1), ('ASM', 'Assembly', 5)`,
-			`UPDATE part_category SET description = 'Ours' WHERE code = 'TOOL'; UPDATE part_category SET description = '' WHERE code = 'BUY'`)
+			`UPDATE part_category SET description = 'Ours' WHERE code IN ('ASM', 'TOOL'); UPDATE part_category SET description = '' WHERE code = 'BUY'`)
 		assertEqual(t, "codes", codes(t, s), []string{"CAT", "TOOL", "FIXT", "BUY", "FAB", "ZZZ", "ASM"})
-		assertEqual(t, "BUY and TOOL descriptions",
-			queryAll[string](t, s.db, "SELECT description FROM part_category WHERE code IN ('BUY', 'TOOL') ORDER BY code"), []string{"", "Ours"})
+		assertEqual(t, "ASM, BUY and TOOL descriptions",
+			queryAll[string](t, s.db, "SELECT description FROM part_category WHERE code IN ('ASM', 'BUY', 'TOOL') ORDER BY code"), []string{"Ours", "", "Ours"})
 	})
 
 	t.Run("an existing CAT and FIXT are not touched", func(t *testing.T) {

@@ -62,13 +62,13 @@ func TestDefaultCategories(t *testing.T) {
 func TestDefaultCategories_BuiltIns(t *testing.T) {
 	want := []struct{ code, description string }{
 		{"CAT", "What a customer orders, such as a product or spare part. Its BOM holds the assembly and any packaging."},
-		{"ASM", "Built in-house by putting together the parts on its BOM."},
+		{"ASM", "Built in-house by putting together the parts on its BOM. Can be taken apart again."},
 		{"BUY", "Off-the-shelf part bought from a vendor or manufacturer and kept in stock."},
 		{"FAB", "Part made to our drawing by an outside shop, such as a machine shop, from its own material, and bought finished."},
 		{"DWG", "Drawing tracked under its own part number, such as a wiring diagram. Not bought or stocked."},
 		{"DOC", "Document or digital file, such as a procedure, specification or firmware, tracked under its own part number. Not bought or stocked."},
 		{"FORM", "Test or inspection form used to create test records."},
-		{"MFG", "Part made or modified from our own material, which is on its BOM. Includes work a vendor does on material we supply."},
+		{"MFG", "Part made, modified or permanently joined (welded, glued) from our own material or parts, which are on its BOM. Includes work a vendor does on what we supply."},
 		{"OPS", "Labor or a process step added to a BOM so its cost is included. The part's cost is the hourly rate."},
 		{"RAW", "Material bought in bulk, such as sheet, bar or wire, and used to make other parts. Includes supplies such as glue and solder."},
 		{"SVC", "Outside work bought from a vendor, such as plating or calibration. Not stocked."},
