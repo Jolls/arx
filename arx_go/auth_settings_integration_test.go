@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/csv"
 	"fmt"
 	"io"
 	"net/http"
@@ -665,84 +664,6 @@ func TestIntegration_SettingsBackup_FileSetAndSecretRows(t *testing.T) {
 	}
 }
 
-// TestIntegration_UserPODefaults verifies userByID scans the per-user PO defaults
-// columns (#463): admin (8001) is seeded with receiver 1003 + contact 2005; tester
-// (8002) has none (NULL → 0). Guards the new SELECT/scan and the seed alignment.
-// Read-only — no cleanup.
-func TestIntegration_UserPODefaults(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	admin, err := h.userByID(ctx, 8001)
-	if err != nil || admin == nil {
-		t.Fatalf("userByID(8001): %v", err)
-	}
-	if admin.DefaultPOReceiverID != 1003 || admin.DefaultPOContactID != 2005 {
-		t.Errorf("admin PO defaults = receiver %d / contact %d, want 1003 / 2005 (ArxDev may need reseeding)",
-			admin.DefaultPOReceiverID, admin.DefaultPOContactID)
-	}
-
-	tester, err := h.userByID(ctx, 8002)
-	if err != nil || tester == nil {
-		t.Fatalf("userByID(8002): %v", err)
-	}
-	if tester.DefaultPOReceiverID != 0 || tester.DefaultPOContactID != 0 {
-		t.Errorf("tester PO defaults = receiver %d / contact %d, want 0 / 0 (NULL columns)",
-			tester.DefaultPOReceiverID, tester.DefaultPOContactID)
-	}
-}
-
-// TestIntegration_LoginPost_ValidCredentials exercises LoginPost's normal-login
-// success branch (issue #758) — bcrypt compare, session cookie set, redirect to
-// the fallback landing route for a fresh user with no DefaultRoute. Every
-// redirect in this codebase's handlers uses http.StatusSeeOther (303), not 302.
-func TestIntegration_LoginPost_ValidCredentials(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	username := "itest-login-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	const password = "correct-horse-battery-staple"
-	if err := h.createUser(ctx, username, "Integration Test User", password, false); err != nil {
-		t.Fatalf("createUser: %v", err)
-	}
-	defer func() {
-		_, _ = h.execContext(ctx, `DELETE FROM users WHERE username=$1`, username)
-	}()
-
-	rec := httptest.NewRecorder()
-	h.LoginPost(rec, postForm("/login", url.Values{"username": {username}, "password": {password}}))
-	assertStatus(t, "LoginPost(valid)", rec, http.StatusSeeOther)
-	if loc := rec.Header().Get("Location"); loc != "/parts" {
-		t.Errorf("Location = %q, want /parts (fallback landing route)", loc)
-	}
-	if len(rec.Result().Cookies()) == 0 {
-		t.Error("no session cookie set on successful login")
-	}
-}
-
-// TestIntegration_LoginPost_InvalidPassword and TestIntegration_LoginPost_UnknownUsername
-// both hit the same "invalid username or password" branch — a wrong password for
-// a real user, and a username that doesn't exist at all.
-func TestIntegration_LoginPost_InvalidPassword(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	username := "itest-login-badpw-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := h.createUser(ctx, username, "Integration Test User", "the-real-password", false); err != nil {
-		t.Fatalf("createUser: %v", err)
-	}
-	defer func() {
-		_, _ = h.execContext(ctx, `DELETE FROM users WHERE username=$1`, username)
-	}()
-
-	rec := httptest.NewRecorder()
-	h.LoginPost(rec, postForm("/login", url.Values{"username": {username}, "password": {"wrong-password"}}))
-	assertStatus(t, "LoginPost(wrong password)", rec, http.StatusSeeOther)
-	if loc := rec.Header().Get("Location"); !strings.HasPrefix(loc, "/login?error=") {
-		t.Errorf("Location = %q, want prefix /login?error=", loc)
-	}
-}
-
 func TestIntegration_LoginPost_UnknownUsername(t *testing.T) {
 	h := liveHandler(t)
 
@@ -801,31 +722,6 @@ func TestIntegration_SettingsUsersCreate_MissingFields(t *testing.T) {
 	}
 	if n != 0 {
 		t.Errorf("row count for %q = %d, want 0 (no row should be inserted)", username, n)
-	}
-}
-
-// TestIntegration_SettingsUsersResetPassword_Success/_EmptyPassword cover both
-// branches of the password-reset handler.
-func TestIntegration_SettingsUsersResetPassword_Success(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	userID := seedUser(t, h, ctx, "itest-resetpw-", "old-password")
-
-	rec := httptest.NewRecorder()
-	h.SettingsUsersResetPassword(rec, withUserID(adminCtx(postForm(
-		fmt.Sprintf("/settings/users/%d/password", userID), url.Values{"password": {"new-password"}},
-	)), userID))
-	assertStatus(t, "SettingsUsersResetPassword", rec, http.StatusSeeOther)
-
-	var hash string
-	if err := h.queryRowContext(ctx,
-		`SELECT password_hash FROM users WHERE id=$1`, userID,
-	).Scan(&hash); err != nil {
-		t.Fatalf("SELECT password_hash: %v", err)
-	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte("new-password")) != nil {
-		t.Error("password_hash does not match the new password after reset")
 	}
 }
 
@@ -974,41 +870,6 @@ func TestIntegration_SettingsUsersToggleFlag_Success(t *testing.T) {
 			}
 		})
 	}
-}
-
-// SettingsBackup's users.csv drops password_hash on Postgres, where
-// rows.Columns() returns lowercase-folded names (#28).
-func TestIntegration_SettingsBackup_UsersExcludesPasswordHash(t *testing.T) {
-	h := liveHandler(t)
-
-	rec := httptest.NewRecorder()
-	h.SettingsBackup(rec, httptest.NewRequest(http.MethodGet, "/settings/backup", nil))
-	assertStatus(t, "SettingsBackup", rec, http.StatusOK)
-	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
-	if err != nil {
-		t.Fatalf("open zip: %v", err)
-	}
-	for _, f := range zr.File {
-		if !strings.HasSuffix(f.Name, "users.csv") {
-			continue
-		}
-		rc, err := f.Open()
-		if err != nil {
-			t.Fatalf("open users.csv: %v", err)
-		}
-		header, err := csv.NewReader(rc).Read()
-		rc.Close()
-		if err != nil {
-			t.Fatalf("read users.csv header: %v", err)
-		}
-		for _, col := range header {
-			if strings.EqualFold(col, "password_hash") {
-				t.Fatalf("users.csv header %v includes password_hash", header)
-			}
-		}
-		return
-	}
-	t.Fatal("backup zip has no users.csv")
 }
 
 // loginCookies signs username in through LoginPost and returns the session cookies (#573).

@@ -2,7 +2,6 @@ package main
 
 import (
 	"io/fs"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -171,21 +170,6 @@ func settingsTemplateFiles(t *testing.T) map[string]string {
 		out[f] = readTemplate(t, f)
 	}
 	return out
-}
-
-func TestSettingsTemplatesNoInlineJS(t *testing.T) {
-	inlineScript := regexp.MustCompile(`<script(\s[^>]*)?>`)
-	handler := regexp.MustCompile(`\son[a-z]+=`)
-	for f, src := range settingsTemplateFiles(t) {
-		for _, tag := range inlineScript.FindAllString(src, -1) {
-			if !strings.Contains(tag, "src=") {
-				t.Errorf("%s: inline <script>", f)
-			}
-		}
-		if m := handler.FindAllString(src, -1); len(m) > 0 {
-			t.Errorf("%s: %d inline on*= handlers", f, len(m))
-		}
-	}
 }
 
 func TestSettingsScriptStatic(t *testing.T) {

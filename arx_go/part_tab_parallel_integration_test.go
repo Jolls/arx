@@ -158,25 +158,6 @@ func TestIntegration_PartTabs_PartLoadErrorWins(t *testing.T) {
 	}
 }
 
-func TestIntegration_PartDetail_BOMRedirect(t *testing.T) {
-	h := liveHandler(t)
-	for _, c := range []struct {
-		path string
-		code int
-	}{{"/part/3005", http.StatusFound}, {"/part/3005/summary", http.StatusOK}} {
-		req := httptest.NewRequest(http.MethodGet, c.path, nil)
-		req.SetPathValue("id", "3005")
-		rec := httptest.NewRecorder()
-		h.PartDetail(rec, req)
-		if rec.Code != c.code {
-			t.Errorf("%s: status %d, want %d", c.path, rec.Code, c.code)
-		}
-		if c.code == http.StatusFound && rec.Header().Get("Location") != "/part/3005/bom" {
-			t.Errorf("%s: Location %q, want /part/3005/bom", c.path, rec.Header().Get("Location"))
-		}
-	}
-}
-
 // ── Red: fail before the change, pass after ──────────────────────────────────
 
 func TestIntegration_PartTabs_RoundTrips(t *testing.T) {

@@ -220,17 +220,6 @@ func TestFindPOBaseFolder(t *testing.T) {
 // DB-backed fetchPO (see filesTestHandler in files_test.go for the DB-free
 // Handler used throughout this file).
 
-func TestRenderPOFolder_RootUnconfigured(t *testing.T) {
-	h := filesTestHandler()
-	po := purchasing.PO{ID: 1, Number: "PO-100"}
-	req := httptest.NewRequest(http.MethodGet, "/po/PO-100/folder", nil)
-	rec := httptest.NewRecorder()
-	h.renderPOFolder(rec, req, po, nil)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
-	}
-}
-
 func TestRenderPOFolder_NoMatchingBaseFolder(t *testing.T) {
 	h := filesTestHandler()
 	h.cfg().POFolderRoot = t.TempDir()

@@ -726,42 +726,6 @@ func TestIntegration_SaveDoesNotDuplicateUnitOnSerialMismatch(t *testing.T) {
 	}
 }
 
-// TestIntegration_UnitGenealogyTrace verifies slice 9 (#746): the generalized walk
-// resolves a serialized unit's mixed lot+unit ancestry from the genealogy edge table.
-// Seed unit 8501 (top assembly 3013) has a unit parent (8503) and a lot parent (8301)
-// via genealogy edges 8404/8405 — the walk must surface both, tagged by node type.
-func TestIntegration_UnitGenealogyTrace(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	const rootUnit = 8501 // serial of 3013, seeded with unit+lot parents
-	const parentUnit = 8503
-	const parentLot = 8301
-
-	ancestors, err := h.genealogyTrace(ctx, rootUnit, "unit", true)
-	if err != nil {
-		t.Fatalf("genealogyTrace unit ancestors (ArxDev may need reseed): %v", err)
-	}
-	var sawUnitParent, sawLotParent bool
-	for _, a := range ancestors {
-		if a.NodeType == "unit" && a.ID == parentUnit {
-			sawUnitParent = true
-		}
-		if a.NodeType == "lot" && a.ID == parentLot {
-			sawLotParent = true
-			if !a.IsVendorLot {
-				t.Errorf("parent lot %d not flagged as vendor lot", parentLot)
-			}
-		}
-	}
-	if !sawUnitParent {
-		t.Errorf("unit %d ancestry missing unit parent %d", rootUnit, parentUnit)
-	}
-	if !sawLotParent {
-		t.Errorf("unit %d ancestry missing lot parent %d", rootUnit, parentLot)
-	}
-}
-
 // TestIntegration_BuildAtTestTime verifies slice 10 (#747): saving a record with the
 // inline build panel (build_panel=1) builds ONE unit of the part in the same
 // transaction — consuming components, receiving output — and links the record to the

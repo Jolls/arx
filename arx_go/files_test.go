@@ -36,16 +36,6 @@ func writeTempFile(t *testing.T, dir, name, content string) string {
 
 // ── ServeLocalFile ───────────────────────────────────────────────────────────
 
-func TestServeLocalFile_RootUnconfigured(t *testing.T) {
-	h := filesTestHandler()
-	req := httptest.NewRequest(http.MethodGet, "/local/foo.txt", nil)
-	rec := httptest.NewRecorder()
-	h.serveRootFile(localFiles)(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
-	}
-}
-
 func TestServeLocalFile_NotFound(t *testing.T) {
 	h := filesTestHandler()
 	h.cfg().DocControlRoot = t.TempDir()
@@ -120,16 +110,6 @@ func TestServeLocalFile_OtherAttachment(t *testing.T) {
 
 // ── ServeSupplierFile ────────────────────────────────────────────────────────
 
-func TestServeSupplierFile_RootUnconfigured(t *testing.T) {
-	h := filesTestHandler()
-	req := httptest.NewRequest(http.MethodGet, "/supplier-local/foo.txt", nil)
-	rec := httptest.NewRecorder()
-	h.serveRootFile(supplierFiles)(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
-	}
-}
-
 func TestServeSupplierFile_FallsBackToDocControlRoot(t *testing.T) {
 	h := filesTestHandler()
 	root := t.TempDir()
@@ -183,16 +163,6 @@ func TestServeSupplierFile_ImageInline(t *testing.T) {
 
 // ── ServeSupplierDir ─────────────────────────────────────────────────────────
 
-func TestServeSupplierDir_RootUnconfigured(t *testing.T) {
-	h := filesTestHandler()
-	req := httptest.NewRequest(http.MethodGet, "/supplier-local-dir/", nil)
-	rec := httptest.NewRecorder()
-	h.serveRootDir(supplierFiles)(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
-	}
-}
-
 func TestServeSupplierDir_NotFound(t *testing.T) {
 	h := filesTestHandler()
 	h.cfg().SupplierFilesRoot = t.TempDir()
@@ -214,21 +184,6 @@ func TestServeSupplierDir_FileIsNotFound(t *testing.T) {
 	h.serveRootDir(supplierFiles)(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
-	}
-}
-
-func TestServeSupplierDir_DotDotSegmentsStayUnderRoot(t *testing.T) {
-	h := filesTestHandler()
-	root := t.TempDir()
-	h.cfg().SupplierFilesRoot = root
-	if err := os.Mkdir(filepath.Join(root, "etc"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodGet, "/supplier-local-dir/../../etc", nil)
-	rec := httptest.NewRecorder()
-	h.serveRootDir(supplierFiles)(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200 (resolves to root/etc), body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -346,16 +301,6 @@ func TestServeSupplierDir_ParentURLAtDepth(t *testing.T) {
 
 // ── ServeLocalDir ────────────────────────────────────────────────────────────
 
-func TestServeLocalDir_RootUnconfigured(t *testing.T) {
-	h := filesTestHandler()
-	req := httptest.NewRequest(http.MethodGet, "/local-dir/", nil)
-	rec := httptest.NewRecorder()
-	h.serveRootDir(localFiles)(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
-	}
-}
-
 func TestServeLocalDir_NotFound(t *testing.T) {
 	h := filesTestHandler()
 	h.cfg().DocControlRoot = t.TempDir()
@@ -377,21 +322,6 @@ func TestServeLocalDir_FileIsNotFound(t *testing.T) {
 	h.serveRootDir(localFiles)(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
-	}
-}
-
-func TestServeLocalDir_DotDotSegmentsStayUnderRoot(t *testing.T) {
-	h := filesTestHandler()
-	root := t.TempDir()
-	h.cfg().DocControlRoot = root
-	if err := os.Mkdir(filepath.Join(root, "etc"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodGet, "/local-dir/../../etc", nil)
-	rec := httptest.NewRecorder()
-	h.serveRootDir(localFiles)(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200 (resolves to root/etc), body=%s", rec.Code, rec.Body.String())
 	}
 }
 

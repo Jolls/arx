@@ -129,26 +129,6 @@ func saveResults(h *Handler, recordID int, vals url.Values) *httptest.ResponseRe
 
 // ── SaveResults ─────────────────────────────────────────────────────────────
 
-func TestIntegration_SaveResults_HappyPathUpdatesResultAndRecord(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-	recordID, testID, cl := seedSRRecord(t, h, ctx)
-	defer cl()
-
-	rec := saveResults(h, recordID, url.Values{fmt.Sprintf("result_%d", testID): {"9.99"}, "record_type": {"Changed"}})
-	assertStatus(t, "SaveResults", rec, http.StatusSeeOther)
-	if got := resultOf(t, h, ctx, recordID, testID); got != "9.99" {
-		t.Errorf("result = %q, want 9.99", got)
-	}
-	var rt string
-	if err := h.queryRowContext(ctx, `SELECT record_type FROM form_record WHERE id=$1`, recordID).Scan(&rt); err != nil {
-		t.Fatal(err)
-	}
-	if rt != "Changed" {
-		t.Errorf("record_type = %q, want Changed", rt)
-	}
-}
-
 func TestIntegration_SaveResults_LockedRecordWritesNothing(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()

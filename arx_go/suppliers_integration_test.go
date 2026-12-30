@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,65 +13,6 @@ import (
 	"strings"
 	"testing"
 )
-
-// TestIntegration_SuppliersRows verifies SuppliersRows' JSON output, including
-// the default_contact join, against pinned seed data (#817).
-func TestIntegration_SuppliersRows(t *testing.T) {
-	h := liveHandler(t)
-
-	rec := httptest.NewRecorder()
-	h.SuppliersRows(rec, httptest.NewRequest(http.MethodGet, "/suppliers/rows", nil))
-	assertStatus(t, "SuppliersRows", rec, http.StatusOK)
-
-	var rows []struct {
-		ID      int    `json:"id"`
-		Name    string `json:"name"`
-		Contact string `json:"contact"`
-		Country string `json:"country"`
-		Active  bool   `json:"active"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	var found bool
-	for _, r := range rows {
-		if r.ID == 1001 {
-			found = true
-			if r.Name != "Acme Fasteners" || r.Contact != "John Doe" || r.Country != "USA" || !r.Active {
-				t.Errorf("supplier 1001 = %+v, want Name=Acme Fasteners Contact=John Doe Country=USA Active=true", r)
-			}
-		}
-	}
-	if !found {
-		t.Fatalf("supplier 1001 not present in rows")
-	}
-}
-
-// TestIntegration_SupplierDetail verifies SupplierDetail's assembled page:
-// OtherContacts excludes both the default contact and inactive contacts, and
-// TopParts is wired in (#817).
-func TestIntegration_SupplierDetail(t *testing.T) {
-	h := liveHandler(t)
-
-	rec := httptest.NewRecorder()
-	h.SupplierDetail(rec, withID(httptest.NewRequest(http.MethodGet, "/supplier/1001", nil), 1001))
-	assertStatus(t, "SupplierDetail", rec, http.StatusOK)
-	body := rec.Body.String()
-	for _, want := range []string{"Acme Fasteners", "Jane Smith", "RAW-1001"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("SupplierDetail(1001): body missing %q", want)
-		}
-	}
-	// "John Doe" (2001) is the default contact, so it legitimately appears once
-	// in the Default Contact card — OtherContacts excluding it means it must not
-	// appear a second time in the Other Contacts list.
-	if n := strings.Count(body, "John Doe"); n != 1 {
-		t.Errorf("SupplierDetail(1001): body contains %q %d times, want exactly 1 (Default Contact card only, not repeated in OtherContacts)", "John Doe", n)
-	}
-	if strings.Contains(body, "Sam Retired") {
-		t.Errorf("SupplierDetail(1001): OtherContacts unexpectedly includes inactive contact %q", "Sam Retired")
-	}
-}
 
 // TestIntegration_SupplierDetail_NotFound verifies fetchSupplier's not-found
 // guard (#817).

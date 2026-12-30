@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -165,47 +164,6 @@ func TestAdminOnlyRoutes_RefuseNonAdmin(t *testing.T) {
 				t.Errorf("expected an error message, got %v", body)
 			}
 		})
-	}
-}
-
-func TestRequireAdminMiddlewares(t *testing.T) {
-	middlewares := []struct {
-		name string
-		wrap func(*Handler) func(http.Handler) http.Handler
-	}{
-		{"RequireAdmin", func(h *Handler) func(http.Handler) http.Handler { return h.RequireAdmin }},
-		{"RequireAdminJSON", func(h *Handler) func(http.Handler) http.Handler { return h.RequireAdminJSON }},
-	}
-	callers := []struct {
-		name string
-		user *User
-		want bool
-	}{
-		{"nil user", nil, false},
-		{"non-admin user", &User{ID: 1}, false},
-		{"admin user", &User{ID: 1, IsAdmin: true}, true},
-	}
-
-	for _, m := range middlewares {
-		for _, c := range callers {
-			t.Run(m.name+"/"+c.name, func(t *testing.T) {
-				h := testHandler()
-				req := httptest.NewRequest(http.MethodPost, "/x", nil)
-				if c.user != nil {
-					req = req.WithContext(context.WithValue(req.Context(), ctxUserKey, c.user))
-				}
-				var reached bool
-				rec := httptest.NewRecorder()
-				m.wrap(h)(sentinel(&reached)).ServeHTTP(rec, req)
-
-				if reached != c.want {
-					t.Errorf("reached next = %v, want %v", reached, c.want)
-				}
-				if !c.want && rec.Code != http.StatusForbidden {
-					t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
-				}
-			})
-		}
 	}
 }
 

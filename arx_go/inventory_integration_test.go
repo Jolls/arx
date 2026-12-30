@@ -766,31 +766,6 @@ func TestIntegration_TraceIDsSharedAcrossLotUnitBuild(t *testing.T) {
 	}
 }
 
-// An existing unit keeps the provenance it was created with (#422): a later upsert never overwrites it.
-func TestIntegration_InventoryUpsertTestUnit_KeepsExistingProvenance(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-	tx := invTx(t, h)
-
-	serial := smokeUniq("SN-422K")
-	b1, b2 := 8201, 8202
-	id, err := resolveUnitID(ctx, inventory.New(tx), 3005, serial, &b1, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again, err := resolveUnitID(ctx, inventory.New(tx), 3005, serial, &b2, nil); err != nil || again != id {
-		t.Fatalf("second upsert = %d, %v; want %d", again, err, id)
-	}
-	var build sql.NullInt64
-	var source string
-	if err := tx.QueryRowContext(ctx, `SELECT build_id, source FROM unit WHERE id=$1`, id).Scan(&build, &source); err != nil {
-		t.Fatal(err)
-	}
-	if build.Int64 != 8201 || source != "test" {
-		t.Errorf("unit build %v source %q; want 8201, test", build, source)
-	}
-}
-
 // A hand-added unit with no provenance is enriched by a test record's pick and becomes a test unit (#422).
 func TestIntegration_InventoryUpsertTestUnit_FillsNullProvenanceOnManualUnit(t *testing.T) {
 	h := liveHandler(t)
@@ -841,66 +816,6 @@ func TestIntegration_InventoryUpsertTestUnit_FillsOnlyNullSide(t *testing.T) {
 	}
 }
 
-// With no pick, a part that has a BOM resolves the existing unit for (part, serial) only (#422).
-func TestIntegration_InventoryFindUnitIDBySerial(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-	tx := invTx(t, h)
-
-	inv := inventory.New(tx)
-	if id, err := inv.ResolveTestUnit(ctx, 3005, "SN-3005-001", nil, nil); err != nil || id == nil || *id != 8503 {
-		t.Errorf("seed serial = %v, %v; want 8503", id, err)
-	}
-	if id, err := inv.ResolveTestUnit(ctx, 3005, smokeUniq("SN-NONE"), nil, nil); err != nil || id != nil {
-		t.Errorf("unknown serial = %v, %v; want nil", id, err)
-	}
-	if id, err := inv.ResolveTestUnit(ctx, 3012, "SN-3005-001", nil, nil); err != nil || id != nil {
-		t.Errorf("same serial on another part = %v, %v; want nil", id, err)
-	}
-}
-
-// A build/lot pick finds or creates the unit with that provenance (#524).
-func TestIntegration_InventoryResolveTestUnit_PickUpserts(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-	tx := invTx(t, h)
-
-	b8201 := 8201
-	id, err := inventory.New(tx).ResolveTestUnit(ctx, 3005, smokeUniq("SN-G3-UP"), &b8201, nil)
-	if err != nil || id == nil {
-		t.Fatalf("ResolveTestUnit = %v, %v; want a unit", id, err)
-	}
-	var lot, build sql.NullInt64
-	var source string
-	if err := tx.QueryRowContext(ctx, `SELECT lot_id, build_id, source FROM unit WHERE id=$1`, *id).Scan(&lot, &build, &source); err != nil {
-		t.Fatal(err)
-	}
-	if lot.Valid || build.Int64 != 8201 || source != "test" {
-		t.Errorf("unit lot=%v build=%v source=%q, want NULL/8201/test", lot, build, source)
-	}
-}
-
-// With no pick, a part with no BOM mints a provenance-less test unit (#452, #524).
-func TestIntegration_InventoryResolveTestUnit_NoBOMMintsWithoutProvenance(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-	partID, _ := noBOMSerialPart(t, h)
-	tx := invTx(t, h)
-
-	id, err := inventory.New(tx).ResolveTestUnit(ctx, partID, smokeUniq("SN-G3-NB"), nil, nil)
-	if err != nil || id == nil {
-		t.Fatalf("ResolveTestUnit = %v, %v; want a unit", id, err)
-	}
-	var lot, build sql.NullInt64
-	var source string
-	if err := tx.QueryRowContext(ctx, `SELECT lot_id, build_id, source FROM unit WHERE id=$1`, *id).Scan(&lot, &build, &source); err != nil {
-		t.Fatal(err)
-	}
-	if lot.Valid || build.Valid || source != "test" {
-		t.Errorf("unit lot=%v build=%v source=%q, want NULL/NULL/test", lot, build, source)
-	}
-}
-
 // With no pick, a part that has a BOM only looks the unit up and never mints one (#422, #524).
 func TestIntegration_InventoryResolveTestUnit_BOMWithoutPickOnlyLooksUp(t *testing.T) {
 	h := liveHandler(t)
@@ -910,6 +825,9 @@ func TestIntegration_InventoryResolveTestUnit_BOMWithoutPickOnlyLooksUp(t *testi
 	inv := inventory.New(tx)
 	if id, err := inv.ResolveTestUnit(ctx, 3005, "SN-3005-001", nil, nil); err != nil || id == nil || *id != 8503 {
 		t.Errorf("seed serial = %v, %v; want 8503", id, err)
+	}
+	if id, err := inv.ResolveTestUnit(ctx, 3012, "SN-3005-001", nil, nil); err != nil || id != nil {
+		t.Errorf("same serial on another part = %v, %v; want nil", id, err)
 	}
 	serial := smokeUniq("SN-G3-LU")
 	if id, err := inv.ResolveTestUnit(ctx, 3005, serial, nil, nil); err != nil || id != nil {

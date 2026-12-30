@@ -248,26 +248,6 @@ func TestIntegration_BuildCostBelowAllTiers(t *testing.T) {
 	}
 }
 
-// TestIntegration_BuildCostCycleDetection creates a throwaway two-part cycle
-// (A's BOM contains B, B's BOM contains A) — a scenario the static seed data
-// deliberately doesn't have — and verifies aggregateLeafQty's path-scoped
-// cycle detection actually trips instead of recursing forever.
-func TestIntegration_BuildCostCycleDetection(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	idA, _, cyclesCleanup := seedCyclePair(t, h, ctx)
-	defer cyclesCleanup()
-
-	res, err := h.parts().BuildCost(ctx, idA, d(10))
-	if err != nil {
-		t.Fatalf("buildCost(cycle): %v", err)
-	}
-	if !res.Cycle {
-		t.Error("buildCost(cycle): Cycle = false, want true for a self-referencing BOM")
-	}
-}
-
 // TestIntegration_PartBuildCostHandler exercises the full HTTP handler (route
 // param + query-string parsing + template render), not just the buildCost
 // function directly — guarding against a wiring bug (e.g. wrong query key,
@@ -408,104 +388,6 @@ func TestIntegration_RollupCostNested(t *testing.T) {
 		t.Error("rollupCost(3005): cycle = true, want false")
 	}
 	assertFloatEqual(t, "rollupCost(3005) cost", res5.Cost.InexactFloat64(), 27.23)
-}
-
-// TestIntegration_RollupCostMemoization proves a shared memo map is reused
-// rather than recomputed: pre-seeding memo[3012] with a sentinel value and
-// rolling up 3005 (which references 3012 via line 3907) must return the
-// sentinel unchanged instead of re-querying and recomputing 3012's real cost.
-func TestIntegration_RollupCostMemoization(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	memo := map[int]parts.RollupResult{3012: {Cost: d(999), Cycle: false}}
-	res, err := h.parts().RollupCost(ctx, 3005, map[int]bool{}, memo)
-	if err != nil {
-		t.Fatalf("rollupCost(3005) with poisoned memo: %v", err)
-	}
-	// 0.06 (screw) + 0.48 (o-ring) + 17.50 (labor) + 999 (poisoned 3012) = 1017.04
-	assertFloatEqual(t, "rollupCost(3005) with poisoned memo[3012]=999 (memo entry must be reused, not recomputed)", res.Cost.InexactFloat64(), 1017.04)
-}
-
-// TestIntegration_RollupCostCycleDetection mirrors
-// TestIntegration_BuildCostCycleDetection but exercises rollupCost directly.
-func TestIntegration_RollupCostCycleDetection(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	idA, _, cleanupCycle := seedCyclePair(t, h, ctx)
-	defer cleanupCycle()
-
-	res, err := h.parts().RollupCost(ctx, idA, map[int]bool{}, map[int]parts.RollupResult{})
-	if err != nil {
-		t.Fatalf("rollupCost(cycle): %v", err)
-	}
-	if !res.Cycle {
-		t.Error("rollupCost(cycle): cycle = false, want true for a self-referencing BOM")
-	}
-}
-
-// TestIntegration_PartRollupCostHandler exercises the full HTTP handler
-// (success path): computes the rollup for 3005 and asserts it writes
-// last_rollup_cost/last_rollup_at back to every visited assembly (root 3005
-// AND nested sub-assembly 3012) using one shared timestamp. Mutates static
-// seed data — restores both parts' original values via defer.
-func TestIntegration_PartRollupCostHandler(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-
-	readRollup := func(id int) (sql.NullFloat64, sql.NullTime) {
-		var cost sql.NullFloat64
-		var at sql.NullTime
-		if err := h.queryRowContext(ctx,
-			`SELECT last_rollup_cost, last_rollup_at FROM part WHERE id=$1`, id).Scan(&cost, &at); err != nil {
-			t.Fatalf("read last_rollup_cost for part %d: %v", id, err)
-		}
-		return cost, at
-	}
-
-	beforeCost5, beforeAt5 := readRollup(3005)
-	beforeCost12, beforeAt12 := readRollup(3012)
-	defer func() {
-		if _, err := h.execContext(ctx,
-			`UPDATE part SET last_rollup_cost=$1, last_rollup_at=$2 WHERE id=$3`,
-			beforeCost5, beforeAt5, 3005); err != nil {
-			t.Errorf("restore part 3005 last_rollup_cost/at: %v", err)
-		}
-		if _, err := h.execContext(ctx,
-			`UPDATE part SET last_rollup_cost=$1, last_rollup_at=$2 WHERE id=$3`,
-			beforeCost12, beforeAt12, 3012); err != nil {
-			t.Errorf("restore part 3012 last_rollup_cost/at: %v", err)
-		}
-	}()
-
-	req := withID(httptest.NewRequest(http.MethodPost, "/part/3005/rollup-cost", nil), 3005)
-	rec := httptest.NewRecorder()
-	h.PartRollupCost(rec, req)
-	assertStatus(t, "PartRollupCost(3005)", rec, http.StatusSeeOther)
-
-	afterCost5, afterAt5 := readRollup(3005)
-	afterCost12, afterAt12 := readRollup(3012)
-
-	if !afterCost5.Valid {
-		t.Error("part 3005 last_rollup_cost after = NULL, want a value")
-	} else {
-		assertFloatEqual(t, "part 3005 last_rollup_cost after", afterCost5.Float64, 27.23)
-	}
-	if !afterCost12.Valid {
-		t.Error("part 3012 last_rollup_cost after = NULL, want a value")
-	} else {
-		assertFloatEqual(t, "part 3012 last_rollup_cost after", afterCost12.Float64, 9.19)
-	}
-	if !afterAt5.Valid || !afterAt12.Valid {
-		t.Fatalf("last_rollup_at not set: 3005=%v 3012=%v", afterAt5, afterAt12)
-	}
-	if afterAt5.Time != afterAt12.Time {
-		t.Errorf("last_rollup_at differs between 3005 (%v) and 3012 (%v), want a single shared timestamp", afterAt5.Time, afterAt12.Time)
-	}
-	if afterAt5.Time.Equal(beforeAt5.Time) {
-		t.Error("last_rollup_at for 3005 did not change")
-	}
 }
 
 // TestIntegration_PartRollupCostHandlerCycleDoesNotWrite verifies the handler

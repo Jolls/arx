@@ -122,79 +122,10 @@ func TestIntegration_AttachStepPassFail(t *testing.T) {
 	}
 }
 
-// TestIntegration_PasteResultImageGuards exercises APIRecordPasteResultImage's
-// DB-backed guard clauses (record not found, record locked) — both return
-// before the handler ever touches the filesystem (no MkdirAll/write call is
-// reached), so this test never writes an image file to disk.
-func TestIntegration_PasteResultImageGuards(t *testing.T) {
-	h := liveHandler(t)
-	ctx := context.Background()
-	h.cfg().ImageRoot = t.TempDir() // non-empty so the ImageRoot-configured check passes; never written to
-
-	// 1x1 transparent PNG, base64-encoded — small valid image_data payload.
-	const tinyPNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-
-	postPasteImage := func(recordID, testID int) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost,
-			fmt.Sprintf("/api/record/%d/step/%d/paste-image", recordID, testID),
-			strings.NewReader(fmt.Sprintf(`{"image_data":%q}`, tinyPNG)))
-		req.Header.Set("Content-Type", "application/json")
-		req.SetPathValue("id", strconv.Itoa(recordID))
-		req.SetPathValue("tid", strconv.Itoa(testID))
-		rec := httptest.NewRecorder()
-		h.APIRecordPasteResultImage(rec, req)
-		return rec
-	}
-
-	// ── Not found ───────────────────────────────────────────────────────────
-	rec := postPasteImage(999999999, 1)
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("paste-image on missing record: status = %d, want %d. body: %s",
-			rec.Code, http.StatusNotFound, rec.Body.String())
-	}
-
-	// ── Locked record ───────────────────────────────────────────────────────
-	// APIRecordPasteResultImage INNER JOINs to part via form.part_number_id, so
-	// (unlike some other seeds in this file) a real part row is required here.
-	partNumber := "ITEST-587-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	partID := seedPartRow(t, h, ctx, standardPart(partNumber))
-	defer func() {
-		_, _ = h.execContext(ctx,
-			`DELETE FROM part WHERE id=$1`, partID)
-	}()
-
-	var formID int
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO form (part_number_id, test_order, is_locked, is_active) VALUES ($1, '', FALSE, TRUE) RETURNING id`, partID,
-	).Scan(&formID); err != nil {
-		t.Fatalf("seed form: %v", err)
-	}
-	defer func() {
-		_, _ = h.execContext(ctx,
-			`DELETE FROM form_record WHERE form_id=$1`, formID)
-		_, _ = h.execContext(ctx,
-			`DELETE FROM form WHERE id=$1`, formID)
-	}()
-
-	var recordID int
-	if err := h.queryRowContext(ctx,
-		`INSERT INTO form_record (form_id, serial_number, subject_part_number, subject_pn_description, is_locked, is_active) VALUES ($1, 'ITEST-587-LOCKED', '', '', TRUE, TRUE) RETURNING id`, formID,
-	).Scan(&recordID); err != nil {
-		t.Fatalf("seed locked form_record: %v", err)
-	}
-
-	rec = postPasteImage(recordID, 1)
-	if rec.Code != http.StatusConflict {
-		t.Errorf("paste-image on locked record: status = %d, want %d. body: %s",
-			rec.Code, http.StatusConflict, rec.Body.String())
-	}
-}
-
 // TestIntegration_PasteResultImageWrite covers APIRecordPasteResultImage's
 // actual write path (filename returned, file written with correct bytes) and
-// its decode-error guard, which TestIntegration_PasteResultImageGuards
-// explicitly does not reach — that test only exercises the not-found/locked
-// guards that return before any filesystem write (#821).
+// its decode-error guard (#821). TestIntegration_RecordResultFileGuardOrder
+// covers the not-found/locked guards that return before any filesystem write.
 func TestIntegration_PasteResultImageWrite(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
