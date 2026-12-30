@@ -245,3 +245,12 @@ func (s *Service) CompaniesWithDeletedPrimary(ctx context.Context) ([]Labeled, e
 	rows, err := s.q.ListCompaniesWithDeletedPrimary(ctx)
 	return db.MapRows(rows, func(r dbq.ListCompaniesWithDeletedPrimaryRow) Labeled { return Labeled(r) }), err
 }
+
+// PartCategoryIssue is an active part that doesn't fit its category (#677). A count is 0 when the
+// category has that setting on.
+type PartCategoryIssue = dbq.ListPartCategoryIssuesRow
+
+// PartCategoryIssues lists active parts that don't fit their category, by part number.
+func (s *Service) PartCategoryIssues(ctx context.Context) ([]PartCategoryIssue, error) {
+	return s.q.ListPartCategoryIssues(ctx)
+}

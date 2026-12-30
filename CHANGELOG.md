@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.216] - 2026-12-30
+### Added
+- Settings → Utilities: "Part category issues" lists active parts that don't fit their category: data for a setting the category has off, no BOM in a category built from one, or no category ([#677](https://github.com/Jolls/arx/issues/677))
+### Changed
+- Settings → Utilities opens as a list, and each utility runs on its own ([#677](https://github.com/Jolls/arx/issues/677))
+
 ## [0.8.215] - 2026-12-30
 ### Fixed
 - Accepting a suggested vendor part number after saving a PO makes the PO's supplier the preferred one for parts that have none, as adding a supplier or price does ([#679](https://github.com/Jolls/arx/issues/679))

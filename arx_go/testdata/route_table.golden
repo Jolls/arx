@@ -16,6 +16,7 @@ POST /settings/users/{userID}/toggle-approve-records
 POST /settings/users/{userID}/toggle-admin
 GET /settings/backup
 GET /settings/utilities
+GET /settings/utilities/{key}
 POST /settings/named-queries/save
 POST /settings/named-queries/test
 POST /settings/attachment-categories

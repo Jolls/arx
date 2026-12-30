@@ -67,8 +67,9 @@ func buildRouter(h *Handler) (http.Handler, []registeredRoute) {
 	admin.get("/settings/backup", h.SettingsBackup)
 
 	// Data diagnostics (Settings → Utilities): row counts and data-quality stats
-	// across every table (#106)
+	// across every table (#106), each run on its own (#677)
 	admin.get("/settings/utilities", h.UtilitiesReport)
+	admin.get("/settings/utilities/{key}", h.UtilityRun)
 
 	// Admin-only routes, JSON 403 for non-admins: the Settings page parses every
 	// response from these with r.json().

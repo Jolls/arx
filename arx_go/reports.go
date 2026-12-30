@@ -94,13 +94,7 @@ func (h *Handler) ReportsDashboard(w http.ResponseWriter, r *http.Request) {
 // renderDashboardCard executes one named card fragment from
 // templates/reports/dashboard.html (no layout), for the dashboard's lazy-loaded cards (#435).
 func (h *Handler) renderDashboardCard(w http.ResponseWriter, name string, data any) {
-	tmpl := h.tmpl(w, "layout:reports/dashboard.html")
-	if tmpl == nil {
-		return
-	}
-	if err := tmpl.ExecuteTemplate(w, name, data); err != nil {
-		serverError(w, "template execute error", err)
-	}
+	h.renderFragment(w, "layout:reports/dashboard.html", name, data)
 }
 
 // renderDashboardCardError renders the shared card-failure fragment with a 500 status, so the

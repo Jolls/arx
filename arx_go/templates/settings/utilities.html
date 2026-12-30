@@ -1,48 +1,44 @@
 {{define "content"}}
 <div class="content">
     <h2 class="mb-1">Utilities</h2>
-    <p class="text-muted mb-4" style="font-size:0.85em;">Read-only data-integrity diagnostics. Nothing on this page modifies data.</p>
+    <p class="text-muted small mb-4">Read-only data-integrity diagnostics. Nothing on this page modifies data.</p>
 
     <a href="/settings" class="btn btn-sm btn-secondary mb-4"><i class="bi bi-arrow-left"></i> Back to Settings</a>
 
-    {{if .Errors}}
-    <div class="alert alert-danger" role="alert">
-        <strong>Some checks could not run:</strong>
-        <ul class="mb-0">{{range .Errors}}<li>{{.}}</li>{{end}}</ul>
-    </div>
-    {{end}}
-
-    {{range .Checks}}
+    {{range .Utilities}}
     <div class="card mb-3">
         <div class="card-header d-flex justify-content-between align-items-center">
             <span>{{.Title}}</span>
-            {{if .Rows}}
-            <span class="badge bg-danger">{{len .Rows}}</span>
-            {{else}}
-            <span class="badge bg-success">0</span>
-            {{end}}
+            <button type="button" class="btn btn-sm btn-primary" data-utility="/settings/utilities/{{.Key}}" aria-label="Run {{.Title}}"><i class="bi bi-play-fill"></i> Run</button>
         </div>
         <div class="card-body">
-            <p class="text-muted mb-2" style="font-size:0.85em;">{{.Desc}}</p>
-            {{if .Rows}}
-            <div class="table-responsive">
-                <table class="table table-sm mb-0">
-                    <thead><tr><th>Item</th><th>Problem</th></tr></thead>
-                    <tbody>
-                    {{range .Rows}}
-                        <tr>
-                            <td>{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</td>
-                            <td>{{.Detail}}</td>
-                        </tr>
-                    {{end}}
-                    </tbody>
-                </table>
-            </div>
-            {{else}}
-            <p class="text-success mb-0" style="font-size:0.9em;">No issues found.</p>
-            {{end}}
+            <p class="text-muted small mb-0">{{.Desc}}</p>
+            <div data-utility-results aria-live="polite"></div>
         </div>
     </div>
     {{end}}
 </div>
+<script src="/static/settings/utilities.js?v={{.AppVersion}}"></script>
+{{end}}
+
+{{/* utility_results: one utility's results (UtilityRun), loaded into its card. Dot is the []utilRow. */}}
+{{define "utility_results"}}
+{{if .}}
+<p class="text-danger small mt-3 mb-2">{{plural (len .) "issue"}} found.</p>
+<div class="table-responsive">
+    <table class="table table-sm mb-0">
+        <thead><tr><th>Item</th><th>Problem</th></tr></thead>
+        <tbody>
+        {{range .}}
+            <tr>
+                <td class="text-nowrap">{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</td>
+                <td>{{.Detail}}</td>
+            </tr>
+        {{end}}
+        </tbody>
+    </table>
+</div>
+{{else}}
+<p class="text-success small mt-3 mb-0">No issues found.</p>
+{{end}}
 {{end}}
