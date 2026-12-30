@@ -378,6 +378,39 @@ func TestIntegration_POWrites_AddSuggestions(t *testing.T) {
 	}
 }
 
+// POAddSuggestions: a vendor part number accepted on a PO makes its supplier the preferred one of a
+// part that has none; on an RFQ quote, open or not, the supplier was only asked for a price (#679).
+func TestIntegration_POWrites_AddSuggestions_Preferred(t *testing.T) {
+	h := liveHandler(t)
+	f, cleanup := seedPOFixture(t, h)
+	t.Cleanup(cleanup)
+	const other = 1001 // seed supplier
+
+	for _, c := range []struct {
+		name, num, status, tick string
+		before, want            int
+	}{
+		{"open quote", f.Q1, "rfq", "1", 0, 0},
+		{"declined quote", f.Q1, "cancelled", "1", 0, 0},
+		{"awarded quote", f.Q1, "closed", "1", 0, 0},
+		{"not ticked", f.Full, "open", "", 0, 0},
+		{"already has one", f.Full, "open", "1", other, other},
+		{"PO", f.Full, "open", "1", 0, f.Co},
+	} {
+		smokeExec(context.Background(), h, `UPDATE purchase_order SET status=$2 WHERE number=$1`, c.num, c.status)
+		smokeExec(context.Background(), h, `UPDATE part SET default_supplier_id=NULLIF($2::int, 0) WHERE id=$1`, f.P2, c.before)
+		rec := httptest.NewRecorder()
+		h.POAddSuggestions(rec, withPath(postForm("/po/x/add-suggestions", url.Values{
+			"supplier_id": {strconv.Itoa(f.Co)}, "links_count": {"1"},
+			"add_0": {c.tick}, "part_id_0": {strconv.Itoa(f.P2)}, "supplier_pn_0": {"SPN-" + c.name},
+		}), "id", c.num))
+		assert302(t, c.name, rec)
+		if got := defaultSupplier(t, h, f.P2); got != c.want {
+			t.Errorf("%s: preferred supplier = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
 // POMarkPrinted: approved or RFQ → date_printed today (204); otherwise 403 and unchanged.
 func TestIntegration_POWrites_MarkPrinted(t *testing.T) {
 	h := liveHandler(t)
