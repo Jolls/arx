@@ -137,3 +137,30 @@ func TestBuildDSN_TestProfileInheritsProd(t *testing.T) {
 		t.Errorf("test DSN should swap to ArxDev: %s", dev)
 	}
 }
+
+// Blank keeps the pre-#683 "require"; a value that is neither mode verifies, so a typo or
+// "disable" can't weaken the connection.
+func TestBuildDSN_SSLMode(t *testing.T) {
+	for _, c := range []struct {
+		name, prod, test string
+		testMode         bool
+		want             string
+	}{
+		{"blank", "", "", false, "require"},
+		{"require", "require", "", false, "require"},
+		{"verify", "verify-full", "", false, "verify-full"},
+		{"disable verifies", "disable", "", false, "verify-full"},
+		{"typo verifies", "verify_full", "", false, "verify-full"},
+		{"test inherits", "verify-full", "", true, "verify-full"},
+		{"test overrides", "verify-full", "require", true, "require"},
+		{"test ignored in prod", "require", "verify-full", false, "require"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := Config{DBServer: "pghost:5432", DBName: "ArxProd", TestDBName: "ArxDev", DBUser: "arx",
+				DBSSLMode: c.prod, TestDBSSLMode: c.test, TestMode: c.testMode}
+			if dsn := b.BuildDSN("pw"); !strings.HasSuffix(dsn, "?sslmode="+c.want) {
+				t.Errorf("BuildDSN = %q, want sslmode=%s", dsn, c.want)
+			}
+		})
+	}
+}

@@ -113,14 +113,14 @@ These are the default settings. They can be changed, and categories added, in Se
 
 ## Build
 
-Requires Go 1.27+ and a PostgreSQL database (TLS required).
+Requires Go 1.27.5+ and a PostgreSQL database (TLS required).
 
 ```bat
 cd arx_go
 build.bat
 ```
 
-Outputs `arx_go\Arx.exe`. Runs all tests before building.
+Outputs `arx_go\Arx.exe`. Runs all tests and a vulnerability check (needs internet access) before building.
 
 ---
 

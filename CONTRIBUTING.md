@@ -32,7 +32,7 @@ docker compose -f SQL/compose.yml restart db        # reset to a fresh seed
 docker compose -f SQL/compose.yml down              # remove
 ```
 
-Then in Settings, turn on Test Mode, set DB Server to `127.0.0.1:55432` (the field takes `host:port`), Username to `postgres` and Password to `postgres`, and save. The Test Connection fields can stay blank because they inherit these, and the test database name defaults to `ArxDev`. Log in as `admin`/`admin` or `tester`/`tester` (see [`SQL/SCHEMA.md`](SQL/SCHEMA.md)).
+Then in Settings, turn on Test Mode, set DB Server to `127.0.0.1:55432` (the field takes `host:port`), Server Certificate to "Encrypt only" (the container's certificate is self-signed), Username to `postgres` and Password to `postgres`, and save. The Test Connection fields can stay blank because they inherit these, and the test database name defaults to `ArxDev`. Log in as `admin`/`admin` or `tester`/`tester` (see [`SQL/SCHEMA.md`](SQL/SCHEMA.md)).
 
 ## Integration tests
 

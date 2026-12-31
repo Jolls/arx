@@ -53,9 +53,22 @@ timed out; port blocked.
 **Symptom:** "The secure (TLS) connection to the server failed".
 
 **Causes:** the server has TLS disabled (Arx always requires TLS); the port is not a Postgres
-port; certificate problem.
+port.
 
 **Fix:** enable TLS on the server, or check the address and port.
+
+**Symptom:** "The database server's certificate could not be verified". Only when Server Certificate
+is set to "Verify" in Settings, or a `root.crt` file is present (see below).
+
+**Causes:** the server address is an IP address or alias that is not on the certificate; the
+certificate is self-signed, from a private certificate authority (CA), or expired; or something other
+than your database server answered.
+
+**Fix:** use the server name that is on the certificate. For a private CA, add its certificate to the
+operating system's trusted roots, or save it as `%APPDATA%\postgresql\root.crt`
+(`~/.postgresql/root.crt` on Linux), which then replaces the system roots for database connections.
+Only for a server you know uses a self-signed certificate, set Server Certificate to "Encrypt only":
+the connection is still encrypted, but Arx no longer checks which server it is talking to.
 
 ## db_connect_failed
 

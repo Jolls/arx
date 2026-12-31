@@ -33,8 +33,9 @@ func TestClassifyConnectError(t *testing.T) {
 		{"dns", &net.DNSError{Err: "no such host", Name: "db.example"}, "db_host_unreachable", ""},
 		{"timeout", timeoutErr{}, "db_host_unreachable", ""},
 		{"conn refused", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}, "db_host_unreachable", ""},
-		{"x509", x509.UnknownAuthorityError{}, "db_tls_failed", ""},
-		{"tls refused", errors.New("server refused TLS connection"), "db_tls_failed", ""},
+		{"x509", x509.UnknownAuthorityError{}, "db_tls_failed", "certificate could not be verified"},
+		{"x509 host name", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "db.example"}, "db_tls_failed", "certificate could not be verified"},
+		{"tls refused", errors.New("server refused TLS connection"), "db_tls_failed", "TLS enabled"},
 		{"unclassified text", errors.New("something odd"), "db_connect_failed", fallback},
 		{"other pg error", &pgconn.PgError{Code: "53300", Message: "too many connections"}, "db_connect_failed", fallback},
 	}

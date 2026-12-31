@@ -17,6 +17,7 @@ func clearConfigEnv(t *testing.T) {
 	keys := []string{
 		"PM_PORT", "PORT", "DB_SERVER", "DB_NAME",
 		"TEST_DB_SERVER", "TEST_DB_NAME", "TEST_DB_USER",
+		"DB_SSLMODE", "TEST_DB_SSLMODE",
 		"DB_USER", "DOC_CONTROL_ROOT", "TEST_MODE", "DEBUG_MODE",
 		"PO_FOLDER_ROOT", "SUPPLIER_FILES_ROOT", "IMAGE_ROOT",
 		"SESSION_SECRET",
@@ -192,6 +193,8 @@ var stringFields = []struct {
 	{"TestDBServer", "TEST_DB_SERVER", "test_db_server", "", func(c *Config) string { return c.TestDBServer }},
 	{"TestDBName", "TEST_DB_NAME", "test_db_name", "ArxDev", func(c *Config) string { return c.TestDBName }},
 	{"TestDBUser", "TEST_DB_USER", "test_db_user", "", func(c *Config) string { return c.TestDBUser }},
+	{"DBSSLMode", "DB_SSLMODE", "db_sslmode", "", func(c *Config) string { return c.DBSSLMode }},
+	{"TestDBSSLMode", "TEST_DB_SSLMODE", "test_db_sslmode", "", func(c *Config) string { return c.TestDBSSLMode }},
 }
 
 // localJSON returns a local.json document with the one key set.

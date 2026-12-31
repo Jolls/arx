@@ -18,6 +18,7 @@ type LocalConfig struct {
 	DBServer          string `json:"db_server"`
 	DBName            string `json:"db_name"`
 	DBUser            string `json:"db_user"`
+	DBSSLMode         string `json:"db_sslmode,omitempty"`
 	DocControlRoot    string `json:"doc_control_root"`
 	POFolderRoot      string `json:"po_folder_root"`
 	SupplierFilesRoot string `json:"supplier_files_root"`
@@ -27,6 +28,7 @@ type LocalConfig struct {
 	TestDBServer      string `json:"test_db_server,omitempty"`
 	TestDBName        string `json:"test_db_name,omitempty"`
 	TestDBUser        string `json:"test_db_user,omitempty"`
+	TestDBSSLMode     string `json:"test_db_sslmode,omitempty"`
 }
 
 // ErrCorrupt marks a config file that exists but is not valid JSON. The JSON error

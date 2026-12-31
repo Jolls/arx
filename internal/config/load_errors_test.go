@@ -168,3 +168,23 @@ func TestSaveLocalAfterLoad_ReplacesOldBadFile(t *testing.T) {
 		t.Errorf("LoadLocal() = %+v, %v; want DBServer new", lc, err)
 	}
 }
+
+// A damaged local.json may have held verify-full, so the lost choice counts as verify, not as
+// the blank that means require (#683).
+func TestLoad_CorruptLocalVerifiesCertificate(t *testing.T) {
+	for _, c := range []struct{ name, local, env, want string }{
+		{"corrupt", "{", "", SSLModeVerifyFull},
+		{"corrupt, set in env", "{", SSLModeRequire, SSLModeRequire},
+		{"readable", "{}", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			isolateStores(t)
+			clearConfigEnv(t)
+			writeLocalJSON(t, c.local)
+			t.Setenv("DB_SSLMODE", c.env)
+			if got := Load("v0").DBSSLMode; got != c.want {
+				t.Errorf("DBSSLMode = %q, want %q", got, c.want)
+			}
+		})
+	}
+}

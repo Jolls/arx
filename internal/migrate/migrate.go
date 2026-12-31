@@ -14,12 +14,14 @@ package migrate
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -41,6 +43,17 @@ var errUsage = errors.New("usage: migrate status | migrate up [--yes]")
 // Run executes `status` or `up` (args excludes the program name).
 func Run(ctx context.Context, args []string, getenv func(string) string, in io.Reader, out io.Writer) error {
 	return run(ctx, args, getenv, in, out, migrations.FS)
+}
+
+// allowsPlaintext reports whether any connection attempt cfg makes could cross a network
+// without TLS: sslmode disable, allow, or prefer (pgx's default) (#683). Unix sockets are fine.
+func allowsPlaintext(cfg *pgx.ConnConfig) bool {
+	plain := func(host string, port uint16, tlsConfig *tls.Config) bool {
+		network, _ := pgconn.NetworkAddress(host, port)
+		return tlsConfig == nil && network != "unix"
+	}
+	return plain(cfg.Host, cfg.Port, cfg.TLSConfig) ||
+		slices.ContainsFunc(cfg.Fallbacks, func(f *pgconn.FallbackConfig) bool { return plain(f.Host, f.Port, f.TLSConfig) })
 }
 
 // run is Run with the migrations taken from fsys, so tests can pass their own.
@@ -69,6 +82,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, in io.R
 	}
 	if cfg.Database == "" {
 		return fmt.Errorf("%s must name a database", DSNEnv)
+	}
+	if allowsPlaintext(cfg) {
+		return fmt.Errorf("%s allows an unencrypted connection: add sslmode=require, or sslmode=verify-full to also check the server's certificate", DSNEnv)
 	}
 	fmt.Fprintf(out, "Target: %s:%d/%s (user %s)\n", cfg.Host, cfg.Port, cfg.Database, cfg.User)
 
