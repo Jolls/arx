@@ -464,16 +464,16 @@ func TestIntegration_UtilitiesSoftDeletedPointers(t *testing.T) {
 	repExec(t, h, `UPDATE company SET primary_attachment_id=$2 WHERE id=$1`, co, coAtt)
 
 	find := func() (part, comp *utilRow) {
-		c, err := h.checkSoftDeletedAttachmentPointers(context.Background())
+		rows, err := h.checkSoftDeletedAttachmentPointers(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i := range c.Rows {
-			switch c.Rows[i].Label {
+		for i := range rows {
+			switch rows[i].Label {
 			case pn:
-				part = &c.Rows[i]
+				part = &rows[i]
 			case coName:
-				comp = &c.Rows[i]
+				comp = &rows[i]
 			}
 		}
 		return
@@ -518,12 +518,12 @@ func TestIntegration_UtilitiesDeadLinks(t *testing.T) {
 	repInsert(t, h, `INSERT INTO company_attachment (supplier_id, file_path, is_active) VALUES ($1,'LOCAL:rpt-co-present.pdf',TRUE) RETURNING supplier_attachment_id`,
 		[]any{co}, `DELETE FROM company_attachment WHERE supplier_attachment_id=$1`)
 
-	c, err := h.checkDeadLinks(context.Background())
+	rows, err := h.checkDeadLinks(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	var partRows, coRows []utilRow
-	for _, r := range c.Rows {
+	for _, r := range rows {
 		switch r.Label {
 		case pn:
 			partRows = append(partRows, r)
@@ -1041,11 +1041,80 @@ func TestIntegration_ReportsExportCSV(t *testing.T) {
 func TestIntegration_UtilitiesChecksRun(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
-	for _, check := range []func(context.Context) (utilCheck, error){
-		h.checkDeadLinks, h.checkSoftDeletedAttachmentPointers,
+	for _, u := range h.utilities() {
+		if _, err := u.run(ctx); err != nil {
+			t.Errorf("%s: %v", u.Title, err)
+		}
+	}
+}
+
+// TestIntegration_CategoryIssues: the Part category issues utility (#677) lists a part once with
+// every setting its category has off but the part has data for, a built part with no BOM and a part
+// with no category. It leaves out data that fits, price history, PO receipts and inactive parts.
+func TestIntegration_CategoryIssues(t *testing.T) {
+	h := liveHandler(t)
+	co, _ := repCompany(t, h)
+	po, _ := repPO(t, h, co, nil, nil, nil)
+	add := func(insert string, args ...any) int {
+		t.Helper()
+		table := strings.Fields(insert)[2]
+		return repInsert(t, h, insert+" RETURNING id", args, "DELETE FROM "+table+" WHERE id=$1")
+	}
+	addPOLine := func(part int) int {
+		return add(`INSERT INTO po_line (po_id, part_id, line_number, qty) VALUES ($1,$2,1,1)`, po, part)
+	}
+	const price = `INSERT INTO price (part_id, supplier_id, price_ea, is_active) VALUES ($1,$2,1,$3)`
+	const txn = `INSERT INTO inventory_transaction (part_id, txn_type, qty, txn_date, po_line_id) VALUES ($1,$2,1,CURRENT_DATE,$3)`
+
+	component, _ := repPart(t, h, "BUY")
+	all, allPN := repPart(t, h, "DWG")
+	add(`INSERT INTO bom (parent_part_id, component_part_id, line_number, qty) VALUES ($1,$2,1,1)`, all, component)
+	add(`INSERT INTO bom (parent_part_id, component_part_id, line_number, qty) VALUES ($1,$2,2,1)`, all, component)
+	addPOLine(all)
+	add(price, all, co, true)
+	add(`INSERT INTO mfg_part (part_id, mfg_id, mfg_part_number) VALUES ($1,$2,'RPT-MPN')`, all, co)
+	add(`INSERT INTO supplier_part (part_id, supplier_id) VALUES ($1,$2)`, all, co)
+	add(txn, all, "adjustment", nil)
+
+	fits, fitsPN := repPart(t, h, "BUY")
+	add(price, fits, co, true)
+
+	quiet, quietPN := repPart(t, h, "SVC") // Orders on, Inventory off: a PO receipt is normal
+	add(txn, quiet, "receipt", addPOLine(quiet))
+	history, historyPN := repPart(t, h, "DWG")
+	add(price, history, co, false)
+	_, noBOMPN := repPart(t, h, "MFG")
+	_, formPN := repPart(t, h, "FORM")
+	none, nonePN := repPart(t, h, "BUY")
+	repExec(t, h, `UPDATE part SET category=NULL WHERE id=$1`, none)
+	inactive, inactivePN := repPart(t, h, "MFG")
+	repExec(t, h, `UPDATE part SET is_active=FALSE WHERE id=$1`, inactive)
+
+	rows, err := h.checkCategoryIssues(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]utilRow{}
+	for _, r := range rows {
+		got[r.Label] = append(got[r.Label], r)
+	}
+	for pn, want := range map[string]string{
+		allPN: "DWG has these settings off, but the part has data for them: BOM (2 lines), Orders (1 PO line), " +
+			"Pricing (1 active price), Mfg Parts (1 part number), Suppliers (1 supplier part), Inventory (1 stock movement)",
+		noBOMPN: "MFG parts are built from a BOM, but this one has no BOM lines",
+		nonePN:  "No category set",
 	} {
-		if c, err := check(ctx); err != nil {
-			t.Errorf("%s: %v", c.Title, err)
+		if len(got[pn]) != 1 || got[pn][0].Detail != want {
+			t.Errorf("%s rows = %+v, want one: %s", pn, got[pn], want)
+		}
+	}
+	if r := got[allPN]; len(r) == 1 && r[0].URL != fmt.Sprintf("/part/%d", all) {
+		t.Errorf("URL = %q", r[0].URL)
+	}
+	for name, pn := range map[string]string{"BUY with a price": fitsPN, "SVC with a PO receipt": quietPN,
+		"DWG with price history": historyPN, "FORM without a BOM": formPN, "inactive": inactivePN} {
+		if len(got[pn]) != 0 {
+			t.Errorf("%s flagged: %+v", name, got[pn])
 		}
 	}
 }

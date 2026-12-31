@@ -22,7 +22,13 @@ func (h *Handler) renderPrint(w http.ResponseWriter, page string, data any) {
 // renderPopout executes one named fragment from templates/shared/popouts.html (no layout),
 // for the hover-popout component (#365).
 func (h *Handler) renderPopout(w http.ResponseWriter, name string, data any) {
-	tmpl := h.tmpl(w, "popouts")
+	h.renderFragment(w, "popouts", name, data)
+}
+
+// renderFragment executes one named template from the pre-parsed set key (see parseTemplates),
+// without the layout, for HTML that a page script loads.
+func (h *Handler) renderFragment(w http.ResponseWriter, key, name string, data any) {
+	tmpl := h.tmpl(w, key)
 	if tmpl == nil {
 		return
 	}

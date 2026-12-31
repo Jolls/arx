@@ -125,6 +125,7 @@ func TestAdminOnlyRoutes_RefuseNonAdmin(t *testing.T) {
 		{http.MethodPost, "/settings/digikey", false},
 		{http.MethodGet, "/settings/backup", false},
 		{http.MethodGet, "/settings/utilities", false},
+		{http.MethodGet, "/settings/utilities/dead-links", false},
 		{http.MethodPost, "/settings/users", false},
 		{http.MethodPost, "/settings/users/1/password", false},
 		{http.MethodPost, "/settings/users/1/toggle-active", false},
