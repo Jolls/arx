@@ -157,6 +157,9 @@ SELECT pl.parent_part_id, pn.id, pl.qty, pn.part_number, pn.description,
        pn.revision, COALESCE(pn.category, '') AS category,
        pn.stock_on_hand, pn.reorder_min, pn.default_supplier_id,
        COALESCE(dc.name, '') AS default_supplier_name,
+       (SELECT sp.min_increment FROM supplier_part sp
+        WHERE sp.part_id = pn.id AND sp.supplier_id = pn.default_supplier_id
+        ORDER BY sp.preference, sp.id LIMIT 1) AS min_increment, -- same link as GetSupplierPartDefaults
        EXISTS(SELECT 1 FROM bom c WHERE c.parent_part_id = pn.id) AS has_bom
 FROM bom pl
 JOIN part pn ON pl.component_part_id = pn.id
@@ -492,7 +495,7 @@ SELECT COALESCE(sp.supplier_pn, '') AS supplier_pn, sp.min_increment,
         ORDER BY pr.pack_size LIMIT 1) AS price_ea
 FROM supplier_part sp
 WHERE sp.part_id = sqlc.arg(part_id) AND sp.supplier_id = sqlc.arg(supplier_id)
-ORDER BY sp.preference
+ORDER BY sp.preference, sp.id
 LIMIT 1;
 
 -- name: LinkSupplierPN :exec

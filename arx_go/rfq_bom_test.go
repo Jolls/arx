@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/url"
 	"slices"
 	"testing"
 )
@@ -20,11 +21,12 @@ func TestPlanRFQLines(t *testing.T) {
 		return 0, false
 	}
 	edge := func(child int, qty float64) bomEdge { return bomEdge{child, d(qty)} }
+	netStock := rfqOptions{Exclude: true}
 
 	t.Run("stock covers need, no line even below reorder_min", func(t *testing.T) {
 		a := p(2, "A", "BUY", 100, false)
 		a.ReorderMin = dp(120)
-		lines, err := planRFQLines(1, d(5), map[int][]bomEdge{1: {edge(2, 1)}}, map[int]rfqPart{2: a}, buy)
+		lines, err := planRFQLines(1, d(5), netStock, map[int][]bomEdge{1: {edge(2, 1)}}, map[int]rfqPart{2: a}, buy)
 		if err != nil || len(lines) != 0 {
 			t.Fatalf("got %v, %v; want no lines", lines, err)
 		}
@@ -33,18 +35,46 @@ func TestPlanRFQLines(t *testing.T) {
 	// The README tells users to list a tool at quantity 0 so it is shown but not ordered (#673).
 	t.Run("a purchased part at quantity 0 is not ordered", func(t *testing.T) {
 		byID := map[int]rfqPart{2: p(2, "PLATE", "BUY", 0, false), 3: p(3, "TOOL", "BUY", 0, false)}
-		lines, err := planRFQLines(1, d(5), map[int][]bomEdge{1: {edge(2, 1), edge(3, 0)}}, byID, buy)
+		lines, err := planRFQLines(1, d(5), netStock, map[int][]bomEdge{1: {edge(2, 1), edge(3, 0)}}, byID, buy)
 		if err != nil || len(lines) != 1 || lines[0].Part.ID != 2 {
 			t.Fatalf("got %v, %v; want only PLATE", lines, err)
 		}
 	})
 
-	t.Run("short part raised to reorder_min", func(t *testing.T) {
+	t.Run("top-up adds reorder_min to a short part", func(t *testing.T) {
 		a := p(2, "A", "BUY", 10, false)
 		a.ReorderMin = dp(30)
-		lines, _ := planRFQLines(1, d(50), map[int][]bomEdge{1: {edge(2, 1)}}, map[int]rfqPart{2: a}, buy)
+		lines, _ := planRFQLines(1, d(50), rfqOptions{Exclude: true, TopUp: true}, map[int][]bomEdge{1: {edge(2, 1)}}, map[int]rfqPart{2: a}, buy)
 		if q, ok := qtyOf(t, lines, 2); !ok || q != 70 {
 			t.Fatalf("qty = %v (found %v), want 70", q, ok)
+		}
+	})
+
+	t.Run("options and Min Incr. (#687)", func(t *testing.T) {
+		for _, c := range []struct {
+			name             string
+			opts             rfqOptions
+			need, stock, min float64
+			want             float64 // 0 = no line
+			raised           bool
+		}{
+			{"inventory ignored", rfqOptions{}, 10, 4, 8, 10, false},
+			{"stock subtracted, raised to the minimum", netStock, 10, 4, 8, 8, true},
+			{"topped up past the minimum", rfqOptions{Exclude: true, TopUp: true}, 10, 4, 8, 11, false},
+			{"a minimum, not a multiple", netStock, 7, 0, 5, 7, false},
+			{"equal to the minimum", netStock, 8, 0, 8, 8, false},
+			{"stock covers the need", netStock, 4, 4, 8, 0, false},
+			{"quantity 0, inventory ignored", rfqOptions{}, 0, 0, 8, 0, false},
+		} {
+			a := p(2, "A", "BUY", c.stock, false)
+			a.ReorderMin, a.MinIncrement = dp(5), dp(c.min)
+			lines, err := planRFQLines(1, d(1), c.opts, map[int][]bomEdge{1: {edge(2, c.need)}}, map[int]rfqPart{2: a}, buy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if q, ok := qtyOf(t, lines, 2); q != c.want || ok != (c.want != 0) || ok && lines[0].Raised != c.raised {
+				t.Errorf("%s: lines = %+v, want qty %v, raised %v", c.name, lines, c.want, c.raised)
+			}
 		}
 	})
 
@@ -53,7 +83,7 @@ func TestPlanRFQLines(t *testing.T) {
 		// SUB need 10, explode 7 -> C 7 + direct 5 = 12, stock 2 -> qty 10.
 		edges := map[int][]bomEdge{1: {edge(2, 2), edge(3, 1)}, 2: {edge(3, 1)}}
 		parts := map[int]rfqPart{2: p(2, "SUB", "ASM", 3, true), 3: p(3, "C", "BUY", 2, false)}
-		lines, err := planRFQLines(1, d(5), edges, parts, buy)
+		lines, err := planRFQLines(1, d(5), netStock, edges, parts, buy)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +95,7 @@ func TestPlanRFQLines(t *testing.T) {
 	t.Run("purchased part with BOM is not exploded; non-purchased no-BOM ignored", func(t *testing.T) {
 		edges := map[int][]bomEdge{1: {edge(2, 1), edge(3, 1)}, 2: {edge(4, 1)}}
 		parts := map[int]rfqPart{2: p(2, "B", "BUY", 0, true), 3: p(3, "LABOR", "OPS", 0, false), 4: p(4, "D", "BUY", 0, false)}
-		lines, _ := planRFQLines(1, d(1), edges, parts, buy)
+		lines, _ := planRFQLines(1, d(1), netStock, edges, parts, buy)
 		if len(lines) != 1 || lines[0].Part.ID != 2 {
 			t.Fatalf("lines = %v, want only part 2", lines)
 		}
@@ -76,7 +106,7 @@ func TestPlanRFQLines(t *testing.T) {
 		edges := map[int][]bomEdge{1: {edge(2, 1), edge(3, 1), edge(4, 1), edge(5, 1)}}
 		parts := map[int]rfqPart{2: p(2, "C", "BUY", 0, false), 3: p(3, "B", "BUY", 0, false),
 			4: p(4, "A", "BUY", 0, false), 5: p(5, "A", "BUY", 0, false)}
-		lines, _ := planRFQLines(1, d(1), edges, parts, buy)
+		lines, _ := planRFQLines(1, d(1), netStock, edges, parts, buy)
 		var ids []int
 		for _, l := range lines {
 			ids = append(ids, l.Part.ID)
@@ -92,10 +122,29 @@ func TestPlanRFQLines(t *testing.T) {
 			"BOM cycle detected at part ROOT": {2: p(2, "X", "ASM", 0, true), 1: p(1, "ROOT", "ASM", 0, true)},
 			"BOM cycle detected at part id 1": {2: p(2, "X", "ASM", 0, true)},
 		} {
-			_, err := planRFQLines(1, d(1), edges, parts, buy)
+			_, err := planRFQLines(1, d(1), netStock, edges, parts, buy)
 			if err == nil || err.Error() != want {
 				t.Fatalf("err = %v, want %q", err, want)
 			}
 		}
 	})
+}
+
+func TestRFQOptionsFrom(t *testing.T) {
+	for query, want := range map[string]rfqOptions{
+		"":                            {Exclude: true},
+		"topup=1":                     {Exclude: true, TopUp: true},
+		"exclude=0":                   {},
+		"exclude=0&topup=1":           {},
+		"exclude=0&exclude=1":         {Exclude: true},
+		"exclude=0&exclude=1&topup=1": {Exclude: true, TopUp: true},
+	} {
+		v, err := url.ParseQuery(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := rfqOptionsFrom(v); got != want {
+			t.Errorf("%q: %+v, want %+v", query, got, want)
+		}
+	}
 }

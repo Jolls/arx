@@ -12,18 +12,31 @@
         {{range .Created}}<li>{{range $i, $q := .}}{{if $i}}, {{end}}<a href="/po/{{$q.Number}}">RFQ {{$q.Number}}</a> &mdash; {{$q.SupplierName}}{{end}}</li>{{end}}
     </ul>
     {{else if not .Plan}}
-    <form method="get" class="d-flex align-items-end gap-2 mb-3">
+    <form method="get" class="d-flex flex-wrap align-items-end gap-3 mb-3" data-rfq-options>
         <div>
             <label for="rfq-n" class="form-label">Number of assemblies to build</label>
             <input type="number" id="rfq-n" name="n" class="form-control" min="0" step="any" value="{{.N}}" required autofocus>
+        </div>
+        <div>
+            <input type="hidden" name="exclude" value="0">
+            <div class="form-check">
+                <input type="checkbox" class="form-check-input" id="rfq-exclude" name="exclude" value="1" data-rfq-exclude{{if .Options.Exclude}} checked{{end}}>
+                <label class="form-check-label" for="rfq-exclude">Exclude items already in inventory</label>
+            </div>
+            <div class="form-check">
+                <input type="checkbox" class="form-check-input" id="rfq-topup" name="topup" value="1" data-rfq-topup{{if .Options.TopUp}} checked{{end}}{{if not .Options.Exclude}} disabled{{end}}>
+                <label class="form-check-label" for="rfq-topup">Top up to reorder minimum</label>
+            </div>
         </div>
         <button type="submit" class="btn btn-primary">Preview</button>
     </form>
     {{end}}
 
     {{if .Plan}}
-    <form method="post" action="/part/{{.Part.ID}}/create-rfqs" data-rfq-assign>
+    <form method="post" action="/part/{{.Part.ID}}/create-rfqs" autocomplete="off" data-rfq-assign>
         <input type="hidden" name="n" value="{{.N}}">
+        <input type="hidden" name="exclude" value="{{if .Options.Exclude}}1{{else}}0{{end}}">
+        {{if .Options.TopUp}}<input type="hidden" name="topup" value="1">{{end}}
         <p class="text-muted">Building {{.N}} &times; {{.Part.PartNumber}}. Adjust quantities, remove lines or assign suppliers; nothing is created until you confirm.</p>
         <div data-rfq-sections>
         {{range .Plan.Groups}}{{template "rfq_section" dict "ID" .SupplierID "Name" .SupplierName "Lines" .Lines}}{{end}}
@@ -52,12 +65,12 @@
         {{end}}
 
         {{if and (not .Plan.Groups) (not .Plan.Unsupplied)}}
-        <div class="alert alert-info">Nothing to order &mdash; {{if .Plan.HasPurchased}}stock covers the need.{{else}}no BOM part is in a Purchased category.{{end}}</div>
+        <div class="alert alert-info">Nothing to order &mdash; {{if not .Plan.HasPurchased}}no BOM part is in a Purchased category.{{else if .Options.Exclude}}stock covers the need.{{else}}the BOM needs none of its purchased parts.{{end}}</div>
         {{end}}
 
         <div class="d-flex gap-2 mt-3">
             {{if or .Plan.Groups .Plan.Unsupplied}}<button type="submit" class="btn btn-primary" data-rfq-submit>Create RFQs</button>{{end}}
-            <a href="/part/{{.Part.ID}}/create-rfqs" class="btn btn-secondary">Change quantity</a>
+            <a href="/part/{{.Part.ID}}/create-rfqs?exclude={{if .Options.Exclude}}1{{else}}0{{end}}{{if .Options.TopUp}}&amp;topup=1{{end}}" class="btn btn-secondary">Change quantity</a>
         </div>
     </form>
     <template id="rfq-section-tpl">{{template "rfq_section" dict "ID" "" "Name" ""}}</template>
@@ -74,6 +87,7 @@
     {{end}}
 </div>
 <script src="/static/parts/remove_row.js?v={{.AppVersion}}"></script>
+<script src="/static/parts/rfq_options.js?v={{.AppVersion}}"></script>
 <script src="/static/parts/rfq_assign.js?v={{.AppVersion}}"></script>
 {{end}}
 
@@ -113,7 +127,8 @@
     <td>
         <input type="hidden" name="pid" value="{{.Line.Part.ID}}">
         <input type="hidden" name="sec" value="{{.Sec}}">
-        <input type="number" name="qty" class="form-control form-control-sm" min="0" step="any" value="{{printf "%.5g" .Line.Qty}}">
+        <input type="number" name="qty" class="form-control form-control-sm" min="0" step="any" value="{{printf "%g" .Line.Qty}}">
+        <div class="form-text{{if not .Line.Raised}} d-none{{end}}" data-rfq-raised>Raised to Min Incr.</div>
     </td>
     <td class="text-center">
         {{if .Sec}}<button type="button" class="btn btn-secondary btn-sm" data-remove-row title="Remove line">&times;</button>

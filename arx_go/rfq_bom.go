@@ -31,7 +31,22 @@ type rfqPart struct {
 	ReorderMin   *decimal.Decimal
 	SupplierID   *int
 	SupplierName string
+	MinIncrement *decimal.Decimal // the preferred supplier's Min Incr.
 	HasBOM       bool
+}
+
+// rfqOptions are the Create RFQs checkboxes (#687).
+type rfqOptions struct {
+	Exclude bool // subtract stock from the need
+	TopUp   bool // add a short part's reorder_min; only with Exclude
+}
+
+// rfqOptionsFrom reads the checkboxes. An unchecked box sends nothing, so the page pairs "exclude"
+// with a hidden "0"; no "exclude" at all means not chosen yet, which is checked.
+func rfqOptionsFrom(v url.Values) rfqOptions {
+	o := rfqOptions{Exclude: !v.Has("exclude") || slices.Contains(v["exclude"], "1")}
+	o.TopUp = o.Exclude && v.Get("topup") == "1"
+	return o
 }
 
 type bomEdge struct {
@@ -40,11 +55,12 @@ type bomEdge struct {
 }
 
 // rfqLine is one purchased part to order: total Need across the BOM, and the
-// computed order Qty after netting stock and reorder_min.
+// order Qty computed from it (see planRFQLines).
 type rfqLine struct {
-	Part rfqPart
-	Need decimal.Decimal
-	Qty  decimal.Decimal
+	Part   rfqPart
+	Need   decimal.Decimal
+	Qty    decimal.Decimal
+	Raised bool // Qty was raised to the supplier's Min Incr.
 }
 
 type rfqSupplierGroup struct {
@@ -99,8 +115,10 @@ func bomPostOrder(root int, edges map[int][]bomEdge, byID map[int]rfqPart) ([]in
 // across every path before netting, so a part used in several places is netted
 // against stock once; non-purchased sub-assemblies are netted before exploding.
 // Parts are visited parents-first (reverse DFS post-order) so each part's total
-// need is final before it's netted. A BOM cycle is an error.
-func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, byID map[int]rfqPart, purchased func(category string) bool) ([]rfqLine, error) {
+// need is final before it's netted. Without opts.Exclude every stock counts as 0. A short part's
+// quantity then gets reorder_min added with opts.TopUp, and is raised to the preferred supplier's
+// Min Incr. A BOM cycle is an error.
+func planRFQLines(root int, n decimal.Decimal, opts rfqOptions, edges map[int][]bomEdge, byID map[int]rfqPart, purchased func(category string) bool) ([]rfqLine, error) {
 	order, err := bomPostOrder(root, edges, byID)
 	if err != nil {
 		return nil, err
@@ -113,20 +131,28 @@ func planRFQLines(root int, n decimal.Decimal, edges map[int][]bomEdge, byID map
 		x := need[id]
 		if id != root {
 			p := byID[id]
+			stock := p.Stock
+			if !opts.Exclude {
+				stock = decimal.Zero
+			}
 			if purchased(p.Category) {
-				if x.GreaterThan(p.Stock) {
-					qty := x.Sub(p.Stock)
-					if p.ReorderMin != nil && p.ReorderMin.IsPositive() {
+				if x.GreaterThan(stock) {
+					qty := x.Sub(stock)
+					if opts.TopUp && p.ReorderMin != nil && p.ReorderMin.IsPositive() {
 						qty = qty.Add(*p.ReorderMin)
 					}
-					lines = append(lines, rfqLine{Part: p, Need: x, Qty: qty})
+					raised := p.MinIncrement != nil && p.MinIncrement.GreaterThan(qty)
+					if raised {
+						qty = *p.MinIncrement
+					}
+					lines = append(lines, rfqLine{Part: p, Need: x, Qty: qty, Raised: raised})
 				}
 				continue
 			}
 			if !p.HasBOM {
 				continue
 			}
-			x = decimal.Max(x.Sub(p.Stock), decimal.Zero)
+			x = decimal.Max(x.Sub(stock), decimal.Zero)
 		}
 		for _, e := range edges[id] {
 			need[e.child] = need[e.child].Add(x.Mul(e.qty))
@@ -156,7 +182,7 @@ func (h *Handler) loadRFQGraph(ctx context.Context, root int) (map[int][]bomEdge
 	for _, c := range comps {
 		byID[c.ID] = rfqPart{ID: c.ID, PartNumber: c.PartNumber, Description: c.Description, Revision: c.Revision,
 			Category: c.Category, Stock: c.Stock, ReorderMin: c.ReorderMin, SupplierID: c.SupplierID,
-			SupplierName: c.SupplierName, HasBOM: c.HasBOM}
+			SupplierName: c.SupplierName, MinIncrement: c.MinIncrement, HasBOM: c.HasBOM}
 	}
 	edges := map[int][]bomEdge{}
 	for _, c := range comps {
@@ -170,12 +196,12 @@ func (h *Handler) loadRFQGraph(ctx context.Context, root int) (map[int][]bomEdge
 
 // buildRFQPlan computes the purchase lines for n assemblies of root and groups
 // them by default supplier.
-func (h *Handler) buildRFQPlan(ctx context.Context, root int, n decimal.Decimal) (rfqPlan, error) {
+func (h *Handler) buildRFQPlan(ctx context.Context, root int, n decimal.Decimal, opts rfqOptions) (rfqPlan, error) {
 	edges, byID, err := h.loadRFQGraph(ctx, root)
 	if err != nil {
 		return rfqPlan{}, err
 	}
-	lines, err := planRFQLines(root, n, edges, byID, h.isPurchasedCategory)
+	lines, err := planRFQLines(root, n, opts, edges, byID, h.isPurchasedCategory)
 	if err != nil {
 		return rfqPlan{}, err
 	}
@@ -215,11 +241,13 @@ func (h *Handler) PartCreateRFQs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	opts := rfqOptionsFrom(r.URL.Query())
+	data["Options"] = opts
 	if nStr := fv(r, "n"); nStr != "" {
 		n, err := parseDecimal(nStr)
 		if err != nil || !n.IsPositive() {
 			data["Error"] = "Enter a number of assemblies greater than zero."
-		} else if plan, err := h.buildRFQPlan(r.Context(), p.ID, n); err != nil {
+		} else if plan, err := h.buildRFQPlan(r.Context(), p.ID, n, opts); err != nil {
 			data["Error"] = h.userText(orServerErr(err, "Error planning RFQs"))
 		} else {
 			data["N"], data["Plan"] = nStr, plan
@@ -335,7 +363,7 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 		h.renderError(w, r, "Invalid number of assemblies")
 		return
 	}
-	plan, err := h.buildRFQPlan(r.Context(), p.ID, n)
+	plan, err := h.buildRFQPlan(r.Context(), p.ID, n, rfqOptionsFrom(r.Form))
 	if err != nil {
 		h.renderError(w, r, h.userErr("Error planning RFQs", err))
 		return

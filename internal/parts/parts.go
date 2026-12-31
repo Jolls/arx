@@ -99,6 +99,7 @@ type BOMComponent struct {
 	SupplierID  *int
 	// SupplierName is the default supplier's name, "" without one.
 	SupplierName string
+	MinIncrement *decimal.Decimal // the default supplier's, nil without one
 	HasBOM       bool
 }
 
@@ -519,7 +520,7 @@ func (s *Service) ListBOMGraph(ctx context.Context, rootID int) ([]BOMComponent,
 		out[i] = BOMComponent{ParentID: r.ParentPartID, ID: r.ID, Qty: r.Qty, PartNumber: r.PartNumber,
 			Description: r.Description, Revision: r.Revision, Category: r.Category, Stock: r.StockOnHand,
 			ReorderMin: r.ReorderMin, SupplierID: r.DefaultSupplierID, SupplierName: r.DefaultSupplierName,
-			HasBOM: r.HasBom}
+			MinIncrement: r.MinIncrement, HasBOM: r.HasBom}
 	}
 	return out, nil
 }
