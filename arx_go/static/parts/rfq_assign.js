@@ -1,6 +1,7 @@
 // Create RFQs preview (#667): a data-rfq-assign form moves parts with no preferred supplier into
 // supplier sections and adds further suppliers to a section. Assigning a part raises its quantity to
-// the supplier's Min Incr., unless the user edited it (#687). Nothing is ordered until the form is sent.
+// the supplier's Min Incr., unless the user edited it (#687). A section can go to an open RFQ: what is
+// already on it counts towards the Min Incr. (#686). Nothing is ordered until the form is sent.
 (function () {
     function formOf() { return document.querySelector('[data-rfq-assign]'); }
 
@@ -26,10 +27,41 @@
         row.querySelector('[data-rfq-pick-cell]').classList.toggle('d-none', assigned);
         row.querySelector('[data-rfq-undo]').classList.toggle('d-none', !assigned);
         tbody.appendChild(row);
+        update(row);
     }
 
-    // applyMin raises an unedited quantity to the supplier's Min Incr. The row is pending, which holds
-    // back Create RFQs, until the answer comes; row.rfqRequest tells a late answer from the current one.
+    var rfqs; // RFQ group -> part id -> quantities {low, high, new, by: {supplier id: quantity}}, read once
+
+    // onRFQ is what the RFQ chosen for the row's section has of its part, if any; have is the quantity
+    // the section's own supplier has, or would get copied to a new quote.
+    function onRFQ(row) {
+        var section = row.closest('[data-rfq-section]');
+        if (!section) return undefined;
+        if (!rfqs) rfqs = JSON.parse(document.getElementById('page-data').textContent).onRFQ;
+        var rfq = rfqs[section.querySelector('[data-rfq-target]').value];
+        var on = rfq && rfq[row.querySelector('[name="pid"]').value];
+        if (!on) return undefined;
+        var supplier = section.querySelector('[data-rfq-primary]').value;
+        return {low: on.low, high: on.high, have: supplier in on.by ? on.by[supplier] : on.new};
+    }
+
+    // update shows what the chosen RFQ already has of the row's part, and works out an unedited
+    // quantity: data-rfq-base, raised if the supplier's total would stay below its Min Incr.
+    function update(row) {
+        var qty = row.querySelector('[name="qty"]'), note = row.querySelector('[data-rfq-on]'), on = onRFQ(row);
+        note.classList.toggle('d-none', !on);
+        if (on) note.textContent = 'On RFQ: ' + (on.low === on.high ? on.low : on.low + ' to ' + on.high) + '. Stock may have been counted for both.';
+        var raised = false;
+        if (!qty.dataset.rfqEdited) {
+            var missing = Math.round((Number(qty.dataset.rfqMin || 0) - (on ? on.have : 0)) * 100) / 100;
+            raised = missing > Number(qty.dataset.rfqBase);
+            qty.value = raised ? missing : qty.dataset.rfqBase;
+        }
+        row.querySelector('[data-rfq-raised]').classList.toggle('d-none', !raised);
+    }
+
+    // applyMin looks up the supplier's Min Incr. for a row. The row is pending, which holds back
+    // Create RFQs, until the answer comes; row.rfqRequest tells a late answer from the current one.
     function applyMin(row, sid) {
         var request = row.rfqRequest = {};
         row.setAttribute('data-rfq-pending', '');
@@ -39,22 +71,17 @@
             .then(function (d) {
                 if (row.rfqRequest !== request) return;
                 row.removeAttribute('data-rfq-pending');
-                var qty = row.querySelector('[name="qty"]');
-                if (!qty.dataset.rfqEdited && d.min_increment > Number(qty.value)) {
-                    qty.value = d.min_increment;
-                    row.querySelector('[data-rfq-raised]').classList.remove('d-none');
-                }
+                row.querySelector('[name="qty"]').dataset.rfqMin = d.min_increment || '';
+                update(row);
                 sync(formOf());
             });
     }
 
-    // dropMin undoes applyMin.
+    // dropMin undoes applyMin; move then recalculates the quantity.
     function dropMin(row) {
         row.rfqRequest = null;
         row.removeAttribute('data-rfq-pending');
-        var qty = row.querySelector('[name="qty"]');
-        if (!qty.dataset.rfqEdited) qty.value = qty.defaultValue;
-        row.querySelector('[data-rfq-raised]').classList.add('d-none');
+        row.querySelector('[name="qty"]').dataset.rfqMin = '';
     }
 
     function newSection(form, sid, name) {
@@ -65,6 +92,7 @@
         var primary = s.querySelector('[data-rfq-primary]');
         primary.name = 'sup_' + sid;
         primary.value = sid;
+        s.querySelector('[data-rfq-target]').name = 'rfq_' + sid;
         form.querySelector('[data-rfq-sections]').appendChild(s);
         return s;
     }
@@ -122,6 +150,7 @@
     document.addEventListener('change', function (e) {
         var form = e.target.closest('[data-rfq-assign]');
         if (!form) return;
+        if (e.target.matches('[data-rfq-target]')) e.target.closest('[data-rfq-section]').querySelectorAll('tbody tr').forEach(update);
         if (e.target.matches('[data-rfq-select-all]')) {
             form.querySelectorAll('[data-rfq-unassigned] [data-rfq-pick]').forEach(function (b) { b.checked = e.target.checked; });
         }
@@ -149,8 +178,16 @@
         });
     });
 
-    window.addEventListener('pageshow', function () {
+    // Going back, the browser can restore an RFQ choice without a change event, and into a reloaded page
+    // also a typed quantity, without the mark that keeps it.
+    window.addEventListener('pageshow', function (e) {
         var form = formOf();
-        if (form) sync(form);
+        if (!form) return;
+        form.querySelectorAll('[data-rfq-section] tbody tr').forEach(function (row) {
+            var qty = row.querySelector('[name="qty"]');
+            if (!e.persisted && qty.value !== qty.defaultValue) qty.dataset.rfqEdited = '1';
+            update(row);
+        });
+        sync(form);
     });
 })();

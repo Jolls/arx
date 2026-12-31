@@ -1604,6 +1604,14 @@ type rfqSupplier struct {
 	NeedsPreferred bool // a part on this quote has no preferred supplier
 }
 
+// rfqItemKey tells the items on an RFQ apart: the part number, or the description of a line without one.
+func rfqItemKey(partNumber, description string) string {
+	if partNumber != "" {
+		return partNumber
+	}
+	return description
+}
+
 // buildRFQGrid turns the flat (quote, line) rows into the comparison grid: one
 // column per quote (first-seen order), one row per part, cells aligned to columns
 // and padded to a rectangle. It marks the cheapest quoted cell in each row and the
@@ -1628,10 +1636,7 @@ func buildRFQGrid(lines []purchasing.RFQGroupLine) (suppliers []rfqSupplier, row
 		if ln.NeedsPreferred {
 			suppliers[col].NeedsPreferred = true
 		}
-		key := ln.PartNumber
-		if key == "" {
-			key = ln.Description
-		}
+		key := rfqItemKey(ln.PartNumber, ln.Description)
 		row, ok := rowIdx[key]
 		if !ok {
 			row = &rfqRow{PartNumber: ln.PartNumber, Rev: ln.Revision,

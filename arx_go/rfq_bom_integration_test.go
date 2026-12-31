@@ -317,6 +317,7 @@ func TestIntegration_PartCreateRFQs_ShowsCycle(t *testing.T) {
 }
 
 // confirmRFQs posts the preview form for root; the quotes it creates are removed when the test ends.
+// Like the page, it sends the current state of each RFQ chosen in vals, unless vals has one.
 func confirmRFQs(t *testing.T, f *rfqBOM, root int, rootPN string, vals url.Values) *httptest.ResponseRecorder {
 	t.Helper()
 	t.Cleanup(func() {
@@ -327,6 +328,15 @@ func confirmRFQs(t *testing.T, f *rfqBOM, root int, rootPN string, vals url.Valu
 		smokeExec(ctx, f.h, `DELETE FROM purchase_order_history WHERE po_id IN `+mine, notes)
 		smokeExec(ctx, f.h, `DELETE FROM purchase_order WHERE internal_notes=$1`, notes)
 	})
+	open, err := f.h.purchasing().ListOpenRFQLines(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range groupOpenRFQs(open) {
+		if key := fmt.Sprintf("rev_%d", g.Group); !vals.Has(key) {
+			vals.Set(key, g.Rev())
+		}
+	}
 	rec := httptest.NewRecorder()
 	f.h.PartCreateRFQsConfirm(rec, withID(postForm("/part/x/create-rfqs", vals), root))
 	return rec

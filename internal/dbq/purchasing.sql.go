@@ -13,6 +13,18 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+const addPOLineQtys = `-- name: AddPOLineQtys :exec
+UPDATE po_line l SET qty = l.qty + u.qty, part_id = COALESCE(l.part_id, u.part_id)
+FROM jsonb_to_recordset($1::text::jsonb) AS u(id int, qty numeric, part_id int)
+WHERE l.id = u.id
+`
+
+// Raises each line's qty (#686); a line typed without a part is linked to part_id.
+func (q *Queries) AddPOLineQtys(ctx context.Context, rows string) error {
+	_, err := q.db.ExecContext(ctx, addPOLineQtys, rows)
+	return err
+}
+
 const awardRFQQuote = `-- name: AwardRFQQuote :execrows
 UPDATE purchase_order SET status = 'closed', is_active = FALSE, date_modified = CURRENT_TIMESTAMP
 WHERE id = $1 AND status = 'rfq'
@@ -676,6 +688,75 @@ func (q *Queries) ListOpenRFQLineIDs(ctx context.Context, groupID int) ([]int, e
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenRFQLines = `-- name: ListOpenRFQLines :many
+SELECT po.id AS po_id, po.number, po.rfq_group_id::int AS group_id, po.supplier_id,
+       COALESCE(po.supplier_name, '') AS supplier_name,
+       pol.id AS pol_id, COALESCE(pol.line_number, 0)::int AS line_number, pol.part_id,
+       COALESCE(pol.part_number_snapshot, '') AS part_number, COALESCE(pol.revision_snapshot, '') AS revision,
+       COALESCE(pol.description, '') AS description,
+       COALESCE(pol.qty, 0)::numeric AS qty, COALESCE(pol.unit_cost, 0)::numeric AS unit_cost
+FROM purchase_order po
+LEFT JOIN po_line pol ON pol.po_id = po.id
+WHERE po.status = 'rfq' AND po.rfq_group_id IS NOT NULL
+  AND ($1::int IS NULL OR po.rfq_group_id = $1::int)
+ORDER BY po.rfq_group_id DESC, po.id, pol.line_number, pol.id
+`
+
+type ListOpenRFQLinesRow struct {
+	PoID         int
+	Number       string
+	GroupID      int
+	SupplierID   int
+	SupplierName string
+	PolID        *int
+	LineNumber   int
+	PartID       *int
+	PartNumber   string
+	Revision     string
+	Description  string
+	Qty          decimal.Decimal
+	UnitCost     decimal.Decimal
+}
+
+// One row per (quote, line) of every quote still in 'rfq' (#686), newest group first, quotes in id
+// order; a quote without lines once, with a NULL pol_id. A NULL group_id means every group.
+func (q *Queries) ListOpenRFQLines(ctx context.Context, groupID *int) ([]ListOpenRFQLinesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenRFQLines, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOpenRFQLinesRow
+	for rows.Next() {
+		var i ListOpenRFQLinesRow
+		if err := rows.Scan(
+			&i.PoID,
+			&i.Number,
+			&i.GroupID,
+			&i.SupplierID,
+			&i.SupplierName,
+			&i.PolID,
+			&i.LineNumber,
+			&i.PartID,
+			&i.PartNumber,
+			&i.Revision,
+			&i.Description,
+			&i.Qty,
+			&i.UnitCost,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1692,7 +1773,8 @@ type NextQuoteNumberRow struct {
 }
 
 // RFQ group group_id's anchor quote number (the PO whose id is group_id) and how many quotes the
-// group has; no row when no PO has that id. One read, outside any transaction like NextPONumber.
+// group has; no row when no PO has that id. One read; in a transaction that holds LockRFQGroup it counts
+// the quotes that transaction added too.
 func (q *Queries) NextQuoteNumber(ctx context.Context, groupID int) (NextQuoteNumberRow, error) {
 	row := q.db.QueryRowContext(ctx, nextQuoteNumber, groupID)
 	var i NextQuoteNumberRow

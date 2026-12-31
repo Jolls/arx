@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.220] - 2026-12-31
+### Added
+- Create RFQs: each supplier section can add its parts to an open RFQ instead of creating a new one; priced lines whose quantity grew are listed afterwards ([#686](https://github.com/Jolls/arx/issues/686))
+
 ## [0.8.219] - 2026-12-31
 ### Added
 - Create RFQs: "Exclude items already in inventory" (on by default) and "Top up to reorder minimum" (off by default) choose how quantities are worked out ([#687](https://github.com/Jolls/arx/issues/687))

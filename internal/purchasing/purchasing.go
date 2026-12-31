@@ -271,8 +271,8 @@ func (s *Service) NextPONumber(ctx context.Context) (string, error) {
 
 // NextQuoteNumber returns the number for RFQ group groupID's next quote: the
 // base of the group's anchor quote (the PO whose id is groupID) + "R" +
-// (quote count + 1); sql.ErrNoRows when no PO has id groupID. Call it outside
-// the quote's transaction, like NextPONumber.
+// (quote count + 1); sql.ErrNoRows when no PO has id groupID. Two callers at once
+// can get the same number unless both hold LockRFQGroup; the second save then fails.
 func (s *Service) NextQuoteNumber(ctx context.Context, groupID int) (string, error) {
 	r, err := s.q.NextQuoteNumber(ctx, groupID)
 	if err != nil {
@@ -493,6 +493,34 @@ type RFQQuote = dbq.GetRFQQuoteRow
 // GetRFQQuote returns the PO with number's id, status and links; sql.ErrNoRows when there is none.
 func (s *Service) GetRFQQuote(ctx context.Context, number string) (RFQQuote, error) {
 	return s.q.GetRFQQuote(ctx, number)
+}
+
+// OpenRFQLine is one (quote, line) row of a quote still in 'rfq'; PolID is nil for a quote without lines.
+type OpenRFQLine = dbq.ListOpenRFQLinesRow
+
+// ListOpenRFQLines returns the lines of every quote still in 'rfq', newest RFQ first, quotes in id
+// order; groupID limits it to one RFQ, nil means all.
+func (s *Service) ListOpenRFQLines(ctx context.Context, groupID *int) ([]OpenRFQLine, error) {
+	return s.q.ListOpenRFQLines(ctx, groupID)
+}
+
+// POLineAdd raises line ID's quantity by Qty, and links it to PartID if it has no part.
+type POLineAdd struct {
+	ID     int             `json:"id"`
+	Qty    decimal.Decimal `json:"qty"`
+	PartID int             `json:"part_id"`
+}
+
+// AddPOLineQtys applies rows. A line can appear only once in them.
+func (s *Service) AddPOLineQtys(ctx context.Context, rows []POLineAdd) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	arg, err := db.JSONRows(rows)
+	if err != nil {
+		return err
+	}
+	return s.q.AddPOLineQtys(ctx, arg)
 }
 
 // ListOpenRFQLineIDs returns the ids of every line of every quote in RFQ group groupID that is
