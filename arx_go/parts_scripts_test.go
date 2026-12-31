@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"html/template"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,7 +45,7 @@ func TestPartsScriptHooks(t *testing.T) {
 // TestRFQAssignScriptHooks pins what rfq_assign.js reads from the Create RFQs preview (#667).
 func TestRFQAssignScriptHooks(t *testing.T) {
 	requireTemplate(t, "templates/parts/part_create_rfqs.html", " data-rfq-assign>", "data-rfq-sections", "data-rfq-unassigned-rows",
-		"data-rfq-add-supplier", `id="rfq-section-tpl"`, `id="rfq-supplier-tpl"`, `src="/static/parts/rfq_assign.js?v={{.AppVersion}}"`)
+		"data-rfq-add-supplier", `autocomplete="off" data-rfq-assign`, `name="qty"`, "data-rfq-raised", `id="rfq-section-tpl"`, `id="rfq-supplier-tpl"`, `src="/static/parts/rfq_assign.js?v={{.AppVersion}}"`)
 }
 
 // partsJSPrelude adds click and submit events to the paste scripts' fake browser.
@@ -52,6 +53,140 @@ const partsJSPrelude = pasteJSPrelude + `
 function ev(target) { return {target: target, defaultPrevented: false, preventDefault: function () { this.defaultPrevented = true; }}; }
 function click(sel, el) { var e = ev({closest: function (s) { return s === sel ? el : null; }}); fire('click', e); return e; }
 `
+
+// rfqAssignDOM is a Create RFQs preview with one unassigned part (id 7, qty 6) and a section for
+// supplier 1001. fetchJSON calls are recorded in calls and answered through replies.
+const rfqAssignDOM = `
+globalThis.addEventListener = function () {};
+var calls = [], replies = [];
+globalThis.fetchJSON = function (u) { calls.push(u); return new Promise(function (ok, fail) { replies.push({ok: ok, fail: fail}); }); };
+var attrs = {}, row;
+var pid = {value: '7'};
+var qty = {value: '6', defaultValue: '6', dataset: {}, matches: function () { return true; }, closest: function () { return row; }};
+var box = fakeEl(null, {checked: true}), pickCell = fakeEl(null), undoBtn = fakeEl(null), mark = fakeEl(null);
+mark.classList.add('d-none');
+row = {parent: 'pool', setAttribute: function (n) { attrs[n] = 1; }, removeAttribute: function (n) { delete attrs[n]; },
+  querySelector: function (s) { return {'[name="pid"]': pid, '[name="qty"]': qty, '[data-rfq-pick]': box,
+    '[data-rfq-pick-cell]': pickCell, '[data-rfq-undo]': undoBtn, '[data-rfq-raised]': mark}[s]; }};
+function body(name) { return {appendChild: function (r) { r.parent = name; }}; }
+var section = {querySelector: function () { return body('section'); }}, poolBody = body('pool');
+var sid = fakeEl('rfq-assign-supplier-id');
+var supplier = fakeEl(null, {dataset: {typeaheadId: 'rfq-assign-supplier-id'}});
+var submit = fakeEl(null), assignBtn = fakeEl(null), selectAll = fakeEl(null);
+var pool = fakeEl(null, {
+  querySelectorAll: function (s) { return row.parent !== 'pool' || (s.indexOf(':checked') > 0 && !box.checked) ? [] : [box]; },
+  querySelector: function (s) { return s === '[data-rfq-assign-btn]' ? assignBtn : selectAll; }});
+var form = {
+  querySelector: function (s) {
+    if (s === '[data-rfq-pending]') return attrs['data-rfq-pending'] !== undefined ? row : null;
+    if (s === '[data-rfq-section] tbody tr') return row.parent === 'section' ? row : null;
+    return {'[data-rfq-assign-supplier]': supplier, '[data-rfq-section="1001"]': section, '[data-rfq-unassigned]': pool,
+      '[data-rfq-unassigned-rows]': poolBody, '[data-rfq-submit]': submit}[s] || null;
+  },
+  querySelectorAll: function (s) {
+    return s === '[data-rfq-unassigned] [data-rfq-pick]:checked' && box.checked ? [{closest: function () { return row; }}] : [];
+  }};
+document.querySelector = function (s) { return s === '[data-rfq-assign]' ? form : null; };
+function press(sel, el) { fire('click', {target: {closest: function (s) { return s === 'button' || s === sel ? el : null; }}}); }
+function assign() { box.checked = true; sid.value = '1001'; press('[data-rfq-assign-btn]', {}); }
+function undo() { press('[data-rfq-undo]', {closest: function () { return row; }}); }
+function type(v) { qty.value = v; fire('input', {target: qty}); }
+function state() { return row.parent + '|' + qty.value + '|' + (visible(mark) ? 'raised' : '-') + '|' + (submit.disabled ? 'blocked' : 'ready'); }
+async function reply(i, d) { if (replies[i]) { replies[i].ok(d); } await flush(); }
+`
+
+// runRFQAssign runs body against rfq_assign.js and compares the states it collects in out.
+func runRFQAssign(t *testing.T, body string, want ...string) {
+	t.Helper()
+	var got []string
+	runStaticJS(t, partsJSPrelude+rfqAssignDOM, []string{"static/parts/rfq_assign.js"},
+		"var out = [];\n"+body+"\nprocess.stdout.write(JSON.stringify(out));", &got)
+	if !slices.Equal(got, want) {
+		t.Errorf("states:\n got %q\nwant %q", got, want)
+	}
+}
+
+// Assigning moves a part into its supplier's section, so it can be ordered; Undo takes it back.
+func TestRFQAssignMoveAndUndo(t *testing.T) {
+	runRFQAssign(t, `
+assign(); await reply(0, {});
+out.push(state());
+undo();
+out.push(state());`, "section|6|-|ready", "pool|6|-|blocked")
+}
+
+// Assigning raises the quantity to the supplier's Min Incr. (#687); ordering waits for the answer.
+func TestRFQAssignAppliesSupplierMin(t *testing.T) {
+	t.Run("below the minimum", func(t *testing.T) {
+		runRFQAssign(t, `
+assign(); out.push(calls[0] || 'no request', state());
+await reply(0, {min_increment: 8}); out.push(state());
+undo(); out.push(state());`,
+			"/api/supplier-part?part_id=7&supplier_id=1001", "section|6|-|blocked", "section|8|raised|ready", "pool|6|-|blocked")
+	})
+	t.Run("already above it", func(t *testing.T) {
+		runRFQAssign(t, `
+assign(); out.push(state());
+await reply(0, {min_increment: 2}); out.push(state());`, "section|6|-|blocked", "section|6|-|ready")
+	})
+	t.Run("request fails", func(t *testing.T) {
+		runRFQAssign(t, `
+assign(); out.push(state());
+if (replies[0]) { replies[0].fail(new Error('down')); }
+await flush(); out.push(state());`, "section|6|-|blocked", "section|6|-|ready")
+	})
+}
+
+// A quantity the user typed is never replaced by a Min Incr. (#687).
+func TestRFQAssignKeepsEditedQty(t *testing.T) {
+	runRFQAssign(t, `
+assign(); type('7');
+await reply(0, {min_increment: 8}); out.push(state());
+undo(); out.push(state());
+assign(); out.push(state());
+await reply(1, {min_increment: 8}); out.push(state());`,
+		"section|7|-|ready", "pool|7|-|blocked", "section|7|-|blocked", "section|7|-|ready")
+}
+
+// Typing over a raised quantity drops its mark (#687).
+func TestRFQAssignEditClearsRaisedMark(t *testing.T) {
+	runRFQAssign(t, `
+assign(); await reply(0, {min_increment: 8}); out.push(state());
+type('5'); out.push(state());`, "section|8|raised|ready", "section|5|-|ready")
+}
+
+// A late answer for a part that was since undone or assigned again changes nothing (#687).
+func TestRFQAssignIgnoresStaleReply(t *testing.T) {
+	runRFQAssign(t, `
+assign(); undo();
+await reply(0, {min_increment: 8}); out.push(state());
+assign(); undo(); assign(); out.push(state());
+await reply(2, {}); await reply(1, {min_increment: 8}); out.push(state());`,
+		"pool|6|-|blocked", "section|6|-|blocked", "section|6|-|ready")
+}
+
+// "Top up to reorder minimum" can only be ticked with "Exclude items already in inventory" (#687).
+func TestRFQOptionsScript(t *testing.T) {
+	requireTemplate(t, "templates/parts/part_create_rfqs.html", " data-rfq-options>", "data-rfq-exclude", "data-rfq-topup",
+		`src="/static/parts/rfq_options.js?v={{.AppVersion}}"`)
+	var got []bool
+	runStaticJS(t, partsJSPrelude+`
+var onShow = [];
+globalThis.addEventListener = function (type, fn) { if (type === 'pageshow') { onShow.push(fn); } };
+var topup = fakeEl(null), form;
+var exclude = {checked: true, matches: function (s) { return s === '[data-rfq-exclude]'; }, closest: function () { return form; }};
+form = {querySelector: function (s) { return s === '[data-rfq-exclude]' ? exclude : topup; }};
+document.querySelector = function () { return form; };
+`, []string{"static/parts/rfq_options.js"}, `
+var out = [];
+function set(on) { exclude.checked = on; fire('change', {target: exclude}); out.push(topup.disabled); }
+set(false); set(true);
+exclude.checked = false; onShow.forEach(function (f) { f(); }); out.push(topup.disabled);
+process.stdout.write(JSON.stringify(out));`, &got)
+	if !slices.Equal(got, []bool{true, false, true}) {
+		t.Errorf("top-up disabled after untick, tick, page restore = %v, want [true false true]", got)
+	}
+}
 
 // Export CSV buttons opt in by data-export-csv, handled in list.js (#571).
 func TestExportCSVBinding(t *testing.T) {

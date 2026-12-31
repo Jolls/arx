@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -67,7 +68,7 @@ func TestIntegration_BuildRFQPlan_Graph(t *testing.T) {
 		t.Fatalf("load supplier 1001 name: %v", err)
 	}
 
-	plan, err := h.buildRFQPlan(ctx, root, decimal.NewFromInt(2))
+	plan, err := h.buildRFQPlan(ctx, root, decimal.NewFromInt(2), rfqOptions{Exclude: true, TopUp: true})
 	if err != nil {
 		t.Fatalf("buildRFQPlan: %v", err)
 	}
@@ -106,7 +107,7 @@ func TestIntegration_BuildRFQPlan_Graph(t *testing.T) {
 	}
 }
 
-// rfqBOM seeds throwaway parts and BOM lines, removed when the test ends.
+// rfqBOM seeds throwaway parts, BOM lines and supplier links, removed when the test ends.
 type rfqBOM struct {
 	t   *testing.T
 	h   *Handler
@@ -121,6 +122,7 @@ func newRFQBOM(t *testing.T, h *Handler) *rfqBOM {
 			smokeExec(ctx, h, `DELETE FROM bom WHERE parent_part_id=$1 OR component_part_id=$1`, id)
 		}
 		for _, id := range f.ids {
+			smokeExec(ctx, h, `DELETE FROM supplier_part WHERE part_id=$1`, id)
 			smokeExec(ctx, h, `DELETE FROM part WHERE id=$1`, id)
 		}
 	})
@@ -148,6 +150,25 @@ func (f *rfqBOM) link(parent int, children ...int) {
 	}
 }
 
+// supplierLink links part to supplier with a Min Incr. (nil for none) and a preference.
+func (f *rfqBOM) supplierLink(part, supplier int, minIncrement any, preference int) {
+	f.t.Helper()
+	if _, err := f.h.execContext(context.Background(),
+		`INSERT INTO supplier_part (part_id, supplier_id, min_increment, preference) VALUES ($1,$2,$3,$4)`,
+		part, supplier, minIncrement, preference); err != nil {
+		f.t.Fatalf("seed supplier link %d->%d: %v", part, supplier, err)
+	}
+}
+
+// stock sets part's on-hand stock and reorder minimum (nil for none).
+func (f *rfqBOM) stock(part int, onHand float64, reorderMin any) {
+	f.t.Helper()
+	if _, err := f.h.execContext(context.Background(),
+		`UPDATE part SET stock_on_hand=$2, reorder_min=$3 WHERE id=$1`, part, onHand, reorderMin); err != nil {
+		f.t.Fatalf("set stock of %d: %v", part, err)
+	}
+}
+
 // TestIntegration_BuildRFQPlan_Cycles pins which BOM cycles are reported, and with what text:
 // the root is always exploded, and nothing under a purchased part is followed.
 func TestIntegration_BuildRFQPlan_Cycles(t *testing.T) {
@@ -155,14 +176,14 @@ func TestIntegration_BuildRFQPlan_Cycles(t *testing.T) {
 	one := decimal.NewFromInt(1)
 	wantCycle := func(t *testing.T, root int, partNumber string) {
 		t.Helper()
-		_, err := h.buildRFQPlan(context.Background(), root, one)
+		_, err := h.buildRFQPlan(context.Background(), root, one, rfqOptions{Exclude: true})
 		if want := "BOM cycle detected at part " + partNumber; err == nil || err.Error() != want {
 			t.Errorf("err = %v, want %q", err, want)
 		}
 	}
 	wantOnly := func(t *testing.T, root, partID int) {
 		t.Helper()
-		plan, err := h.buildRFQPlan(context.Background(), root, one)
+		plan, err := h.buildRFQPlan(context.Background(), root, one, rfqOptions{Exclude: true})
 		if err != nil {
 			t.Fatalf("buildRFQPlan: %v", err)
 		}
@@ -232,7 +253,7 @@ func TestIntegration_BuildRFQPlan_SupplierGroups(t *testing.T) {
 		wantIDs = []int{1002, 1001}
 	}
 
-	plan, err := h.buildRFQPlan(ctx, root, decimal.NewFromInt(1))
+	plan, err := h.buildRFQPlan(ctx, root, decimal.NewFromInt(1), rfqOptions{Exclude: true})
 	if err != nil {
 		t.Fatalf("buildRFQPlan: %v", err)
 	}
@@ -264,7 +285,7 @@ func TestIntegration_BuildRFQPlan_FixedQueries(t *testing.T) {
 
 	plan := func(id int) (int, error) {
 		st := &sqlStats{}
-		_, err := h.buildRFQPlan(context.WithValue(context.Background(), ctxSQLStatsKey, st), id, decimal.NewFromInt(1))
+		_, err := h.buildRFQPlan(context.WithValue(context.Background(), ctxSQLStatsKey, st), id, decimal.NewFromInt(1), rfqOptions{Exclude: true})
 		return st.queries, err
 	}
 	for name, id := range map[string]int{"four levels": root, "one level": s3} {
@@ -295,8 +316,7 @@ func TestIntegration_PartCreateRFQs_ShowsCycle(t *testing.T) {
 	}
 }
 
-// confirmRFQs posts the preview form for root; the quotes it creates and the parts' supplier links
-// are removed when the test ends.
+// confirmRFQs posts the preview form for root; the quotes it creates are removed when the test ends.
 func confirmRFQs(t *testing.T, f *rfqBOM, root int, rootPN string, vals url.Values) *httptest.ResponseRecorder {
 	t.Helper()
 	t.Cleanup(func() {
@@ -306,9 +326,6 @@ func confirmRFQs(t *testing.T, f *rfqBOM, root int, rootPN string, vals url.Valu
 		smokeExec(ctx, f.h, `DELETE FROM po_line WHERE po_id IN `+mine, notes)
 		smokeExec(ctx, f.h, `DELETE FROM purchase_order_history WHERE po_id IN `+mine, notes)
 		smokeExec(ctx, f.h, `DELETE FROM purchase_order WHERE internal_notes=$1`, notes)
-		for _, id := range f.ids {
-			smokeExec(ctx, f.h, `DELETE FROM supplier_part WHERE part_id=$1`, id)
-		}
 	})
 	rec := httptest.NewRecorder()
 	f.h.PartCreateRFQsConfirm(rec, withID(postForm("/part/x/create-rfqs", vals), root))
@@ -374,13 +391,223 @@ func TestIntegration_RFQ_BOMConfirm_RollsBack(t *testing.T) {
 	}
 }
 
+// TestIntegration_RFQ_BOMConfirm_KeepsFormQty (#687): confirming orders the quantity in the form, even
+// below the supplier's Min Incr.
+func TestIntegration_RFQ_BOMConfirm_KeepsFormQty(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, rootPN := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", 1001)
+	f.link(root, a)
+	f.supplierLink(a, 1001, 8, 1)
+	confirmRFQs(t, f, root, rootPN, url.Values{"n": {"1"}, "pid": {strconv.Itoa(a)}, "qty": {"3"}, "sec": {"1001"}, "sup_1001": {"1001"}})
+	if got := orderedQty(t, h, rootPN); got != "3" {
+		t.Errorf("ordered qty = %q, want 3", got)
+	}
+}
+
+// TestIntegration_RFQ_BOMConfirm_IgnoreStock (#687): a part that stock covers is ordered when the
+// preview ignored inventory, and not otherwise.
+func TestIntegration_RFQ_BOMConfirm_IgnoreStock(t *testing.T) {
+	h := liveHandler(t)
+	for exclude, want := range map[string]string{"0": "3", "1": ""} {
+		f := newRFQBOM(t, h)
+		root, rootPN := f.part("ROOT", "ASM", nil)
+		a, _ := f.part("A", "BUY", 1001)
+		f.link(root, a)
+		f.stock(a, 100, nil)
+		confirmRFQs(t, f, root, rootPN, url.Values{"n": {"3"}, "exclude": {exclude}, "pid": {strconv.Itoa(a)}, "qty": {"3"},
+			"sec": {"1001"}, "sup_1001": {"1001"}})
+		if got := orderedQty(t, h, rootPN); got != want {
+			t.Errorf("exclude=%s: ordered qty = %q, want %q", exclude, got, want)
+		}
+	}
+}
+
+// orderedQty lists the line quantities of the quotes created from rootPN's BOM.
+func orderedQty(t *testing.T, h *Handler, rootPN string) string {
+	t.Helper()
+	return rfqStr(t, h, `SELECT COALESCE(string_agg(trim_scale(l.qty::numeric)::text, ' ' ORDER BY l.id), '')
+		FROM po_line l JOIN purchase_order po ON po.id=l.po_id WHERE po.internal_notes=$1`, "Created from BOM of "+rootPN)
+}
+
 // previewRFQs renders the Create RFQs preview of one root assembly.
 func previewRFQs(t *testing.T, h *Handler, root int) string {
 	t.Helper()
+	return getRFQs(t, h, root, "n=1")
+}
+
+// getRFQs renders root's Create RFQs page for a query string.
+func getRFQs(t *testing.T, h *Handler, root int, query string) string {
+	t.Helper()
 	rec := httptest.NewRecorder()
-	h.PartCreateRFQs(rec, withID(httptest.NewRequest("GET", "/part/x/create-rfqs?n=1", nil), root))
+	h.PartCreateRFQs(rec, withID(httptest.NewRequest("GET", "/part/x/create-rfqs?"+query, nil), root))
 	assertStatus(t, "PartCreateRFQs", rec, 200)
 	return rec.Body.String()
+}
+
+// previewQty is the order quantity a preview shows for part, "" when the part isn't listed.
+func previewQty(body string, part int) string {
+	m := regexp.MustCompile(fmt.Sprintf(`name="pid" value="%d">\s*<input[^>]*>\s*<input[^>]* name="qty"[^>]* value="([^"]*)"`, part)).FindStringSubmatch(body)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+// TestIntegration_PartCreateRFQs_QuantityOptions (#687): the two checkboxes and the preferred
+// supplier's Min Incr. on one part: need 10, stock 4, reorder minimum 5, Min Incr. 8.
+func TestIntegration_PartCreateRFQs_QuantityOptions(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, _ := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", 1001)
+	f.link(root, a)
+	f.stock(a, 4, 5)
+	f.supplierLink(a, 1001, 8, 1)
+	for query, want := range map[string]string{
+		"n=10":                              "8",
+		"n=10&exclude=0":                    "10",
+		"n=10&exclude=0&topup=1":            "10",
+		"n=10&exclude=0&exclude=1":          "8",
+		"n=10&exclude=0&exclude=1&topup=1":  "11",
+		"n=100&exclude=0&exclude=1":         "96",
+		"n=100&exclude=0&exclude=1&topup=1": "101",
+	} {
+		if got := previewQty(getRFQs(t, h, root, query), a); got != want {
+			t.Errorf("%s: qty = %q, want %q", query, got, want)
+		}
+	}
+}
+
+// TestIntegration_PartCreateRFQs_ExactQty (#687): the order quantity isn't rounded, which could take
+// it below the supplier's Min Incr.
+func TestIntegration_PartCreateRFQs_ExactQty(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, _ := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", 1001)
+	f.link(root, a)
+	f.supplierLink(a, 1001, 1250.24, 1)
+	for query, want := range map[string]string{"n=1": "1250.24", "n=123456": "123456"} {
+		if got := previewQty(getRFQs(t, h, root, query), a); got != want {
+			t.Errorf("%s: qty = %q, want %q", query, got, want)
+		}
+	}
+}
+
+// TestIntegration_PartCreateRFQs_IgnoreStock (#687): with inventory ignored, stocked parts and the
+// parts of a stocked sub-assembly are listed at the full need; a part at BOM quantity 0 isn't.
+func TestIntegration_PartCreateRFQs_IgnoreStock(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, _ := f.part("ROOT", "ASM", nil)
+	stocked, _ := f.part("STOCKED", "BUY", 1001)
+	sub, _ := f.part("SUB", "MFG", nil)
+	child, _ := f.part("CHILD", "BUY", 1001)
+	tool, _ := f.part("TOOL", "BUY", 1001)
+	f.link(root, stocked, sub, tool)
+	f.link(sub, child)
+	f.stock(stocked, 100, nil)
+	f.stock(sub, 100, nil)
+	f.supplierLink(tool, 1001, 8, 1)
+	if _, err := h.execContext(context.Background(), `UPDATE bom SET qty=0 WHERE component_part_id=$1`, tool); err != nil {
+		t.Fatal(err)
+	}
+	body := getRFQs(t, h, root, "n=3&exclude=0")
+	for _, c := range []struct {
+		name string
+		id   int
+		want string
+	}{{"stocked part", stocked, "3"}, {"part of a stocked sub-assembly", child, "3"}, {"part at quantity 0", tool, ""}} {
+		if got := previewQty(body, c.id); got != c.want {
+			t.Errorf("%s: qty = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestIntegration_PartCreateRFQs_DuplicateSupplierLinks (#687): two links to the preferred supplier
+// give one line, with the Min Incr. of the most preferred link.
+func TestIntegration_PartCreateRFQs_DuplicateSupplierLinks(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, _ := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", 1001)
+	f.link(root, a)
+	f.supplierLink(a, 1001, 50, 2)
+	f.supplierLink(a, 1001, 8, 1)
+	body := previewRFQs(t, h, root)
+	if n := strings.Count(body, fmt.Sprintf(`name="pid" value="%d"`, a)); n != 1 {
+		t.Errorf("part listed %d times, want 1", n)
+	}
+	if got := previewQty(body, a); got != "8" {
+		t.Errorf("qty = %q, want 8", got)
+	}
+}
+
+// TestIntegration_PartCreateRFQs_RaisedMark (#687): only a quantity raised to Min Incr. is marked.
+func TestIntegration_PartCreateRFQs_RaisedMark(t *testing.T) {
+	h := liveHandler(t)
+	const shown, hidden = `<div class="form-text" data-rfq-raised>`, `<div class="form-text d-none" data-rfq-raised>`
+	for n, want := range map[string]string{"n=1": shown, "n=9": hidden} {
+		f := newRFQBOM(t, h)
+		root, _ := f.part("ROOT", "ASM", nil)
+		a, _ := f.part("A", "BUY", 1001)
+		f.link(root, a)
+		f.supplierLink(a, 1001, 8, 1)
+		if body := getRFQs(t, h, root, n); strings.Count(body, "data-rfq-raised>") != 1 || !strings.Contains(body, want) {
+			t.Errorf("%s: preview lacks %q as its only mark", n, want)
+		}
+	}
+}
+
+// TestIntegration_PartCreateRFQs_Checkboxes (#687): inventory is excluded until the user says
+// otherwise, and the choices survive the preview, Change quantity and an error.
+func TestIntegration_PartCreateRFQs_Checkboxes(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, _ := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", 1001)
+	f.link(root, a)
+	for _, c := range []struct {
+		query      string
+		want, lack []string
+	}{
+		{"", []string{"data-rfq-exclude checked>", "data-rfq-topup>"}, nil},
+		{"exclude=0", []string{"data-rfq-exclude>", "data-rfq-topup disabled>"}, nil},
+		{"exclude=1&topup=1", []string{"data-rfq-exclude checked>", "data-rfq-topup checked>"}, nil},
+		{"n=0&exclude=0", []string{"greater than zero", "data-rfq-exclude>"}, nil},
+		{"n=1&exclude=0&exclude=1&topup=1", []string{`name="exclude" value="1"`, `name="topup" value="1"`, `create-rfqs?exclude=1&amp;topup=1"`}, nil},
+		{"n=1&exclude=0", []string{`name="exclude" value="0"`, `create-rfqs?exclude=0"`}, []string{`name="topup"`}},
+	} {
+		body := getRFQs(t, h, root, c.query)
+		for _, want := range c.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("%q: page lacks %q", c.query, want)
+			}
+		}
+		for _, lack := range c.lack {
+			if strings.Contains(body, lack) {
+				t.Errorf("%q: page has %q", c.query, lack)
+			}
+		}
+	}
+}
+
+// TestIntegration_PartCreateRFQs_NothingToOrderIgnoringStock (#687): stock isn't given as the reason
+// when it was ignored.
+func TestIntegration_PartCreateRFQs_NothingToOrderIgnoringStock(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, _ := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", nil)
+	f.link(root, a)
+	if _, err := h.execContext(context.Background(), `UPDATE bom SET qty=0 WHERE component_part_id=$1`, a); err != nil {
+		t.Fatal(err)
+	}
+	if want := "the BOM needs none of its purchased parts"; !strings.Contains(getRFQs(t, h, root, "n=1&exclude=0"), want) {
+		t.Errorf("preview lacks %q", want)
+	}
 }
 
 // TestIntegration_PartCreateRFQs_PreviewContent: the preview shows parts with and without a

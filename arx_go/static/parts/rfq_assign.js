@@ -1,5 +1,6 @@
 // Create RFQs preview (#667): a data-rfq-assign form moves parts with no preferred supplier into
-// supplier sections and adds further suppliers to a section. Nothing is sent until the form is.
+// supplier sections and adds further suppliers to a section. Assigning a part raises its quantity to
+// the supplier's Min Incr., unless the user edited it (#687). Nothing is ordered until the form is sent.
 (function () {
     function formOf() { return document.querySelector('[data-rfq-assign]'); }
 
@@ -16,7 +17,7 @@
             pool.querySelector('[data-rfq-select-all]').checked = rows > 0 && ticked === rows;
         }
         var submit = form.querySelector('[data-rfq-submit]');
-        if (submit) submit.disabled = !form.querySelector('[data-rfq-section] tbody tr');
+        if (submit) submit.disabled = !form.querySelector('[data-rfq-section] tbody tr') || !!form.querySelector('[data-rfq-pending]');
     }
 
     // move puts a row at the end of tbody, with the controls of a section's row or of an unassigned one.
@@ -25,6 +26,35 @@
         row.querySelector('[data-rfq-pick-cell]').classList.toggle('d-none', assigned);
         row.querySelector('[data-rfq-undo]').classList.toggle('d-none', !assigned);
         tbody.appendChild(row);
+    }
+
+    // applyMin raises an unedited quantity to the supplier's Min Incr. The row is pending, which holds
+    // back Create RFQs, until the answer comes; row.rfqRequest tells a late answer from the current one.
+    function applyMin(row, sid) {
+        var request = row.rfqRequest = {};
+        row.setAttribute('data-rfq-pending', '');
+        var pid = row.querySelector('[name="pid"]').value;
+        fetchJSON('/api/supplier-part?part_id=' + encodeURIComponent(pid) + '&supplier_id=' + encodeURIComponent(sid))
+            .catch(function () { return {}; })
+            .then(function (d) {
+                if (row.rfqRequest !== request) return;
+                row.removeAttribute('data-rfq-pending');
+                var qty = row.querySelector('[name="qty"]');
+                if (!qty.dataset.rfqEdited && d.min_increment > Number(qty.value)) {
+                    qty.value = d.min_increment;
+                    row.querySelector('[data-rfq-raised]').classList.remove('d-none');
+                }
+                sync(formOf());
+            });
+    }
+
+    // dropMin undoes applyMin.
+    function dropMin(row) {
+        row.rfqRequest = null;
+        row.removeAttribute('data-rfq-pending');
+        var qty = row.querySelector('[name="qty"]');
+        if (!qty.dataset.rfqEdited) qty.value = qty.defaultValue;
+        row.querySelector('[data-rfq-raised]').classList.add('d-none');
     }
 
     function newSection(form, sid, name) {
@@ -46,7 +76,9 @@
         if (!sid) { input.classList.add('is-invalid'); input.focus(); return; }
         var section = form.querySelector('[data-rfq-section="' + sid + '"]') || newSection(form, sid, input.value);
         form.querySelectorAll('[data-rfq-unassigned] [data-rfq-pick]:checked').forEach(function (box) {
-            move(box.closest('tr'), section.querySelector('tbody'), true);
+            var row = box.closest('tr');
+            move(row, section.querySelector('tbody'), true);
+            applyMin(row, sid);
         });
         input.value = '';
         id.value = '';
@@ -78,7 +110,10 @@
         if (!form || !e.target.closest('button')) return;
         if (e.target.closest('[data-rfq-assign-btn]')) assign(form);
         var undo = e.target.closest('[data-rfq-undo]');
-        if (undo) move(undo.closest('tr'), form.querySelector('[data-rfq-unassigned-rows]'), false);
+        if (undo) {
+            dropMin(undo.closest('tr'));
+            move(undo.closest('tr'), form.querySelector('[data-rfq-unassigned-rows]'), false);
+        }
         var drop = e.target.closest('[data-rfq-remove-supplier]');
         if (drop) drop.closest('[data-rfq-extra]').remove();
         sync(form);
@@ -91,6 +126,12 @@
             form.querySelectorAll('[data-rfq-unassigned] [data-rfq-pick]').forEach(function (b) { b.checked = e.target.checked; });
         }
         sync(form);
+    });
+
+    document.addEventListener('input', function (e) {
+        if (!e.target.matches('[data-rfq-assign] [name="qty"]')) return;
+        e.target.dataset.rfqEdited = '1';
+        e.target.closest('tr').querySelector('[data-rfq-raised]').classList.add('d-none');
     });
 
     // Enter in a supplier box picks from its list; it must not create the RFQs.

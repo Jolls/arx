@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.219] - 2026-12-31
+### Added
+- Create RFQs: "Exclude items already in inventory" (on by default) and "Top up to reorder minimum" (off by default) choose how quantities are worked out ([#687](https://github.com/Jolls/arx/issues/687))
+- Create RFQs raises a quantity to the supplier's Min Incr. and marks it in the preview ([#687](https://github.com/Jolls/arx/issues/687))
+### Changed
+- Create RFQs no longer adds a short part's reorder minimum unless "Top up to reorder minimum" is checked ([#687](https://github.com/Jolls/arx/issues/687))
+### Fixed
+- Create RFQs no longer rounds order quantities to 5 digits (123456 was ordered as 123460) ([#687](https://github.com/Jolls/arx/issues/687))
+
 ## [0.8.218] - 2026-12-30
 ### Added
 - `/parts`: "Used In" column with the number of assemblies whose BOM lists the part, also in Export CSV ([#665](https://github.com/Jolls/arx/issues/665))
