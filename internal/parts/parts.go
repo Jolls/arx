@@ -940,7 +940,7 @@ func (s *Service) ListPartOrders(ctx context.Context, partID int) ([]PartOrder, 
 	return out, nil
 }
 
-// OpenPOLine is an open PO line of a part (Below Min popout, #386).
+// OpenPOLine is an open PO line of a part (Low Stock popout, #386).
 type OpenPOLine struct {
 	PONumber     string
 	SupplierName string

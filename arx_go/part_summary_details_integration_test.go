@@ -126,7 +126,7 @@ func TestIntegration_PartDetails_BareShowsPlaceholders(t *testing.T) {
 	rec := partPage(h.PartDetails, bare, fmt.Sprintf("/part/%d/details", bare))
 	assertStatus(t, "PartDetails", rec, http.StatusOK)
 	body := rec.Body.String()
-	wantBody(t, "details", body, "<strong>Reorder Min:</strong><span>—</span>", "<strong>Price:</strong><span>—</span>")
+	wantBody(t, "details", body, "<strong>Reorder Point:</strong><span>—</span>", "<strong>Price:</strong><span>—</span>")
 	for i := 1; i <= 10; i++ {
 		wantBody(t, "details", body, fmt.Sprintf("<strong>User %d:</strong>", i))
 	}

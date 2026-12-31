@@ -164,7 +164,7 @@ const LIST_VIEWS = [
     {
         match: /^\/api\/parts\/rows$/,
         build: r => `<tr${r.active === false ? ' class="row-inactive"' : ''}>
-            <td data-col="col-pn"><a href="/part/${r.id}" class="part-number-link" data-popout-url="/popout/part/${r.id}/where-used">${escHtml(r.pn)}</a>${r.active === false ? ' <span class="badge bg-secondary ms-1">Inactive</span>' : ''}${r.belowMin ? ' <span class="badge bg-warning text-dark ms-1" title="Stock on hand is below the reorder minimum" data-popout-url="/popout/part/' + r.id + '/below-min">Below Min</span>' : ''}</td>
+            <td data-col="col-pn"><a href="/part/${r.id}" class="part-number-link" data-popout-url="/popout/part/${r.id}/where-used">${escHtml(r.pn)}</a>${r.active === false ? ' <span class="badge bg-secondary ms-1">Inactive</span>' : ''}${r.belowMin ? ' <span class="badge bg-warning text-dark ms-1" title="Stock on hand is below the reorder point" data-popout-url="/popout/part/' + r.id + '/below-min">Low Stock</span>' : ''}</td>
             <td data-col="col-rev">${escHtml(r.rev)}</td>
             <td data-col="col-title">${escHtml(r.description)}</td>
             <td data-col="col-detail">${escHtml(r.detail)}</td>

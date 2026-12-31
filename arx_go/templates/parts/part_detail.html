@@ -110,8 +110,8 @@
                     <a href="/part/{{.Part.ID}}/transactions" class="small">View all &rarr;</a>
                 </div>
                 <div class="card-body">
-                    <div class="detail-row"><strong>Stock on hand:</strong><span><span data-popout-url="/popout/part/{{.Part.ID}}/stock">{{printf "%.2f" .Part.StockOnHand}}</span>{{if .Part.BelowReorder}} <span class="badge bg-warning text-dark ms-1" data-popout-url="/popout/part/{{.Part.ID}}/below-min">Below Min</span>{{end}}</span></div>
-                    {{if .Part.ReorderMin}}<div class="detail-row"><strong>Reorder minimum:</strong><span>{{printf "%g" (deref .Part.ReorderMin)}}</span></div>{{end}}
+                    <div class="detail-row"><strong>Stock on hand:</strong><span><span data-popout-url="/popout/part/{{.Part.ID}}/stock">{{printf "%.2f" .Part.StockOnHand}}</span>{{if .Part.BelowReorder}} <span class="badge bg-warning text-dark ms-1" title="Stock on hand is below the reorder point" data-popout-url="/popout/part/{{.Part.ID}}/below-min">Low Stock</span>{{end}}</span></div>
+                    {{if .Part.ReorderMin}}<div class="detail-row"><strong>Reorder point:</strong><span>{{printf "%g" (deref .Part.ReorderMin)}}</span></div>{{end}}
                     {{if .RecentTxns}}
                     <div class="table-responsive-sm">
                     <table class="table table-sm mb-0 mt-2">

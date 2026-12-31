@@ -1,4 +1,4 @@
-// Create RFQs options (#687): "Top up to reorder minimum" needs "Exclude items already in inventory".
+// Create RFQs options (#687): "Top up to reorder point" needs "Exclude items already in inventory".
 (function () {
     function sync(form) {
         form.querySelector('[data-rfq-topup]').disabled = !form.querySelector('[data-rfq-exclude]').checked;

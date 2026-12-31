@@ -150,7 +150,7 @@ func (f *rfqBOM) link(parent int, children ...int) {
 	}
 }
 
-// supplierLink links part to supplier with a Min Incr. (nil for none) and a preference.
+// supplierLink links part to supplier with a Min Order Qty (nil for none) and a preference.
 func (f *rfqBOM) supplierLink(part, supplier int, minIncrement any, preference int) {
 	f.t.Helper()
 	if _, err := f.h.execContext(context.Background(),
@@ -160,7 +160,7 @@ func (f *rfqBOM) supplierLink(part, supplier int, minIncrement any, preference i
 	}
 }
 
-// stock sets part's on-hand stock and reorder minimum (nil for none).
+// stock sets part's on-hand stock and reorder point (nil for none).
 func (f *rfqBOM) stock(part int, onHand float64, reorderMin any) {
 	f.t.Helper()
 	if _, err := f.h.execContext(context.Background(),
@@ -402,7 +402,7 @@ func TestIntegration_RFQ_BOMConfirm_RollsBack(t *testing.T) {
 }
 
 // TestIntegration_RFQ_BOMConfirm_KeepsFormQty (#687): confirming orders the quantity in the form, even
-// below the supplier's Min Incr.
+// below the supplier's Min Order Qty.
 func TestIntegration_RFQ_BOMConfirm_KeepsFormQty(t *testing.T) {
 	h := liveHandler(t)
 	f := newRFQBOM(t, h)
@@ -480,7 +480,7 @@ func previewQty(body string, part int) string {
 }
 
 // TestIntegration_PartCreateRFQs_QuantityOptions (#687): the two checkboxes and the preferred
-// supplier's Min Incr. on one part: need 10, stock 4, reorder minimum 5, Min Incr. 8.
+// supplier's Min Order Qty on one part: need 10, stock 4, reorder point 5, Min Order Qty 8.
 func TestIntegration_PartCreateRFQs_QuantityOptions(t *testing.T) {
 	h := liveHandler(t)
 	f := newRFQBOM(t, h)
@@ -505,7 +505,7 @@ func TestIntegration_PartCreateRFQs_QuantityOptions(t *testing.T) {
 }
 
 // TestIntegration_PartCreateRFQs_ExactQty (#687): the order quantity isn't rounded, which could take
-// it below the supplier's Min Incr.
+// it below the supplier's Min Order Qty.
 func TestIntegration_PartCreateRFQs_ExactQty(t *testing.T) {
 	h := liveHandler(t)
 	f := newRFQBOM(t, h)
@@ -551,7 +551,7 @@ func TestIntegration_PartCreateRFQs_IgnoreStock(t *testing.T) {
 }
 
 // TestIntegration_PartCreateRFQs_DuplicateSupplierLinks (#687): two links to the preferred supplier
-// give one line, with the Min Incr. of the most preferred link.
+// give one line, with the Min Order Qty of the most preferred link.
 func TestIntegration_PartCreateRFQs_DuplicateSupplierLinks(t *testing.T) {
 	h := liveHandler(t)
 	f := newRFQBOM(t, h)
@@ -569,7 +569,7 @@ func TestIntegration_PartCreateRFQs_DuplicateSupplierLinks(t *testing.T) {
 	}
 }
 
-// TestIntegration_PartCreateRFQs_RaisedMark (#687): only a quantity raised to Min Incr. is marked.
+// TestIntegration_PartCreateRFQs_RaisedMark (#687): only a quantity raised to Min Order Qty is marked.
 func TestIntegration_PartCreateRFQs_RaisedMark(t *testing.T) {
 	h := liveHandler(t)
 	const shown, hidden = `<div class="form-text" data-rfq-raised>`, `<div class="form-text d-none" data-rfq-raised>`

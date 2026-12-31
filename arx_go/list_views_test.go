@@ -40,7 +40,7 @@ var listViewCases = []struct {
 		},
 		{
 			js:       `{id: 6, pn: 'P2', rev: '', description: '', detail: '', reqBy: '', date: '', cat: '', modified: '', attach: 0, poLines: 0, usedIn: 0, active: false, belowMin: true}`,
-			html:     `<tr class="row-inactive"><td data-col="col-pn"><a href="/part/6" class="part-number-link" data-popout-url="/popout/part/6/where-used">P2</a> <span class="badge bg-secondary ms-1">Inactive</span> <span class="badge bg-warning text-dark ms-1" title="Stock on hand is below the reorder minimum" data-popout-url="/popout/part/6/below-min">Below Min</span></td><td data-col="col-rev"></td><td data-col="col-title"></td><td data-col="col-detail"></td><td data-col="col-reqby"></td><td data-col="col-date">N/A</td><td data-col="col-cat"></td><td data-col="col-modified">N/A</td><td data-col="col-attach" class="text-end">0</td><td data-col="col-polines" class="text-end">0</td><td data-col="col-usedin" class="text-end">0</td></tr>`,
+			html:     `<tr class="row-inactive"><td data-col="col-pn"><a href="/part/6" class="part-number-link" data-popout-url="/popout/part/6/where-used">P2</a> <span class="badge bg-secondary ms-1">Inactive</span> <span class="badge bg-warning text-dark ms-1" title="Stock on hand is below the reorder point" data-popout-url="/popout/part/6/below-min">Low Stock</span></td><td data-col="col-rev"></td><td data-col="col-title"></td><td data-col="col-detail"></td><td data-col="col-reqby"></td><td data-col="col-date">N/A</td><td data-col="col-cat"></td><td data-col="col-modified">N/A</td><td data-col="col-attach" class="text-end">0</td><td data-col="col-polines" class="text-end">0</td><td data-col="col-usedin" class="text-end">0</td></tr>`,
 			cellText: `["P2","","","","","","","","0","0","0"]`,
 		},
 	}},

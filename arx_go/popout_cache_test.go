@@ -40,10 +40,10 @@ func TestPopoutJS_CacheHasTTL(t *testing.T) {
 	}
 }
 
-// The parts-grid Below Min badge sits in a single-quoted string inside a template literal, so
+// The parts-grid Low Stock badge sits in a single-quoted string inside a template literal, so
 // its popout URL must be concatenated; ${r.id} there is sent literally and 404s (#386).
 func TestPopoutJS_GridBelowMinURLInterpolated(t *testing.T) {
 	if !strings.Contains(readStatic(t, "static/shared/list.js"), `data-popout-url="/popout/part/' + r.id + '/below-min"`) {
-		t.Error("grid Below Min badge popout URL is not concatenated with r.id")
+		t.Error("grid Low Stock badge popout URL is not concatenated with r.id")
 	}
 }

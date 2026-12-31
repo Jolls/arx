@@ -1958,7 +1958,7 @@ func (h *Handler) PopoutPartWhereUsed(w http.ResponseWriter, r *http.Request) {
 	h.renderPopout(w, "popout_part_where_used", map[string]any{"Thumb": p.ThumbnailURL, "Used": used})
 }
 
-// PopoutPartBelowMin renders the on-order qty and open PO lines behind a part's Below Min badge (#386).
+// PopoutPartBelowMin renders the on-order qty and open PO lines behind a part's Low Stock badge (#386).
 func (h *Handler) PopoutPartBelowMin(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.pathID(w, r, "id")
 	if !ok {

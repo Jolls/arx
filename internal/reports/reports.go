@@ -117,7 +117,7 @@ func (s *Service) PendingApprovalPOs(ctx context.Context, limit int) ([]PendingA
 	return s.q.ListPendingApprovalPOs(ctx, limit)
 }
 
-// BelowReorder is a part whose on-hand stock is under its reorder minimum.
+// BelowReorder is a part whose on-hand stock is under its reorder point.
 type BelowReorder = dbq.ListBelowReorderPartsRow
 
 func (s *Service) BelowReorderParts(ctx context.Context, limit int) ([]BelowReorder, error) {
