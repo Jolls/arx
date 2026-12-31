@@ -76,7 +76,7 @@ var filterRows = map[string][]FilterCol{
 	"contacts": {ftext("col-supplier", "associated supplier"), ftext("col-name", "name"), ftext("col-email", "email"), ftext("col-country", "country"), ftext("col-state", "state"), ftext("col-city", "city"),
 		ftext("col-phone", "phone"), ftext("col-web", "web"), fdate("col-modified"), ftext("col-notes", "notes"), ftext("col-active", "active")},
 	"parts": {ftext("col-pn", "part number"), ftext("col-rev", "rev"), ftext("col-title", "description"), ftext("col-detail", "detail"), ftext("col-reqby", "originator"), fdate("col-date"),
-		{Key: "col-cat", Kind: "dynselect", Aria: "Filter type"}, fdate("col-modified"), ftext("col-attach", "attachments"), ftext("col-polines", "PO lines")},
+		{Key: "col-cat", Kind: "dynselect", Aria: "Filter type"}, fdate("col-modified"), ftext("col-attach", "attachments"), ftext("col-polines", "PO lines"), ftext("col-usedin", "used in")},
 	"pos": {ftext("col-num", "PO number"),
 		fselect("col-status", append(fopts("", "All"), poStatusOptions...)...),
 		ftext("col-vendor", "vendor"), fdate("col-ordered"), fdate("col-closed"), ftext("col-orderer", "orderer"), ftext("col-cost", "total cost")},

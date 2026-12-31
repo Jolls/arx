@@ -178,6 +178,7 @@ SELECT p.id, p.part_number, p.revision,
        COALESCE(p.is_active, TRUE) AS is_active,
        (SELECT COUNT(*) FROM part_attachment f WHERE f.part_id = p.id AND f.is_active)::int AS attachment_count,
        (SELECT COUNT(*) FROM po_line pol WHERE pol.part_id = p.id)::int AS po_line_count,
+       (SELECT COUNT(DISTINCT b.parent_part_id) FROM bom b WHERE b.component_part_id = p.id)::int AS used_in_count,
        COALESCE(p.reorder_min IS NOT NULL AND p.stock_on_hand < p.reorder_min, FALSE)::bool AS below_min,
        COALESCE((SELECT MIN(a.file_name) FROM part_attachment a
                  WHERE a.part_id = p.id AND a.is_active = TRUE AND a.category = sqlc.arg(thumb_category)::text), '')::text AS thumb_file

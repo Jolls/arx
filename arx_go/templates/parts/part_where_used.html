@@ -29,7 +29,7 @@
         </table>
     </div>
     <p class="table-footer-note">
-        Used in {{len .WhereUsedItems}} assembl{{if eq (len .WhereUsedItems) 1}}y{{else}}ies{{end}}
+        Used in {{.AssemblyCount}} assembl{{if eq .AssemblyCount 1}}y{{else}}ies{{end}}
     </p>
     {{else}}
     <p class="no-results">This part is not used in any assemblies.</p>

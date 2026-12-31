@@ -636,6 +636,16 @@ func TestPartPagesRender(t *testing.T) {
 	}
 }
 
+// The Where Used footer counts assemblies, not BOM lines (#665).
+func TestPartWhereUsedFooter_Singular(t *testing.T) {
+	line := parts.WhereUsed{Qty: d(2), ParentPartID: 3013, PartNumber: "ASM-3"}
+	data := map[string]any{"ActiveTab": "parts", "ActiveDetailTab": "where-used", "TestMode": false, "UserLoc": time.UTC,
+		"Part":           parts.Part{ID: 3005, PartNumber: "ASM-1001", Tabs: parts.TabsForCategory(parts.DefaultCategories(), "ASM")},
+		"WhereUsedItems": []parts.WhereUsed{line, line}, "AssemblyCount": 1}
+	requireContains(t, "where used", executeKeyed(t, "layout:parts/part_where_used.html", "layout", coreLayoutFakeData(data)),
+		"Used in 1 assembly")
+}
+
 // TestRecordPagesRender executes the record and form pages with populated records types (#524), so a
 // renamed Record/TestForm/TestStep/ResultRow field or a moved template method fails here rather than at
 // render time.
