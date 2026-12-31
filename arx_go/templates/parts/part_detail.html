@@ -270,12 +270,12 @@
                         {{else if isLocalDir $f}}<i class="bi bi-folder2-open"></i>
                         {{else if isLocalFile $f}}<i class="bi {{fileIcon $f}}"></i>
                         {{else}}<i class="bi bi-file-earmark"></i>{{end}}
-                        Primary</strong>
+                        Preferred</strong>
                         <span class="text-break">
                         {{template "attachment_anchor" dict "File" $f "Scope" "part"}}
                         {{if $n}} <span class="text-muted small">({{$n}})</span>{{end}}
                         </span></div>
-                    {{else}}<p class="text-muted mb-0">No primary attachment set.</p>{{end}}
+                    {{else}}<p class="text-muted mb-0">No preferred attachment set.</p>{{end}}
                     {{range .TopAtts}}
                         {{$f := .FileName}}{{$n := .Category}}
                         <div class="detail-row"><strong>

@@ -30,7 +30,7 @@
             <div class="detail-row"><strong>Modified Date:</strong><span>{{orDash .Part.ModifiedDate}}</span></div>
             <div class="detail-row"><strong>Attachment Count:</strong><span>{{.Part.AttachmentCount}}</span></div>
             <div class="detail-row"><strong>PO Line Count:</strong><span>{{.Part.POLineCount}}</span></div>
-            <div class="detail-row"><strong>Primary Attachment ID:</strong><span>{{orDash .Part.PrimaryAttachmentID}}</span></div>
+            <div class="detail-row"><strong>Preferred Attachment ID:</strong><span>{{orDash .Part.PrimaryAttachmentID}}</span></div>
             <div class="detail-row"><strong>Default Supplier:</strong><span>{{if .Part.DefaultSupplierID}}{{.Part.DefaultSupplierName}} (ID {{derefInt .Part.DefaultSupplierID}}){{else}}—{{end}}</span></div>
             <div class="detail-row"><strong>Price:</strong><span>{{if .Part.PriceID}}{{.Part.PriceSupplierName}} - ${{printf "%.4f" .Part.PriceEa}} (ID {{derefInt .Part.PriceID}}){{else}}—{{end}}</span></div>
         </div>

@@ -127,7 +127,7 @@
         </div>
         {{end}}
 
-        {{/* Default attachment */}}
+        {{/* Preferred attachment */}}
         <div class="col">
             <div class="card h-100">
                 <div class="card-header d-flex justify-content-between align-items-center">
@@ -137,10 +137,10 @@
                 <div class="card-body">
                     {{if .PrimaryAtt}}
                         {{$f := .PrimaryAtt.FilePath}}{{$n := .PrimaryAtt.Notes}}
-                        <div class="detail-row"><strong>Default:</strong><span>
+                        <div class="detail-row"><strong>Preferred:</strong><span>
                         {{template "attachment_anchor" dict "File" $f "Scope" "supplier" "Label" (attachLabel $f $n)}}
                         </span></div>
-                    {{else}}<p class="text-muted mb-0">No default attachment.</p>{{end}}
+                    {{else}}<p class="text-muted mb-0">No preferred attachment set.</p>{{end}}
                 </div>
             </div>
         </div>

@@ -42,7 +42,7 @@ func TestUtilitiesPage_ListsWithoutRunning(t *testing.T) {
 	requireContains(t, "utilities page", body,
 		"Part category issues", `data-utility="/settings/utilities/category-issues"`,
 		"Dead attachment file links", `data-utility="/settings/utilities/dead-links"`,
-		"Primary attachment points at a deleted attachment", `data-utility="/settings/utilities/deleted-primary"`,
+		"Preferred attachment points at a deleted attachment", `data-utility="/settings/utilities/deleted-primary"`,
 		"/static/settings/utilities.js")
 	if strings.Contains(body, "No issues found") {
 		t.Error("the page shows results before anything is run")

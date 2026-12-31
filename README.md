@@ -32,7 +32,7 @@ The result is end-to-end traceability: pick up any finished unit and follow it b
 
 Arx is organized into a few sections, navigable from a single top nav bar:
 
-- **Parts** — catalog with CSV export, create/edit/duplicate, BOM (view/edit/CSV export, rollup and build cost), where-used lookups, attachments (incl. paste-from-clipboard, primary attachment), order history, price history and qty-break pricing tiers, stock adjustments/transactions, and manufacturer part cross-references.
+- **Parts** — catalog with CSV export, create/edit/duplicate, BOM (view/edit/CSV export, rollup and build cost), where-used lookups, attachments (incl. paste-from-clipboard, preferred attachment), order history, price history and qty-break pricing tiers, stock adjustments/transactions, and manufacturer part cross-references.
 - **Vendors** — supplier list, detail/edit, linked parts, PO history, attachments, folder browsing.
 - **POs** — purchase order list with CSV export, create/edit/duplicate, status transitions, receiving, approvals, notes, print-to-PDF, folder browsing, and an RFQ workflow (create RFQ, add supplier quotes, compare, convert to PO).
 - **Contacts** — list, detail, create, edit.
