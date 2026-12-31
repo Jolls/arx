@@ -80,8 +80,8 @@ func TestIntegration_BuildRFQPlan_Graph(t *testing.T) {
 	if g.SupplierID != 1001 || g.SupplierName != acmeName {
 		t.Errorf("group = %d %q, want 1001 %q", g.SupplierID, g.SupplierName, acmeName)
 	}
-	if len(g.Lines) != 1 {
-		t.Fatalf("group lines = %+v, want only B1 (D sits under a purchased part)", g.Lines)
+	if len(g.Lines) != 2 || g.Lines[1].Part.ID != p || !g.Lines[1].Covered() {
+		t.Fatalf("group lines = %+v, want B1 and P, covered by stock (D sits under a purchased part)", g.Lines)
 	}
 	l := g.Lines[0]
 	// B1: 2×3 direct + (2−1 SUB stock)×2 = 8 needed; 8 − 1 stock + 5 reorder_min = 12.
@@ -416,21 +416,35 @@ func TestIntegration_RFQ_BOMConfirm_KeepsFormQty(t *testing.T) {
 	}
 }
 
-// TestIntegration_RFQ_BOMConfirm_IgnoreStock (#687): a part that stock covers is ordered when the
-// preview ignored inventory, and not otherwise.
-func TestIntegration_RFQ_BOMConfirm_IgnoreStock(t *testing.T) {
+// TestIntegration_RFQ_BOMConfirm_Covered (#687, #689): a part that stock covers is ordered when it is
+// given a quantity, with inventory ignored or not. Left at 0 it isn't, nor is it reported as unordered.
+func TestIntegration_RFQ_BOMConfirm_Covered(t *testing.T) {
 	h := liveHandler(t)
-	for exclude, want := range map[string]string{"0": "3", "1": ""} {
+	for _, exclude := range []string{"0", "1"} {
 		f := newRFQBOM(t, h)
 		root, rootPN := f.part("ROOT", "ASM", nil)
 		a, _ := f.part("A", "BUY", 1001)
-		f.link(root, a)
+		b, _ := f.part("B", "BUY", 1001)
+		f.link(root, a, b)
 		f.stock(a, 100, nil)
-		confirmRFQs(t, f, root, rootPN, url.Values{"n": {"3"}, "exclude": {exclude}, "pid": {strconv.Itoa(a)}, "qty": {"3"},
-			"sec": {"1001"}, "sup_1001": {"1001"}})
-		if got := orderedQty(t, h, rootPN); got != want {
-			t.Errorf("exclude=%s: ordered qty = %q, want %q", exclude, got, want)
+		f.stock(b, 100, nil)
+		confirmRFQs(t, f, root, rootPN, url.Values{"n": {"3"}, "exclude": {exclude}, "pid": {strconv.Itoa(a), strconv.Itoa(b)},
+			"qty": {"3", "0"}, "sec": {"1001", "1001"}, "sup_1001": {"1001"}})
+		if got := orderedQty(t, h, rootPN); got != "3" {
+			t.Errorf("exclude=%s: ordered qty = %q, want 3", exclude, got)
 		}
+	}
+
+	f := newRFQBOM(t, h)
+	root, rootPN := f.part("ROOT", "ASM", nil)
+	a, _ := f.part("A", "BUY", 1001)
+	noSupplier, _ := f.part("C", "BUY", nil)
+	f.link(root, a, noSupplier)
+	f.stock(noSupplier, 100, nil)
+	rec := confirmRFQs(t, f, root, rootPN, url.Values{"n": {"3"}, "pid": {strconv.Itoa(a), strconv.Itoa(noSupplier)},
+		"qty": {"3", "0"}, "sec": {"1001", ""}, "sup_1001": {"1001"}})
+	if body := rec.Body.String(); !strings.Contains(body, "Created 1 RFQ") || strings.Contains(body, "not ordered") {
+		t.Error("the result doesn't say one RFQ was created, or reports a covered part as not ordered")
 	}
 }
 
@@ -763,30 +777,45 @@ func TestIntegration_PartCreateRFQs_NothingToOrderReason(t *testing.T) {
 	}
 }
 
-// TestIntegration_PartCreateRFQs_CoveredNote (#689): the preview names what stock left out.
-func TestIntegration_PartCreateRFQs_CoveredNote(t *testing.T) {
+// TestIntegration_PartCreateRFQs_Covered (#689): purchased parts that stock covers are listed at
+// quantity 0, and a note names the covered sub-assemblies.
+func TestIntegration_PartCreateRFQs_Covered(t *testing.T) {
 	h := liveHandler(t)
 	f := newRFQBOM(t, h)
 	root, _ := f.part("ROOT", "ASM", nil)
-	a, aPN := f.part("A", "BUY", 1001)
+	a, _ := f.part("A", "BUY", 1001)
 	sub, subPN := f.part("SUB", "ASM", nil)
 	b, bPN := f.part("B", "BUY", 1001)
-	c, cPN := f.part("C", "BUY", 1001)
+	c, _ := f.part("C", "BUY", nil)
 	f.link(root, a, sub, c)
 	f.link(sub, b)
 	f.stock(a, 5, nil)
+	f.supplierLink(a, 1001, 1000, 1)
 	f.stock(sub, 5, nil)
-	link := func(id int, pn string) string { return fmt.Sprintf(`<a href="/part/%d">%s</a>`, id, pn) }
-	note := "Not listed, covered by stock: " + link(a, aPN) + ", " + link(sub, subPN)
+	const mark = ">Covered by stock<"
+	check := func(name, body, wantA, wantC string, wantMarks int, wantNothing bool) {
+		t.Helper()
+		if gotA, gotC, marks := previewQty(body, a), previewQty(body, c), strings.Count(body, mark); gotA != wantA || gotC != wantC || marks != wantMarks {
+			t.Errorf("%s: qty A %q, C %q, %d marks; want %q, %q, %d", name, gotA, gotC, marks, wantA, wantC, wantMarks)
+		}
+		if got := strings.Contains(body, "Nothing to order"); got != wantNothing {
+			t.Errorf("%s: says nothing to order = %t, want %t", name, got, wantNothing)
+		}
+	}
 
 	body := previewRFQs(t, h, root)
-	requireContains(t, "preview", body, note, link(c, cPN))
-	if strings.Contains(body, bPN) || strings.Contains(body, "Nothing to order") {
-		t.Error("preview names a part below a covered sub-assembly, or says nothing to order")
+	check("A covered", body, "0", "1", 1, false)
+	requireContains(t, "preview", body, fmt.Sprintf(`Not listed, covered by stock: <a href="/part/%d">%s</a></p>`, sub, subPN))
+	if strings.Contains(body, bPN) {
+		t.Error("preview names a part below a covered sub-assembly")
 	}
 	f.stock(c, 5, nil)
-	requireContains(t, "all covered", previewRFQs(t, h, root), "Nothing to order", "Not listed, covered by stock: ", link(c, cPN))
-	if strings.Contains(getRFQs(t, h, root, "n=1&exclude=0"), "covered by stock") {
+	body = previewRFQs(t, h, root)
+	check("all covered", body, "0", "0", 2, true)
+	requireContains(t, "all covered", body, ">Create RFQs</button>")
+	body = getRFQs(t, h, root, "n=1&exclude=0")
+	check("inventory ignored", body, "1000", "1", 0, false)
+	if strings.Contains(body, "Not listed") {
 		t.Error("note shown although inventory is ignored")
 	}
 }

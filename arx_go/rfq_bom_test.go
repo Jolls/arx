@@ -25,12 +25,12 @@ func TestPlanRFQLines(t *testing.T) {
 	edge := func(child int, qty float64) bomEdge { return bomEdge{child, d(qty)} }
 	netStock := rfqOptions{Exclude: true}
 
-	t.Run("stock covers need, no line even below reorder_min", func(t *testing.T) {
+	t.Run("stock covers need, quantity 0 even below reorder_min and Min Incr.", func(t *testing.T) {
 		a := p(2, "A", "BUY", 100, false)
-		a.ReorderMin = dp(120)
-		lines, _, err := planRFQLines(1, d(5), netStock, map[int][]bomEdge{1: {edge(2, 1)}}, map[int]rfqPart{2: a}, buy)
-		if err != nil || len(lines) != 0 {
-			t.Fatalf("got %v, %v; want no lines", lines, err)
+		a.ReorderMin, a.MinIncrement = dp(120), dp(1000)
+		lines, _, err := planRFQLines(1, d(5), rfqOptions{Exclude: true, TopUp: true}, map[int][]bomEdge{1: {edge(2, 1)}}, map[int]rfqPart{2: a}, buy)
+		if err != nil || len(lines) != 1 || !lines[0].Covered() || lines[0].Raised() || !lines[0].Need.Equal(d(5)) {
+			t.Fatalf("got %v, %v; want one covered line, need 5, qty 0", lines, err)
 		}
 	})
 
@@ -57,7 +57,7 @@ func TestPlanRFQLines(t *testing.T) {
 			name             string
 			opts             rfqOptions
 			need, stock, min float64
-			want             float64 // 0 = no line
+			want             float64
 			raised           bool
 		}{
 			{"inventory ignored", rfqOptions{}, 10, 4, 8, 10, false},
@@ -74,7 +74,7 @@ func TestPlanRFQLines(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if q, ok := qtyOf(t, lines, 2); q != c.want || ok != (c.want != 0) || ok && lines[0].Raised() != c.raised {
+			if q, ok := qtyOf(t, lines, 2); q != c.want || ok != (c.need != 0) || ok && lines[0].Raised() != c.raised {
 				t.Errorf("%s: lines = %+v, want qty %v, raised %v", c.name, lines, c.want, c.raised)
 			}
 		}
@@ -132,7 +132,7 @@ func TestPlanRFQLines(t *testing.T) {
 	})
 }
 
-// Parts that are left out because stock covers them are named, a sub-assembly instead of its parts (#689).
+// Purchased parts that stock covers are lines with quantity 0; a covered sub-assembly is named instead of its parts (#689).
 func TestPlanRFQLines_Covered(t *testing.T) {
 	buy := func(c string) bool { return c == "BUY" }
 	p := func(id int, pn, cat string, stock float64, hasBOM bool) rfqPart {
@@ -149,10 +149,12 @@ func TestPlanRFQLines_Covered(t *testing.T) {
 		8: p(8, "NOT-BOUGHT", "OPS", 9, false), 9: p(9, "SUB-PARTLY", "ASM", 2, true), 10: p(10, "A-IN-PARTLY", "BUY", 3, false),
 	}
 	for name, c := range map[string]struct {
-		opts rfqOptions
-		want []string
-	}{"stock excluded": {rfqOptions{Exclude: true}, []string{"A-IN-PARTLY", "SUB", "Z-COVERED"}}, "stock ignored": {rfqOptions{}, nil}} {
-		_, covered, err := planRFQLines(1, d(5), c.opts, edges, byID, buy)
+		opts      rfqOptions
+		want      []string
+		wantLines string
+	}{"stock excluded": {rfqOptions{Exclude: true}, []string{"SUB"}, "A-IN-PARTLY=0 NONE=5 PARTLY=1 Z-COVERED=0 "},
+		"stock ignored": {rfqOptions{}, nil, "A-IN-PARTLY=5 IN-SUB=5 NONE=5 PARTLY=5 Z-COVERED=5 "}} {
+		lines, covered, err := planRFQLines(1, d(5), c.opts, edges, byID, buy)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,6 +164,13 @@ func TestPlanRFQLines_Covered(t *testing.T) {
 		}
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: covered = %q, want %q", name, got, c.want)
+		}
+		gotLines := ""
+		for _, l := range lines {
+			gotLines += l.Part.PartNumber + "=" + l.Qty.String() + " "
+		}
+		if gotLines != c.wantLines {
+			t.Errorf("%s: lines = %q, want %q", name, gotLines, c.wantLines)
 		}
 	}
 }

@@ -6,7 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.8.222] - 2026-12-31
 ### Added
-- Create RFQs names the parts and sub-assemblies it leaves out because stock covers them ([#689](https://github.com/Jolls/arx/issues/689))
+- Create RFQs lists the parts stock covers with a quantity of 0, so they can still be ordered, and names the sub-assemblies it leaves out because stock covers them ([#689](https://github.com/Jolls/arx/issues/689))
 - PO and RFQ lines show a warning when the part's category isn't Purchased, and the part search shows each part's category ([#691](https://github.com/Jolls/arx/issues/691))
 
 ## [0.8.221] - 2026-12-31
