@@ -43,6 +43,7 @@ function recalcTotal() {
 ['tax1','shipping_cost','misc_cost'].forEach(id => document.getElementById(id)?.addEventListener('input', recalcTotal));
 document.getElementById('line-items-tbody').addEventListener('input', e => {
     if (e.target.name?.includes('[POLQty]') || e.target.name?.includes('[POLCost]')) recalcTotal();
+    if (e.target.name?.includes('[POLPNPartNumber]') || e.target.name?.includes('[POLPNID]')) setBuyNote(e.target.closest('tr'), '');
 });
 recalcTotal();
 
@@ -108,6 +109,13 @@ function refreshContacts(supplierId, sel) {
     });
 }
 
+// The warning on a line whose part isn't normally bought (#691); '' hides it.
+function setBuyNote(row, text) {
+    const note = row.querySelector('[data-po-buy-note]');
+    note.textContent = text;
+    note.classList.toggle('d-none', !text);
+}
+
 // After a line's part is picked (typeahead:select), fill the line and its supplier-part defaults.
 // Typing in the part number clears POLPNID (data-typeahead-clear-field); typing in the description does not (#543).
 function onPartSelected(row, p) {
@@ -122,6 +130,7 @@ function onPartSelected(row, p) {
     if (descInput) descInput.value = p.description || '';
     if (revInput  && !revInput.value)  revInput.value  = p.revision || '';
     if (idInput) idInput.value = p.pnid;
+    setBuyNote(row, p.buy_note);
     const suppID = document.getElementById('supplier_id')?.value;
     if (vendorInput && suppID) {
         fetch('/api/supplier-part?part_id=' + encodeURIComponent(p.pnid) + '&supplier_id=' + encodeURIComponent(suppID))

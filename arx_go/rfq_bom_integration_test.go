@@ -763,6 +763,34 @@ func TestIntegration_PartCreateRFQs_NothingToOrderReason(t *testing.T) {
 	}
 }
 
+// TestIntegration_PartCreateRFQs_CoveredNote (#689): the preview names what stock left out.
+func TestIntegration_PartCreateRFQs_CoveredNote(t *testing.T) {
+	h := liveHandler(t)
+	f := newRFQBOM(t, h)
+	root, _ := f.part("ROOT", "ASM", nil)
+	a, aPN := f.part("A", "BUY", 1001)
+	sub, subPN := f.part("SUB", "ASM", nil)
+	b, bPN := f.part("B", "BUY", 1001)
+	c, cPN := f.part("C", "BUY", 1001)
+	f.link(root, a, sub, c)
+	f.link(sub, b)
+	f.stock(a, 5, nil)
+	f.stock(sub, 5, nil)
+	link := func(id int, pn string) string { return fmt.Sprintf(`<a href="/part/%d">%s</a>`, id, pn) }
+	note := "Not listed, covered by stock: " + link(a, aPN) + ", " + link(sub, subPN)
+
+	body := previewRFQs(t, h, root)
+	requireContains(t, "preview", body, note, link(c, cPN))
+	if strings.Contains(body, bPN) || strings.Contains(body, "Nothing to order") {
+		t.Error("preview names a part below a covered sub-assembly, or says nothing to order")
+	}
+	f.stock(c, 5, nil)
+	requireContains(t, "all covered", previewRFQs(t, h, root), "Nothing to order", "Not listed, covered by stock: ", link(c, cPN))
+	if strings.Contains(getRFQs(t, h, root, "n=1&exclude=0"), "covered by stock") {
+		t.Error("note shown although inventory is ignored")
+	}
+}
+
 // TestIntegration_PartCreateRFQs_AssignControls (#667): a BOM whose parts all lack a preferred
 // supplier can still be ordered from the preview.
 func TestIntegration_PartCreateRFQs_AssignControls(t *testing.T) {

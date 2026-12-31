@@ -561,12 +561,21 @@ func (h *Handler) poFormContacts(ctx context.Context, po purchasing.PO) (supplie
 
 // renderPOForm renders po_edit.html. Unless extra has a "ReceiverContacts" key, po supplies
 // SupplierContacts (by po.SupplierID) and ReceiverContacts (by po.ReceiverID). extra holds what
-// differs per page and wins over the defaults. ActiveTab is always "pos".
+// differs per page and wins over the defaults. ActiveTab is always "pos". BuyNotes has each line's
+// notBoughtNote by line id.
 func (h *Handler) renderPOForm(w http.ResponseWriter, r *http.Request, po purchasing.PO, extra map[string]any) {
 	data := map[string]any{"PO": po, "ActiveTab": "pos"}
 	if _, ok := extra["ReceiverContacts"]; !ok {
 		data["SupplierContacts"], data["ReceiverContacts"] = h.poFormContacts(r.Context(), po)
 	}
+	notes := map[int]string{}
+	for _, key := range []string{"POItems", "DuplicateItems"} {
+		lines, _ := extra[key].([]purchasing.POLine)
+		for _, l := range lines {
+			notes[l.ID] = h.notBoughtNote(l.Category, l.HasBom)
+		}
+	}
+	data["BuyNotes"] = notes
 	maps.Copy(data, extra)
 	h.render(w, r, "pos/po_edit.html", data)
 }

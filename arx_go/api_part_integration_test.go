@@ -112,6 +112,25 @@ func TestIntegration_APIPartSearch(t *testing.T) {
 	}
 }
 
+// APIPartSearch gives each part's category, and the note for one that isn't normally bought (#691).
+func TestIntegration_APIPartSearch_BuyNote(t *testing.T) {
+	h := liveHandler(t)
+	for q, want := range map[string]string{
+		"ASM-1001": "ASM|ASM parts aren't normally bought. This line doesn't order the material on its BOM.",
+		"BUY-1001": "BUY|",
+	} {
+		rec := httptest.NewRecorder()
+		h.APIPartSearch(rec, httptest.NewRequest(http.MethodGet, "/api/parts/search?q="+q, nil))
+		var hits []map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &hits); err != nil || len(hits) != 1 {
+			t.Fatalf("%s: %d hits, err %v", q, len(hits), err)
+		}
+		if got := fmt.Sprintf("%v|%v", hits[0]["category"], hits[0]["buy_note"]); got != want {
+			t.Errorf("%s: %q, want %q", q, got, want)
+		}
+	}
+}
+
 // APIPartSearch returns at most 25 rows, the first by part_number.
 func TestIntegration_APIPartSearch_Limit(t *testing.T) {
 	h := liveHandler(t)

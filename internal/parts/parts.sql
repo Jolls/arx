@@ -478,7 +478,8 @@ UPDATE part SET default_supplier_id = sqlc.arg(supplier_id)::int WHERE id = sqlc
 -- Autocomplete: part_number ILIKE pattern, or description/detail ILIKE pattern when by_desc.
 -- The pattern is prepared by db.EscapeLike (ESCAPE '\').
 SELECT id, part_number, revision,
-       description, detail
+       description, detail, COALESCE(category, '') AS category,
+       EXISTS(SELECT 1 FROM bom b WHERE b.parent_part_id = part.id) AS has_bom
 FROM part
 WHERE CASE WHEN sqlc.arg(by_desc)::bool
            THEN description ILIKE sqlc.arg(pattern)::text ESCAPE '\' OR detail ILIKE sqlc.arg(pattern)::text ESCAPE '\'

@@ -86,6 +86,9 @@
         {{if and (not .Plan.Groups) (not .Plan.Unsupplied)}}
         <div class="alert alert-info">Nothing to order &mdash; {{if not .Plan.HasPurchased}}no BOM part is in a Purchased category.{{else if .Options.Exclude}}stock covers the need.{{else}}the BOM needs none of its purchased parts.{{end}}</div>
         {{end}}
+        {{if and .Plan.Covered .Plan.HasPurchased}}
+        <p class="text-muted mt-3 mb-0">Not listed, covered by stock: {{range $i, $p := .Plan.Covered}}{{if $i}}, {{end}}<a href="/part/{{$p.ID}}">{{$p.PartNumber}}</a>{{end}}</p>
+        {{end}}
 
         <div class="d-flex gap-2 mt-3">
             {{if or .Plan.Groups .Plan.Unsupplied}}<button type="submit" class="btn btn-primary" data-rfq-submit>Create RFQs</button>{{end}}

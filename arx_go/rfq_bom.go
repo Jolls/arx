@@ -75,6 +75,7 @@ type rfqPlan struct {
 	Lines        []rfqLine // all of them; Groups and Unsupplied split them
 	Groups       []rfqSupplierGroup
 	Unsupplied   []rfqLine // need purchasing but have no preferred supplier
+	Covered      []rfqPart // left out because stock covers them
 	HasPurchased bool      // some BOM part is in a Purchased category
 }
 
@@ -120,15 +121,15 @@ func bomPostOrder(root int, edges map[int][]bomEdge, byID map[int]rfqPart) ([]in
 // Parts are visited parents-first (reverse DFS post-order) so each part's total
 // need is final before it's netted. Without opts.Exclude every stock counts as 0. A short part's
 // quantity then gets reorder_min added with opts.TopUp, and is raised to the preferred supplier's
-// Min Incr. A BOM cycle is an error.
-func planRFQLines(root int, n decimal.Decimal, opts rfqOptions, edges map[int][]bomEdge, byID map[int]rfqPart, purchased func(category string) bool) ([]rfqLine, error) {
+// Min Incr. A BOM cycle is an error. covered are the purchased parts and sub-assemblies that stock
+// leaves nothing to order of (#689); both results are by part number.
+func planRFQLines(root int, n decimal.Decimal, opts rfqOptions, edges map[int][]bomEdge, byID map[int]rfqPart, purchased func(category string) bool) (lines []rfqLine, covered []rfqPart, err error) {
 	order, err := bomPostOrder(root, edges, byID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	need := map[int]decimal.Decimal{root: n}
-	var lines []rfqLine
 	for i := len(order) - 1; i >= 0; i-- {
 		id := order[i]
 		x := need[id]
@@ -137,6 +138,9 @@ func planRFQLines(root int, n decimal.Decimal, opts rfqOptions, edges map[int][]
 			stock := p.Stock
 			if !opts.Exclude {
 				stock = decimal.Zero
+			}
+			if x.IsPositive() && !x.GreaterThan(stock) && (p.HasBOM || purchased(p.Category)) {
+				covered = append(covered, p)
 			}
 			if purchased(p.Category) {
 				if x.GreaterThan(stock) {
@@ -162,7 +166,8 @@ func planRFQLines(root int, n decimal.Decimal, opts rfqOptions, edges map[int][]
 		}
 	}
 	slices.SortStableFunc(lines, func(a, b rfqLine) int { return cmp.Compare(a.Part.PartNumber, b.Part.PartNumber) })
-	return lines, nil
+	slices.SortFunc(covered, func(a, b rfqPart) int { return cmp.Compare(a.PartNumber, b.PartNumber) })
+	return lines, covered, nil
 }
 
 func (h *Handler) isPurchasedCategory(code string) bool {
@@ -204,11 +209,11 @@ func (h *Handler) buildRFQPlan(ctx context.Context, root int, n decimal.Decimal,
 	if err != nil {
 		return rfqPlan{}, err
 	}
-	lines, err := planRFQLines(root, n, opts, edges, byID, h.isPurchasedCategory)
+	lines, covered, err := planRFQLines(root, n, opts, edges, byID, h.isPurchasedCategory)
 	if err != nil {
 		return rfqPlan{}, err
 	}
-	plan := rfqPlan{Lines: lines}
+	plan := rfqPlan{Lines: lines, Covered: covered}
 	for _, p := range byID {
 		if h.isPurchasedCategory(p.Category) {
 			plan.HasPurchased = true

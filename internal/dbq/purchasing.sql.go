@@ -955,7 +955,8 @@ SELECT pol.id, pol.line_number, COALESCE(pol.part_number_snapshot, '') AS part_n
        pol.lead_time_days, pol.received_qty, pol.date_received,
        COALESCE(p.tracking_mode, '') AS tracking_mode,
        fil.id AS att_id, COALESCE(fil.file_name, '') AS att_file_name, COALESCE(fil.category, '') AS att_category,
-       (p.id IS NOT NULL AND p.default_supplier_id IS NULL)::boolean AS needs_preferred
+       (p.id IS NOT NULL AND p.default_supplier_id IS NULL)::boolean AS needs_preferred,
+       COALESCE(p.category, '') AS category, EXISTS(SELECT 1 FROM bom b WHERE b.parent_part_id = p.id) AS has_bom
 FROM po_line pol
 JOIN purchase_order po ON pol.po_id = po.id
 LEFT JOIN part p ON pol.part_id = p.id
@@ -982,10 +983,12 @@ type ListPOLinesRow struct {
 	AttFileName        string
 	AttCategory        string
 	NeedsPreferred     bool
+	Category           string
+	HasBom             bool
 }
 
-// A PO's lines by line number, with the part's tracking mode, primary attachment and whether it has
-// no preferred supplier.
+// A PO's lines by line number, with the part's tracking mode, primary attachment, category and
+// whether it has a BOM and no preferred supplier.
 func (q *Queries) ListPOLines(ctx context.Context, number string) ([]ListPOLinesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPOLines, number)
 	if err != nil {
@@ -1013,6 +1016,8 @@ func (q *Queries) ListPOLines(ctx context.Context, number string) ([]ListPOLines
 			&i.AttFileName,
 			&i.AttCategory,
 			&i.NeedsPreferred,
+			&i.Category,
+			&i.HasBom,
 		); err != nil {
 			return nil, err
 		}

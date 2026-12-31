@@ -163,7 +163,7 @@ func TestTypeaheadInputsDeclareDataTypeahead(t *testing.T) {
 func TestTypeaheadJSContract(t *testing.T) {
 	src := readStaticOrEmpty(t, "static/shared/typeahead.js")
 	for _, w := range []string{"typeahead:select", "MutationObserver", "/api/suppliers/search", "/api/parts/search",
-		"supplier_only=1", "search-dropdown-desc", "window.Typeahead"} {
+		"supplier_only=1", "search-dropdown-desc", "escHtml(p.category)", "window.Typeahead"} {
 		if !strings.Contains(src, w) {
 			t.Errorf("typeahead.js: missing %s", w)
 		}

@@ -1080,27 +1080,13 @@ func (s *Service) ListPricePoints(ctx context.Context, partID int) ([]PricePoint
 }
 
 // PartMatch is a part search hit.
-type PartMatch struct {
-	ID          int
-	PartNumber  string
-	Revision    string
-	Description string
-	Detail      string
-}
+type PartMatch = dbq.SearchPartsRow
 
 // SearchParts returns up to n parts whose part_number contains q, or whose
 // description/detail does when byDesc, ordered by part_number. `*` in q is
 // a wildcard; `%` and `_` match themselves (db.EscapeLike).
 func (s *Service) SearchParts(ctx context.Context, q string, byDesc bool, n int) ([]PartMatch, error) {
-	rows, err := s.q.SearchParts(ctx, dbq.SearchPartsParams{ByDesc: byDesc, Pattern: "%" + db.EscapeLike(q) + "%", N: n})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]PartMatch, len(rows))
-	for i, r := range rows {
-		out[i] = PartMatch(r)
-	}
-	return out, nil
+	return s.q.SearchParts(ctx, dbq.SearchPartsParams{ByDesc: byDesc, Pattern: "%" + db.EscapeLike(q) + "%", N: n})
 }
 
 // SupplierPartDefaults autofills a PO line: the supplier's part number and

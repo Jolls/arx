@@ -1912,10 +1912,12 @@ func (h *Handler) APIPartSearch(w http.ResponseWriter, r *http.Request) {
 		Revision    string `json:"revision"`
 		Description string `json:"description"`
 		Detail      string `json:"detail"`
+		Category    string `json:"category"`
+		BuyNote     string `json:"buy_note"`
 	}
 	out := make([]result, len(matches))
 	for i, m := range matches {
-		out[i] = result(m)
+		out[i] = result{m.ID, m.PartNumber, m.Revision, m.Description, m.Detail, m.Category, h.notBoughtNote(m.Category, m.HasBom)}
 	}
 	writeJSON(w, out)
 }
