@@ -31,7 +31,7 @@ type rfqPart struct {
 	ReorderMin   *decimal.Decimal
 	SupplierID   *int
 	SupplierName string
-	MinIncrement *decimal.Decimal // the preferred supplier's Min Incr.
+	MinIncrement *decimal.Decimal // the preferred supplier's Min Order Qty
 	HasBOM       bool
 }
 
@@ -60,7 +60,7 @@ type rfqLine struct {
 	Part rfqPart
 	Need decimal.Decimal
 	Qty  decimal.Decimal
-	Base decimal.Decimal // Qty before raising it to the supplier's Min Incr.
+	Base decimal.Decimal // Qty before raising it to the supplier's Min Order Qty
 }
 
 func (l rfqLine) Raised() bool { return l.Qty.GreaterThan(l.Base) }
@@ -129,7 +129,7 @@ func bomPostOrder(root int, edges map[int][]bomEdge, byID map[int]rfqPart) ([]in
 // Parts are visited parents-first (reverse DFS post-order) so each part's total
 // need is final before it's netted. Without opts.Exclude every stock counts as 0. A short part's
 // quantity then gets reorder_min added with opts.TopUp, and is raised to the preferred supplier's
-// Min Incr. A part that stock covers has quantity 0, and coveredSubs are the sub-assemblies it covers
+// Min Order Qty. A part that stock covers has quantity 0, and coveredSubs are the sub-assemblies it covers
 // (#689); both results are by part number. A BOM cycle is an error.
 func planRFQLines(root int, n decimal.Decimal, opts rfqOptions, edges map[int][]bomEdge, byID map[int]rfqPart, purchased func(category string) bool) (lines []rfqLine, coveredSubs []rfqPart, err error) {
 	order, err := bomPostOrder(root, edges, byID)

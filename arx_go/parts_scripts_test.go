@@ -133,7 +133,7 @@ undo();
 out.push(state());`, "section|6|-|ready", "pool|6|-|blocked")
 }
 
-// A part that stock covers starts at 0. A Min Incr. doesn't raise it, and it can only be ordered once
+// A part that stock covers starts at 0. A Min Order Qty doesn't raise it, and it can only be ordered once
 // it has a quantity (#689).
 func TestRFQAssignCovered(t *testing.T) {
 	runRFQAssign(t, `
@@ -145,7 +145,7 @@ type('4'); out.push(state());
 type('0'); out.push(state());`, "section|0|-|blocked", "section|0|-|blocked", "section|4|-|ready", "section|0|-|blocked")
 }
 
-// Assigning raises the quantity to the supplier's Min Incr. (#687); ordering waits for the answer.
+// Assigning raises the quantity to the supplier's Min Order Qty (#687); ordering waits for the answer.
 func TestRFQAssignAppliesSupplierMin(t *testing.T) {
 	t.Run("below the minimum", func(t *testing.T) {
 		runRFQAssign(t, `
@@ -167,7 +167,7 @@ await flush(); out.push(state());`, "section|6|-|blocked", "section|6|-|ready")
 	})
 }
 
-// A quantity the user typed is never replaced by a Min Incr. (#687).
+// A quantity the user typed is never replaced by a Min Order Qty (#687).
 func TestRFQAssignKeepsEditedQty(t *testing.T) {
 	runRFQAssign(t, `
 assign(); type('7');
@@ -195,7 +195,7 @@ await reply(2, {}); await reply(1, {min_increment: 8}); out.push(state());`,
 		"pool|6|-|blocked", "section|6|-|blocked", "section|6|-|ready")
 }
 
-// Choosing an open RFQ for a section counts what is already on it towards the Min Incr., and says so (#686).
+// Choosing an open RFQ for a section counts what is already on it towards the Min Order Qty, and says so (#686).
 func TestRFQAssignChooseRFQ(t *testing.T) {
 	runRFQAssign(t, `
 assign(); await reply(0, {min_increment: 10}); out.push(state(), note());
@@ -229,7 +229,7 @@ undo(); out.push(state(), note());`,
 		"section|6|-|blocked", "On RFQ: 3. Stock may have been counted for both.", "section|9|raised|ready", "pool|6|-|blocked", "-")
 }
 
-// The Min Incr. that arrives after an RFQ was chosen counts what is on it (#686).
+// The Min Order Qty that arrives after an RFQ was chosen counts what is on it (#686).
 func TestRFQAssignReplyAfterSwitch(t *testing.T) {
 	runRFQAssign(t, `
 assign(); choose('5010');
@@ -251,7 +251,7 @@ target.value = '5010'; show(true); out.push(state(), note());`,
 		"section|7|raised|ready", "On RFQ: 3. Stock may have been counted for both.")
 }
 
-// The Min Incr. is the section supplier's, so only that supplier's quote counts towards it, or what a
+// The Min Order Qty is the section supplier's, so only that supplier's quote counts towards it, or what a
 // new quote for them would copy (#686).
 func TestRFQAssignMinCountsOwnQuote(t *testing.T) {
 	runRFQAssign(t, `
@@ -270,7 +270,7 @@ qty.value = '2'; show(false); out.push(state());
 choose('5010'); out.push(state());`, "section|6|-|ready", "section|2|-|ready", "section|2|-|ready")
 }
 
-// "Top up to reorder minimum" can only be ticked with "Exclude items already in inventory" (#687).
+// "Top up to reorder point" can only be ticked with "Exclude items already in inventory" (#687).
 func TestRFQOptionsScript(t *testing.T) {
 	requireTemplate(t, "templates/parts/part_create_rfqs.html", " data-rfq-options>", "data-rfq-exclude", "data-rfq-topup",
 		`src="/static/parts/rfq_options.js?v={{.AppVersion}}"`)

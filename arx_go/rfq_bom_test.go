@@ -25,7 +25,7 @@ func TestPlanRFQLines(t *testing.T) {
 	edge := func(child int, qty float64) bomEdge { return bomEdge{child, d(qty)} }
 	netStock := rfqOptions{Exclude: true}
 
-	t.Run("stock covers need, quantity 0 even below reorder_min and Min Incr.", func(t *testing.T) {
+	t.Run("stock covers need, quantity 0 even below reorder_min and Min Order Qty", func(t *testing.T) {
 		a := p(2, "A", "BUY", 100, false)
 		a.ReorderMin, a.MinIncrement = dp(120), dp(1000)
 		lines, _, err := planRFQLines(1, d(5), rfqOptions{Exclude: true, TopUp: true}, map[int][]bomEdge{1: {edge(2, 1)}}, map[int]rfqPart{2: a}, buy)
@@ -52,7 +52,7 @@ func TestPlanRFQLines(t *testing.T) {
 		}
 	})
 
-	t.Run("options and Min Incr. (#687)", func(t *testing.T) {
+	t.Run("options and Min Order Qty (#687)", func(t *testing.T) {
 		for _, c := range []struct {
 			name             string
 			opts             rfqOptions

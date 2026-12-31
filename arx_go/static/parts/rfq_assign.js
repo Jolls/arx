@@ -1,7 +1,7 @@
 // Create RFQs preview (#667): a data-rfq-assign form moves parts with no preferred supplier into
 // supplier sections and adds further suppliers to a section. Assigning a part raises its quantity to
-// the supplier's Min Incr., unless the user edited it (#687). A section can go to an open RFQ: what is
-// already on it counts towards the Min Incr. (#686). A part that stock covers starts at 0 and isn't
+// the supplier's Min Order Qty, unless the user edited it (#687). A section can go to an open RFQ: what is
+// already on it counts towards the Min Order Qty (#686). A part that stock covers starts at 0 and isn't
 // raised (#689). Nothing is ordered until the form is sent.
 (function () {
     function formOf() { return document.querySelector('[data-rfq-assign]'); }
@@ -48,7 +48,7 @@
     }
 
     // update shows what the chosen RFQ already has of the row's part, and works out an unedited
-    // quantity: data-rfq-base, raised if it isn't 0 and the supplier's total would stay below its Min Incr.
+    // quantity: data-rfq-base, raised if it isn't 0 and the supplier's total would stay below its Min Order Qty.
     function update(row) {
         var qty = row.querySelector('[name="qty"]'), note = row.querySelector('[data-rfq-on]'), on = onRFQ(row);
         note.classList.toggle('d-none', !on);
@@ -62,7 +62,7 @@
         row.querySelector('[data-rfq-raised]').classList.toggle('d-none', !raised);
     }
 
-    // applyMin looks up the supplier's Min Incr. for a row. The row is pending, which holds back
+    // applyMin looks up the supplier's Min Order Qty for a row. The row is pending, which holds back
     // Create RFQs, until the answer comes; row.rfqRequest tells a late answer from the current one.
     function applyMin(row, sid) {
         var request = row.rfqRequest = {};

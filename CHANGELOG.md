@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.223] - 2026-12-31
+### Changed
+- "Reorder Min" is now "Reorder Point", "Min Incr." is "Min Order Qty", and the "Below Min" badge is "Low Stock" ([#698](https://github.com/Jolls/arx/issues/698))
+
 ## [0.8.222] - 2026-12-31
 ### Added
 - Create RFQs lists the parts stock covers with a quantity of 0, so they can still be ordered, and names the sub-assemblies it leaves out because stock covers them ([#689](https://github.com/Jolls/arx/issues/689))

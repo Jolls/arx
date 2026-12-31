@@ -43,7 +43,7 @@
             </div>
             <div class="form-check">
                 <input type="checkbox" class="form-check-input" id="rfq-topup" name="topup" value="1" data-rfq-topup{{if .Options.TopUp}} checked{{end}}{{if not .Options.Exclude}} disabled{{end}}>
-                <label class="form-check-label" for="rfq-topup">Top up to reorder minimum</label>
+                <label class="form-check-label" for="rfq-topup">Top up to reorder point</label>
             </div>
         </div>
         <button type="submit" class="btn btn-primary">Preview</button>
@@ -113,7 +113,7 @@
 
 {{define "rfq_head"}}
 <th>Part Number</th><th>Description</th>
-<th class="text-end">Need</th><th class="text-end">On Hand</th><th class="text-end">Reorder Min</th>
+<th class="text-end">Need</th><th class="text-end">On Hand</th><th class="text-end">Reorder Point</th>
 <th style="width:130px;">Order Qty</th><th style="width:50px;"></th>
 {{end}}
 
@@ -152,7 +152,7 @@
         <input type="hidden" name="pid" value="{{.Line.Part.ID}}">
         <input type="hidden" name="sec" value="{{.Sec}}">
         <input type="number" name="qty" class="form-control form-control-sm" min="0" step="any" value="{{printf "%g" .Line.Qty}}" data-rfq-base="{{printf "%g" .Line.Base}}"{{if .Line.Part.MinIncrement}} data-rfq-min="{{printf "%g" (deref .Line.Part.MinIncrement)}}"{{end}}>
-        <div class="form-text{{if not .Line.Raised}} d-none{{end}}" data-rfq-raised>Raised to Min Incr.</div>
+        <div class="form-text{{if not .Line.Raised}} d-none{{end}}" data-rfq-raised>Raised to Min Order Qty</div>
         {{if .Line.Covered}}<div class="form-text">Covered by stock</div>{{end}}
         <div class="form-text text-warning-emphasis d-none" data-rfq-on></div>
     </td>
