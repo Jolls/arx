@@ -57,11 +57,13 @@ type bomEdge struct {
 // rfqLine is one purchased part to order: total Need across the BOM, and the
 // order Qty computed from it (see planRFQLines).
 type rfqLine struct {
-	Part   rfqPart
-	Need   decimal.Decimal
-	Qty    decimal.Decimal
-	Raised bool // Qty was raised to the supplier's Min Incr.
+	Part rfqPart
+	Need decimal.Decimal
+	Qty  decimal.Decimal
+	Base decimal.Decimal // Qty before raising it to the supplier's Min Incr.
 }
+
+func (l rfqLine) Raised() bool { return l.Qty.GreaterThan(l.Base) }
 
 type rfqSupplierGroup struct {
 	SupplierID   int
@@ -70,6 +72,7 @@ type rfqSupplierGroup struct {
 }
 
 type rfqPlan struct {
+	Lines        []rfqLine // all of them; Groups and Unsupplied split them
 	Groups       []rfqSupplierGroup
 	Unsupplied   []rfqLine // need purchasing but have no preferred supplier
 	HasPurchased bool      // some BOM part is in a Purchased category
@@ -141,11 +144,11 @@ func planRFQLines(root int, n decimal.Decimal, opts rfqOptions, edges map[int][]
 					if opts.TopUp && p.ReorderMin != nil && p.ReorderMin.IsPositive() {
 						qty = qty.Add(*p.ReorderMin)
 					}
-					raised := p.MinIncrement != nil && p.MinIncrement.GreaterThan(qty)
-					if raised {
+					base := qty
+					if p.MinIncrement != nil && p.MinIncrement.GreaterThan(qty) {
 						qty = *p.MinIncrement
 					}
-					lines = append(lines, rfqLine{Part: p, Need: x, Qty: qty, Raised: raised})
+					lines = append(lines, rfqLine{Part: p, Need: x, Qty: qty, Base: base})
 				}
 				continue
 			}
@@ -205,7 +208,7 @@ func (h *Handler) buildRFQPlan(ctx context.Context, root int, n decimal.Decimal,
 	if err != nil {
 		return rfqPlan{}, err
 	}
-	var plan rfqPlan
+	plan := rfqPlan{Lines: lines}
 	for _, p := range byID {
 		if h.isPurchasedCategory(p.Category) {
 			plan.HasPurchased = true
@@ -247,24 +250,39 @@ func (h *Handler) PartCreateRFQs(w http.ResponseWriter, r *http.Request) {
 		n, err := parseDecimal(nStr)
 		if err != nil || !n.IsPositive() {
 			data["Error"] = "Enter a number of assemblies greater than zero."
-		} else if plan, err := h.buildRFQPlan(r.Context(), p.ID, n, opts); err != nil {
-			data["Error"] = h.userText(orServerErr(err, "Error planning RFQs"))
 		} else {
-			data["N"], data["Plan"] = nStr, plan
+			var plan rfqPlan
+			var open []purchasing.OpenRFQLine
+			err := parallel(r.Context(),
+				func(ctx context.Context) (err error) { plan, err = h.buildRFQPlan(ctx, p.ID, n, opts); return },
+				func(ctx context.Context) (err error) {
+					open, err = h.purchasing().ListOpenRFQLines(ctx, nil)
+					return pageErr("Error loading open RFQs", err)
+				},
+			)
+			if err != nil {
+				data["Error"] = h.userText(orServerErr(err, "Error planning RFQs"))
+			} else {
+				rfqs := groupOpenRFQs(open)
+				data["N"], data["Plan"], data["RFQs"], data["OnRFQ"] = nStr, plan, rfqs, onRFQQtys(rfqs, plan.Lines)
+			}
 		}
 	}
 	h.render(w, r, "parts/part_create_rfqs.html", data)
 }
 
-// rfqSection is one section of the preview: the suppliers to quote it, in quote order, and its lines.
+// rfqSection is one section of the preview: the suppliers to quote it, in quote order, its lines, and
+// the existing RFQ they go to.
 type rfqSection struct {
+	Group     int    // 0 = a new RFQ
+	Rev       string // the RFQ's openRFQ.Rev in the preview
 	Suppliers []int
 	Lines     []rfqLine
 }
 
-// rfqSections reads the preview's parallel pid/qty/sec fields and each section's sup_<sec> ids.
-// Only planned parts with a section and a positive qty are kept. Sections come in first-line order,
-// lines by part number.
+// rfqSections reads the preview's parallel pid/qty/sec fields and each section's sup_<sec> ids and
+// rfq_<sec> choice, with that RFQ's rev_<group>. Only planned parts with a section and a positive qty are kept. Sections for the
+// same existing RFQ are merged. Sections come in first-line order, lines by part number.
 func rfqSections(form url.Values, planned map[int]rfqLine) ([]rfqSection, error) {
 	pids, qtys, secs := form["pid"], form["qty"], form["sec"]
 	if len(qtys) != len(pids) || len(secs) != len(pids) {
@@ -290,9 +308,23 @@ func rfqSections(form url.Values, planned map[int]rfqLine) ([]rfqSection, error)
 			if err != nil {
 				return nil, err
 			}
-			j = len(out)
+			group := 0
+			if v := form.Get("rfq_" + secs[i]); v != "" {
+				if group, err = strconv.Atoi(v); err != nil || group <= 0 {
+					return nil, errUnknownRFQ
+				}
+			}
+			j = slices.IndexFunc(out, func(s rfqSection) bool { return group != 0 && s.Group == group })
+			if j < 0 {
+				j = len(out)
+				out = append(out, rfqSection{Group: group, Rev: form.Get(fmt.Sprintf("rev_%d", group))})
+			}
 			index[secs[i]] = j
-			out = append(out, rfqSection{Suppliers: ids})
+			for _, id := range ids {
+				if !slices.Contains(out[j].Suppliers, id) {
+					out[j].Suppliers = append(out[j].Suppliers, id)
+				}
+			}
 		}
 		l.Qty = q
 		out[j].Lines = append(out[j].Lines, l)
@@ -345,7 +377,8 @@ func (h *Handler) rfqSuppliers(ctx context.Context, sections []rfqSection, prefe
 }
 
 // ── PartCreateRFQsConfirm — POST /part/{id}/create-rfqs ──────────────────────
-// Creates one RFQ per previewed section, with one quote per supplier on it. The plan is recomputed
+// Creates one RFQ per previewed section, with one quote per supplier on it, or adds the section to the
+// existing RFQ chosen for it (addToRFQ, #686). The plan is recomputed
 // server-side, so only parts it produces can be ordered; which suppliers quote which of them comes
 // from the form (see rfqSections).
 
@@ -371,11 +404,8 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 	planned, preferred := map[int]rfqLine{}, map[int]bool{}
 	for _, g := range plan.Groups {
 		preferred[g.SupplierID] = true
-		for _, l := range g.Lines {
-			planned[l.Part.ID] = l
-		}
 	}
-	for _, l := range plan.Unsupplied {
+	for _, l := range plan.Lines {
 		planned[l.Part.ID] = l
 	}
 	sections, err := rfqSections(r.Form, planned)
@@ -401,11 +431,36 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 	}
 	h.applyPODefaults(r, &po)
 
-	type createdQuote struct{ Number, SupplierName string }
-	var made [][]createdQuote // one entry per RFQ
+	var made [][]createdQuote // one entry per new RFQ
+	var added []addedRFQ
+	var priced []pricedLine
 	ordered := map[int]bool{}
 	if err := h.inTx(r.Context(), func(tx *txLogger) error {
+		// Every existing RFQ is locked first, in id order, so two of these can't deadlock.
+		var groups []int
 		for _, s := range sections {
+			if s.Group != 0 {
+				groups = append(groups, s.Group)
+			}
+		}
+		slices.Sort(groups)
+		for _, g := range groups {
+			if err := purchasing.New(tx).LockRFQGroup(r.Context(), g); err != nil {
+				return serverErr("Error locking RFQ group", err)
+			}
+		}
+		for _, s := range sections {
+			for _, l := range s.Lines {
+				ordered[l.Part.ID] = true
+			}
+			if s.Group != 0 {
+				a, err := h.addToRFQ(r, tx, s, suppliers, p, po)
+				if err != nil {
+					return err
+				}
+				added, priced = append(added, a), append(priced, a.Priced...)
+				continue
+			}
 			// #432: tx-backed, so no second pool connection while the save is open.
 			base, err := purchasing.New(tx).NextPONumber(r.Context())
 			if err != nil {
@@ -416,17 +471,14 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 			for i, sid := range s.Suppliers {
 				su := suppliers[sid]
 				number := fmt.Sprintf("%sR%d", base, i+1) // same form as NextQuoteNumber
-				id, err := h.insertBOMRFQ(r, tx, number, groupID, sid, su, s.Lines, p, po)
+				id, err := h.insertBOMRFQ(r, tx, number, groupID, sid, su, bomPOLines(s.Lines, 1), p, po)
 				if err != nil {
 					return serverErr("Error creating RFQ for "+su.Name, err)
 				}
 				if groupID == nil {
 					groupID = &id
 				}
-				quotes = append(quotes, createdQuote{number, su.Name})
-			}
-			for _, l := range s.Lines {
-				ordered[l.Part.ID] = true
+				quotes = append(quotes, createdQuote{Number: number, SupplierName: su.Name})
 			}
 			made = append(made, quotes)
 		}
@@ -437,16 +489,27 @@ func (h *Handler) PartCreateRFQsConfirm(w http.ResponseWriter, r *http.Request) 
 	}
 
 	h.render(w, r, "parts/part_create_rfqs.html", map[string]any{
-		"Part": p, "ActiveTab": "parts", "ActiveDetailTab": "bom", "Created": made,
+		"Part": p, "ActiveTab": "parts", "ActiveDetailTab": "bom",
+		"Done": true, "Created": made, "Added": added, "Priced": priced,
 		"Unsupplied": slices.DeleteFunc(plan.Unsupplied, func(l rfqLine) bool { return ordered[l.Part.ID] }),
 	})
+}
+
+// bomPOLines turns lines into unpriced quote lines, numbered from first.
+func bomPOLines(lines []rfqLine, first int) []purchasing.POLine {
+	out := make([]purchasing.POLine, len(lines))
+	for i, l := range lines {
+		out[i] = purchasing.POLine{LineNumber: first + i, PartNumberSnapshot: l.Part.PartNumber,
+			RevisionSnapshot: l.Part.Revision, Description: l.Part.Description, Qty: l.Qty, PartID: &l.Part.ID}
+	}
+	return out
 }
 
 // insertBOMRFQ inserts quote number (status 'rfq') for supplier supplierID in RFQ group groupID
 // (nil starts a group named after the quote's own id), links the supplier to the parts on it, and
 // returns the quote's id.
 func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, number string, groupID *int, supplierID int,
-	su purchasing.SupplierBasic, lines []rfqLine, root parts.Part, po purchasing.PO) (int, error) {
+	su purchasing.SupplierBasic, lines []purchasing.POLine, root parts.Part, po purchasing.PO) (int, error) {
 	ctx := r.Context()
 	// #432: tx-backed so this read doesn't need a second pool connection while this
 	// handler's own save transaction is open.
@@ -477,10 +540,5 @@ func (h *Handler) insertBOMRFQ(r *http.Request, tx *txLogger, number string, gro
 	if sc.ID > 0 {
 		rfq.SupplierContactID = &sc.ID
 	}
-	poLines := make([]purchasing.POLine, len(lines))
-	for i, l := range lines {
-		poLines[i] = purchasing.POLine{LineNumber: i + 1, PartNumberSnapshot: l.Part.PartNumber,
-			RevisionSnapshot: l.Part.Revision, Description: l.Part.Description, Qty: l.Qty, PartID: &l.Part.ID}
-	}
-	return purchasing.New(tx).CreatePOWithLines(ctx, rfq, poLines, h.actorName(r))
+	return purchasing.New(tx).CreatePOWithLines(ctx, rfq, lines, h.actorName(r))
 }

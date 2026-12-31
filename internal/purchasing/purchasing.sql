@@ -272,7 +272,8 @@ SELECT nextval('po_number_seq')::text;
 
 -- name: NextQuoteNumber :one
 -- RFQ group group_id's anchor quote number (the PO whose id is group_id) and how many quotes the
--- group has; no row when no PO has that id. One read, outside any transaction like NextPONumber.
+-- group has; no row when no PO has that id. One read; in a transaction that holds LockRFQGroup it counts
+-- the quotes that transaction added too.
 SELECT a.number,
        (SELECT COUNT(*) FROM purchase_order q WHERE q.rfq_group_id = a.id)::int AS quote_count
 FROM purchase_order a
@@ -428,6 +429,27 @@ SELECT COALESCE(qty, 0) AS qty, COALESCE(received_qty, 0) AS received_qty FROM p
 -- Every line of every quote in RFQ group group_id that is still in 'rfq' (#262).
 SELECT pol.id FROM po_line pol JOIN purchase_order po ON pol.po_id = po.id
 WHERE po.rfq_group_id = sqlc.arg(group_id)::int AND po.status = 'rfq';
+
+-- name: ListOpenRFQLines :many
+-- One row per (quote, line) of every quote still in 'rfq' (#686), newest group first, quotes in id
+-- order; a quote without lines once, with a NULL pol_id. A NULL group_id means every group.
+SELECT po.id AS po_id, po.number, po.rfq_group_id::int AS group_id, po.supplier_id,
+       COALESCE(po.supplier_name, '') AS supplier_name,
+       pol.id AS pol_id, COALESCE(pol.line_number, 0)::int AS line_number, pol.part_id,
+       COALESCE(pol.part_number_snapshot, '') AS part_number, COALESCE(pol.revision_snapshot, '') AS revision,
+       COALESCE(pol.description, '') AS description,
+       COALESCE(pol.qty, 0)::numeric AS qty, COALESCE(pol.unit_cost, 0)::numeric AS unit_cost
+FROM purchase_order po
+LEFT JOIN po_line pol ON pol.po_id = po.id
+WHERE po.status = 'rfq' AND po.rfq_group_id IS NOT NULL
+  AND (sqlc.narg(group_id)::int IS NULL OR po.rfq_group_id = sqlc.narg(group_id)::int)
+ORDER BY po.rfq_group_id DESC, po.id, pol.line_number, pol.id;
+
+-- name: AddPOLineQtys :exec
+-- Raises each line's qty (#686); a line typed without a part is linked to part_id.
+UPDATE po_line l SET qty = l.qty + u.qty, part_id = COALESCE(l.part_id, u.part_id)
+FROM jsonb_to_recordset(sqlc.arg(rows)::text::jsonb) AS u(id int, qty numeric, part_id int)
+WHERE l.id = u.id;
 
 -- name: CountRFQGroupQuotes :one
 -- #262: how many quotes the group has, and how many are still in 'rfq'.

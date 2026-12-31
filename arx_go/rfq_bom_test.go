@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"slices"
 	"testing"
+
+	"arx/internal/purchasing"
 )
 
 func TestPlanRFQLines(t *testing.T) {
@@ -72,7 +74,7 @@ func TestPlanRFQLines(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if q, ok := qtyOf(t, lines, 2); q != c.want || ok != (c.want != 0) || ok && lines[0].Raised != c.raised {
+			if q, ok := qtyOf(t, lines, 2); q != c.want || ok != (c.want != 0) || ok && lines[0].Raised() != c.raised {
 				t.Errorf("%s: lines = %+v, want qty %v, raised %v", c.name, lines, c.want, c.raised)
 			}
 		}
@@ -128,6 +130,26 @@ func TestPlanRFQLines(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A new supplier's quote asks for each part once, even when two quotes recorded it under different
+// part numbers (renamed between them) or one has it only as typed text (#686).
+func TestCopyRFQLines(t *testing.T) {
+	part := 7
+	line := func(pol int, id *int, pn string) purchasing.OpenRFQLine {
+		return purchasing.OpenRFQLine{PolID: &pol, PartID: id, PartNumber: pn, Qty: d(1)}
+	}
+	got := copyRFQLines([]openQuote{
+		{ID: 1, Lines: []purchasing.OpenRFQLine{line(1, &part, "OLD"), line(2, &part, "OLD"), line(3, nil, "TYPED")}},
+		{ID: 2, Lines: []purchasing.OpenRFQLine{line(4, &part, "NEW"), line(5, nil, "OLD"), line(6, nil, "TYPED"), line(7, nil, "MORE")}},
+	})
+	var ids []int
+	for _, l := range got {
+		ids = append(ids, *l.PolID)
+	}
+	if want := []int{1, 2, 3, 7}; !slices.Equal(ids, want) {
+		t.Errorf("copied lines %v, want %v", ids, want)
+	}
 }
 
 func TestRFQOptionsFrom(t *testing.T) {

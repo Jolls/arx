@@ -6,11 +6,29 @@
     <h5 class="mb-3">Create RFQs from BOM</h5>
     {{if .Error}}<div class="alert alert-danger">{{.Error}}</div>{{end}}
 
+    {{if .Done}}
     {{if .Created}}
     <div class="alert alert-success mb-3">Created {{plural (len .Created) "RFQ"}}.</div>
     <ul class="mb-3">
         {{range .Created}}<li>{{range $i, $q := .}}{{if $i}}, {{end}}<a href="/po/{{$q.Number}}">RFQ {{$q.Number}}</a> &mdash; {{$q.SupplierName}}{{end}}</li>{{end}}
     </ul>
+    {{end}}
+    {{if .Added}}
+    <div class="alert alert-success mb-3">Added parts to {{plural (len .Added) "existing RFQ"}}.</div>
+    <ul class="mb-3">
+        {{range .Added}}<li><a href="/rfq/{{.Group}}/compare">RFQ {{.Number}}</a>: {{range $i, $q := .Quotes}}{{if $i}}, {{end}}<a href="/po/{{$q.Number}}">{{$q.Number}}</a> &mdash; {{$q.SupplierName}}{{if $q.New}} (new quote){{end}}{{end}}</li>{{end}}
+    </ul>
+    {{end}}
+    {{if .Priced}}
+    <div class="alert alert-warning mb-3">
+        <strong>Priced lines with a larger quantity.</strong> Ask these suppliers for a new price.
+        <ul class="mb-0">
+            {{range .Priced}}<li><a href="/po/{{.Quote}}">RFQ {{.Quote}}</a> &mdash; {{.SupplierName}} &mdash; {{.PartNumber}}</li>{{end}}
+        </ul>
+    </div>
+    {{end}}
+    {{template "rfq_unsupplied" .Unsupplied}}
+    <a href="/part/{{.Part.ID}}/bom" class="btn btn-secondary">Back to BOM</a>
     {{else if not .Plan}}
     <form method="get" class="d-flex flex-wrap align-items-end gap-3 mb-3" data-rfq-options>
         <div>
@@ -37,9 +55,10 @@
         <input type="hidden" name="n" value="{{.N}}">
         <input type="hidden" name="exclude" value="{{if .Options.Exclude}}1{{else}}0{{end}}">
         {{if .Options.TopUp}}<input type="hidden" name="topup" value="1">{{end}}
-        <p class="text-muted">Building {{.N}} &times; {{.Part.PartNumber}}. Adjust quantities, remove lines or assign suppliers; nothing is created until you confirm.</p>
+        {{range .RFQs}}<input type="hidden" name="rev_{{.Group}}" value="{{.Rev}}">{{end}}
+        <p class="text-muted">Building {{.N}} &times; {{.Part.PartNumber}}. Adjust quantities, remove lines or assign suppliers; nothing is created or changed until you confirm.</p>
         <div data-rfq-sections>
-        {{range .Plan.Groups}}{{template "rfq_section" dict "ID" .SupplierID "Name" .SupplierName "Lines" .Lines}}{{end}}
+        {{range .Plan.Groups}}{{template "rfq_section" dict "ID" .SupplierID "Name" .SupplierName "Lines" .Lines "RFQs" $.RFQs}}{{end}}
         </div>
 
         {{if .Plan.Unsupplied}}
@@ -73,7 +92,7 @@
             <a href="/part/{{.Part.ID}}/create-rfqs?exclude={{if .Options.Exclude}}1{{else}}0{{end}}{{if .Options.TopUp}}&amp;topup=1{{end}}" class="btn btn-secondary">Change quantity</a>
         </div>
     </form>
-    <template id="rfq-section-tpl">{{template "rfq_section" dict "ID" "" "Name" ""}}</template>
+    <template id="rfq-section-tpl">{{template "rfq_section" dict "ID" "" "Name" "" "RFQs" .RFQs}}</template>
     <template id="rfq-supplier-tpl">
         <span class="badge text-bg-secondary d-flex align-items-center gap-1" data-rfq-extra>
             <span data-rfq-extra-name></span>
@@ -81,9 +100,7 @@
             <button type="button" class="btn-close" data-bs-theme="dark" data-rfq-remove-supplier aria-label="Remove supplier"></button>
         </span>
     </template>
-    {{else if .Created}}
-    {{template "rfq_unsupplied" .Unsupplied}}
-    <a href="/part/{{.Part.ID}}/bom" class="btn btn-secondary">Back to BOM</a>
+    <script type="application/json" id="page-data">{"onRFQ": {{.OnRFQ}}}</script>
     {{end}}
 </div>
 <script src="/static/parts/remove_row.js?v={{.AppVersion}}"></script>
@@ -102,6 +119,10 @@
     <div class="d-flex flex-wrap align-items-center gap-2 mt-3 mb-2">
         <h6 class="mb-0" data-rfq-section-name>{{.Name}}</h6>
         <input type="hidden" name="sup_{{.ID}}" value="{{.ID}}" data-rfq-primary>
+        <select name="rfq_{{.ID}}" class="form-select form-select-sm w-auto" aria-label="RFQ to add these parts to" data-rfq-target>
+            <option value="">New RFQ</option>
+            {{range .RFQs}}<option value="{{.Group}}">RFQ {{.Number}} &mdash; {{range $i, $q := .Quotes}}{{if $i}}, {{end}}{{$q.SupplierName}}{{end}}</option>{{end}}
+        </select>
         <div class="d-flex flex-wrap gap-1" data-rfq-extras></div>
         <input type="text" class="form-control form-control-sm w-auto" placeholder="Also ask supplier" aria-label="Add supplier" autocomplete="off"
                data-typeahead="supplier" data-typeahead-supplier-only data-rfq-add-supplier>
@@ -127,8 +148,9 @@
     <td>
         <input type="hidden" name="pid" value="{{.Line.Part.ID}}">
         <input type="hidden" name="sec" value="{{.Sec}}">
-        <input type="number" name="qty" class="form-control form-control-sm" min="0" step="any" value="{{printf "%g" .Line.Qty}}">
+        <input type="number" name="qty" class="form-control form-control-sm" min="0" step="any" value="{{printf "%g" .Line.Qty}}" data-rfq-base="{{printf "%g" .Line.Base}}"{{if .Line.Part.MinIncrement}} data-rfq-min="{{printf "%g" (deref .Line.Part.MinIncrement)}}"{{end}}>
         <div class="form-text{{if not .Line.Raised}} d-none{{end}}" data-rfq-raised>Raised to Min Incr.</div>
+        <div class="form-text text-warning-emphasis d-none" data-rfq-on></div>
     </td>
     <td class="text-center">
         {{if .Sec}}<button type="button" class="btn btn-secondary btn-sm" data-remove-row title="Remove line">&times;</button>

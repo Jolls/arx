@@ -45,7 +45,8 @@ func TestPartsScriptHooks(t *testing.T) {
 // TestRFQAssignScriptHooks pins what rfq_assign.js reads from the Create RFQs preview (#667).
 func TestRFQAssignScriptHooks(t *testing.T) {
 	requireTemplate(t, "templates/parts/part_create_rfqs.html", " data-rfq-assign>", "data-rfq-sections", "data-rfq-unassigned-rows",
-		"data-rfq-add-supplier", `autocomplete="off" data-rfq-assign`, `name="qty"`, "data-rfq-raised", `id="rfq-section-tpl"`, `id="rfq-supplier-tpl"`, `src="/static/parts/rfq_assign.js?v={{.AppVersion}}"`)
+		"data-rfq-add-supplier", `autocomplete="off" data-rfq-assign`, `name="qty"`, "data-rfq-raised", "data-rfq-target",
+		" data-rfq-on>", "data-rfq-base=", "data-rfq-min=", `id="page-data"`, `id="rfq-section-tpl"`, `id="rfq-supplier-tpl"`, `src="/static/parts/rfq_assign.js?v={{.AppVersion}}"`)
 }
 
 // partsJSPrelude adds click and submit events to the paste scripts' fake browser.
@@ -55,21 +56,34 @@ function click(sel, el) { var e = ev({closest: function (s) { return s === sel ?
 `
 
 // rfqAssignDOM is a Create RFQs preview with one unassigned part (id 7, qty 6) and a section for
-// supplier 1001. fetchJSON calls are recorded in calls and answered through replies.
+// supplier 1001. fetchJSON calls are recorded in calls and answered through replies. The part is on
+// the open RFQs 5010 (3), 5011 (40 on 1001's quote, 1000 on another), 5012 (1000), 5013 (1000 on 1001's
+// quote, none on another) and 5014 (none on one quote, 8 on another; 1001 has no quote).
 const rfqAssignDOM = `
-globalThis.addEventListener = function () {};
+var onShow = [];
+globalThis.addEventListener = function (type, fn) { if (type === 'pageshow') { onShow.push(fn); } };
+fakeEl('page-data', {textContent: JSON.stringify({onRFQ: {
+  5010: {7: {low: 3, high: 3, new: 3, by: {1001: 3}}}, 5011: {7: {low: 40, high: 1000, new: 40, by: {1001: 40, 1002: 1000}}},
+  5012: {7: {low: 1000, high: 1000, new: 1000, by: {1001: 1000}}}, 5013: {7: {low: 0, high: 1000, new: 1000, by: {1001: 1000, 1002: 0}}},
+  5014: {7: {low: 0, high: 8, new: 8, by: {1002: 0, 1004: 8}}}}})});
 var calls = [], replies = [];
 globalThis.fetchJSON = function (u) { calls.push(u); return new Promise(function (ok, fail) { replies.push({ok: ok, fail: fail}); }); };
 var attrs = {}, row;
 var pid = {value: '7'};
-var qty = {value: '6', defaultValue: '6', dataset: {}, matches: function () { return true; }, closest: function () { return row; }};
-var box = fakeEl(null, {checked: true}), pickCell = fakeEl(null), undoBtn = fakeEl(null), mark = fakeEl(null);
+var qty = {value: '6', defaultValue: '6', dataset: {rfqBase: '6'}, matches: function () { return true; }, closest: function () { return row; }};
+var box = fakeEl(null, {checked: true}), pickCell = fakeEl(null), undoBtn = fakeEl(null), mark = fakeEl(null), on = fakeEl(null);
 mark.classList.add('d-none');
+on.classList.add('d-none');
 row = {parent: 'pool', setAttribute: function (n) { attrs[n] = 1; }, removeAttribute: function (n) { delete attrs[n]; },
-  querySelector: function (s) { return {'[name="pid"]': pid, '[name="qty"]': qty, '[data-rfq-pick]': box,
+  closest: function (s) { return s === '[data-rfq-section]' && row.parent === 'section' ? section : null; },
+  querySelector: function (s) { return {'[name="pid"]': pid, '[data-rfq-on]': on, '[name="qty"]': qty, '[data-rfq-pick]': box,
     '[data-rfq-pick-cell]': pickCell, '[data-rfq-undo]': undoBtn, '[data-rfq-raised]': mark}[s]; }};
 function body(name) { return {appendChild: function (r) { r.parent = name; }}; }
-var section = {querySelector: function () { return body('section'); }}, poolBody = body('pool');
+function sectionRows() { return row.parent === 'section' ? [row] : []; }
+var target = {value: '', matches: function (s) { return s === '[data-rfq-target]'; },
+  closest: function (s) { return s === '[data-rfq-section]' ? section : form; }};
+var section = {querySelector: function (s) { return {'[data-rfq-target]': target, '[data-rfq-primary]': {value: '1001'}}[s] || body('section'); },
+  querySelectorAll: sectionRows}, poolBody = body('pool');
 var sid = fakeEl('rfq-assign-supplier-id');
 var supplier = fakeEl(null, {dataset: {typeaheadId: 'rfq-assign-supplier-id'}});
 var submit = fakeEl(null), assignBtn = fakeEl(null), selectAll = fakeEl(null);
@@ -84,6 +98,7 @@ var form = {
       '[data-rfq-unassigned-rows]': poolBody, '[data-rfq-submit]': submit}[s] || null;
   },
   querySelectorAll: function (s) {
+    if (s === '[data-rfq-section] tbody tr') return sectionRows();
     return s === '[data-rfq-unassigned] [data-rfq-pick]:checked' && box.checked ? [{closest: function () { return row; }}] : [];
   }};
 document.querySelector = function (s) { return s === '[data-rfq-assign]' ? form : null; };
@@ -91,6 +106,9 @@ function press(sel, el) { fire('click', {target: {closest: function (s) { return
 function assign() { box.checked = true; sid.value = '1001'; press('[data-rfq-assign-btn]', {}); }
 function undo() { press('[data-rfq-undo]', {closest: function () { return row; }}); }
 function type(v) { qty.value = v; fire('input', {target: qty}); }
+function choose(rfq) { target.value = rfq; fire('change', {target: target}); }
+function show(persisted) { onShow.forEach(function (f) { f({persisted: persisted}); }); }
+function note() { return visible(on) ? on.textContent : '-'; }
 function state() { return row.parent + '|' + qty.value + '|' + (visible(mark) ? 'raised' : '-') + '|' + (submit.disabled ? 'blocked' : 'ready'); }
 async function reply(i, d) { if (replies[i]) { replies[i].ok(d); } await flush(); }
 `
@@ -163,6 +181,81 @@ await reply(0, {min_increment: 8}); out.push(state());
 assign(); undo(); assign(); out.push(state());
 await reply(2, {}); await reply(1, {min_increment: 8}); out.push(state());`,
 		"pool|6|-|blocked", "section|6|-|blocked", "section|6|-|ready")
+}
+
+// Choosing an open RFQ for a section counts what is already on it towards the Min Incr., and says so (#686).
+func TestRFQAssignChooseRFQ(t *testing.T) {
+	runRFQAssign(t, `
+assign(); await reply(0, {min_increment: 10}); out.push(state(), note());
+choose('5010'); out.push(state(), note());
+choose('5011'); out.push(state(), note());
+choose('5012'); out.push(state(), note());
+choose(''); out.push(state(), note());`,
+		"section|10|raised|ready", "-",
+		"section|7|raised|ready", "On RFQ: 3. Stock may have been counted for both.",
+		"section|6|-|ready", "On RFQ: 40 to 1000. Stock may have been counted for both.",
+		"section|6|-|ready", "On RFQ: 1000. Stock may have been counted for both.",
+		"section|10|raised|ready", "-")
+}
+
+// Choosing an RFQ never replaces a typed quantity (#686).
+func TestRFQAssignChooseKeepsEditedQty(t *testing.T) {
+	runRFQAssign(t, `
+assign(); await reply(0, {min_increment: 10}); type('2');
+choose('5010'); out.push(state(), note());
+choose(''); out.push(state(), note());`,
+		"section|2|-|ready", "On RFQ: 3. Stock may have been counted for both.", "section|2|-|ready", "-")
+}
+
+// A part assigned into a section that already has an RFQ chosen follows that RFQ (#686).
+func TestRFQAssignIntoChosenSection(t *testing.T) {
+	runRFQAssign(t, `
+choose('5010');
+assign(); out.push(state(), note());
+await reply(0, {min_increment: 12}); out.push(state());
+undo(); out.push(state(), note());`,
+		"section|6|-|blocked", "On RFQ: 3. Stock may have been counted for both.", "section|9|raised|ready", "pool|6|-|blocked", "-")
+}
+
+// The Min Incr. that arrives after an RFQ was chosen counts what is on it (#686).
+func TestRFQAssignReplyAfterSwitch(t *testing.T) {
+	runRFQAssign(t, `
+assign(); choose('5010');
+await reply(0, {min_increment: 12}); out.push(state());`, "section|9|raised|ready")
+}
+
+// The quantity still needed for the minimum has no floating-point tail (#686).
+func TestRFQAssignMinRounding(t *testing.T) {
+	runRFQAssign(t, `
+assign(); choose('5012');
+await reply(0, {min_increment: 1250.24}); out.push(state());`, "section|250.24|raised|ready")
+}
+
+// A choice the browser restored on Back, without a change event, is applied (#686).
+func TestRFQAssignPageShowRecalculates(t *testing.T) {
+	runRFQAssign(t, `
+assign(); await reply(0, {min_increment: 10});
+target.value = '5010'; show(true); out.push(state(), note());`,
+		"section|7|raised|ready", "On RFQ: 3. Stock may have been counted for both.")
+}
+
+// The Min Incr. is the section supplier's, so only that supplier's quote counts towards it, or what a
+// new quote for them would copy (#686).
+func TestRFQAssignMinCountsOwnQuote(t *testing.T) {
+	runRFQAssign(t, `
+assign(); await reply(0, {min_increment: 1000});
+choose('5013'); out.push(state(), note());
+choose('5014'); out.push(state(), note());`,
+		"section|6|-|ready", "On RFQ: 0 to 1000. Stock may have been counted for both.",
+		"section|992|raised|ready", "On RFQ: 0 to 8. Stock may have been counted for both.")
+}
+
+// A typed quantity the browser restored into a reloaded page is kept (#686).
+func TestRFQAssignPageShowKeepsRestoredQty(t *testing.T) {
+	runRFQAssign(t, `
+row.parent = 'section'; show(false); out.push(state());
+qty.value = '2'; show(false); out.push(state());
+choose('5010'); out.push(state());`, "section|6|-|ready", "section|2|-|ready", "section|2|-|ready")
 }
 
 // "Top up to reorder minimum" can only be ticked with "Exclude items already in inventory" (#687).

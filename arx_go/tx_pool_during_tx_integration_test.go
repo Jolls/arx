@@ -264,6 +264,25 @@ func TestIntegration_PoolDuringTx_PartCreateRFQsConfirm(t *testing.T) {
 	}
 }
 
+// Adding to an existing RFQ, with a new quote on it (#686), stays on the transaction's connection.
+func TestIntegration_PoolDuringTx_PartCreateRFQsConfirm_Existing(t *testing.T) {
+	h := liveHandler(t)
+	f, root, rootPN, a, aPN := onePart(t, h)
+	q := newOpenRFQ(f)
+	q1 := q.quote(1004, "rfq")
+	q.line(q1, 1, a, aPN, "", 1, 0)
+
+	h.database().SetMaxOpenConns(1)
+	start := time.Now()
+	rec := confirmRFQs(t, f, root, rootPN, addForm(a, "4", strconv.Itoa(q.Group), "1001"))
+	elapsed := time.Since(start)
+	assertStatus(t, "PartCreateRFQsConfirm", rec, http.StatusOK)
+	assertFast(t, "PartCreateRFQsConfirm", elapsed)
+	if got, want := q.groupQuotes(), "R1:1004:rfq R2:1001:rfq"; got != want {
+		t.Errorf("quotes = %q, want %q", got, want)
+	}
+}
+
 func TestIntegration_PoolDuringTx_SupplierPartCreate_Failure(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
