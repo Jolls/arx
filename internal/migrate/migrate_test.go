@@ -19,7 +19,7 @@ import (
 
 // unreachable DSNs fail fast at connect, so a "connect:" error proves the
 // confirmation gate was passed without touching a real database.
-const dsnTail = "@127.0.0.1:1/%s?sslmode=disable&connect_timeout=2"
+const dsnTail = "@127.0.0.1:1/%s?sslmode=require&connect_timeout=2"
 
 func dsnFor(db string) string {
 	return "postgres://u:s3cret" + strings.Replace(dsnTail, "%s", db, 1)
@@ -88,6 +88,44 @@ func TestRun_BadDSN(t *testing.T) {
 	err = Run(context.Background(), []string{"status"}, envOnly("postgres://u:p@127.0.0.1:1/"), strings.NewReader(""), &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "must name a database") {
 		t.Errorf("err = %v, want 'must name a database'", err)
+	}
+}
+
+// The DDL login must never go over an unencrypted connection (#683). pgx's default sslmode
+// (prefer) and allow both permit one.
+func TestRun_RefusesUnencrypted(t *testing.T) {
+	t.Setenv("PGDATABASE", "")
+	t.Setenv("PGSSLMODE", "")
+	for query, refused := range map[string]bool{
+		"":                     true,
+		"&sslmode=disable":     true,
+		"&sslmode=allow":       true,
+		"&sslmode=prefer":      true,
+		"&sslmode=require":     false,
+		"&sslmode=verify-full": false,
+	} {
+		dsn := "postgres://u:s3cret@127.0.0.1:1/ArxDev?connect_timeout=2" + query
+		var out bytes.Buffer
+		err := Run(context.Background(), []string{"up"}, envOnly(dsn), strings.NewReader(""), &out)
+		if err == nil {
+			t.Fatalf("%q: want an error", query)
+		}
+		if got := strings.Contains(err.Error(), "sslmode=require"); got != refused {
+			t.Errorf("%q: refused = %v, want %v (err %v)", query, got, refused, err)
+		}
+		if strings.Contains(err.Error()+out.String(), "s3cret") {
+			t.Errorf("%q: password leaked: err=%q out=%q", query, err, out.String())
+		}
+	}
+}
+
+// A Unix socket never leaves the machine, and pgx never uses TLS on one.
+func TestRun_AllowsUnixSocket(t *testing.T) {
+	t.Setenv("PGSSLMODE", "")
+	dsn := "host=/nonexistent/arx dbname=ArxDev user=u connect_timeout=2"
+	err := Run(context.Background(), []string{"status"}, envOnly(dsn), strings.NewReader(""), &bytes.Buffer{})
+	if err == nil || !strings.HasPrefix(err.Error(), "connect:") {
+		t.Errorf("err = %v, want a connect: error (not refused)", err)
 	}
 }
 

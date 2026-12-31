@@ -171,7 +171,7 @@ reference DDL in `SQL/*.sql` (and seed, if affected). The timestamp gives a tota
   go run ./arx_go/cmd/migrate status        # applied / pending per file
   go run ./arx_go/cmd/migrate up [--yes]    # apply pending, in version order
   ```
-  Credentials come only from `ARX_MIGRATE_DSN`, never `config/local.json` or the per-user secrets store, and are never saved. The runner first prints the target host/port/database/user. `up` against any database not named `ArxDev` (any case) asks you to type the database name, or takes `--yes`. The app never applies migrations at startup.
+  Credentials come only from `ARX_MIGRATE_DSN`, never `config/local.json` or the per-user secrets store, and are never saved. The DSN must include `sslmode=require` or stronger; one that allows an unencrypted connection is refused. The runner first prints the target host/port/database/user. `up` against any database not named `ArxDev` (any case) asks you to type the database name, or takes `--yes`. The app never applies migrations at startup.
 - **Ledger baseline:** the runner refuses unless `schema_migrations` exists and holds goose's version-0 row. `build_schema.sh` records version 0 and every migration file as applied, so a fresh DB starts fully migrated. An existing DB whose schema already includes every migration but whose ledger is empty is backfilled once, as the DDL login, listing only migrations whose effect is present:
   ```sql
   INSERT INTO schema_migrations (version_id, is_applied)

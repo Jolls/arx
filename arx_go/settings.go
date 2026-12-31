@@ -194,6 +194,13 @@ func (h *Handler) settingsData(r *http.Request, extra map[string]any) map[string
 		}
 	}
 
+	// A new install verifies the server's certificate unless told not to; an existing one
+	// keeps what it uses until an admin changes it (#683).
+	sslMode := arxbase.NormalizeSSLMode(h.cfg().DBSSLMode)
+	if c := h.cfg(); c.DBServer == "" && c.TestDBServer == "" && c.DBSSLMode == "" {
+		sslMode = arxbase.SSLModeVerifyFull
+	}
+
 	connected := h.database() != nil
 	data := map[string]any{
 		"Connected": connected,
@@ -215,6 +222,8 @@ func (h *Handler) settingsData(r *http.Request, extra map[string]any) map[string
 		"SecretsLoadError":       h.cfg().SecretsLoadError,
 		"DBServer":               h.cfg().DBServer,
 		"DBName":                 h.cfg().DBName,
+		"DBSSLMode":              sslMode,
+		"TestDBSSLMode":          h.cfg().TestDBSSLMode,
 		"TestDBServer":           h.cfg().TestDBServer,
 		"TestDBName":             h.cfg().TestDBName,
 		"TestDBUser":             h.cfg().TestDBUser,
@@ -496,6 +505,9 @@ type settingsForm struct {
 	// Test-mode connection profile. Server/user are blank-clearable so a
 	// test override can be removed; a blank field then inherits the prod value.
 	testDBServer, testDBName, testDBUser, testPassword string
+	// Server certificate check (arxbase.SSLMode*). Blank keeps sslMode; a blank
+	// testSSLMode inherits it.
+	sslMode, testSSLMode string
 
 	docRoot, poRoot, supplierFilesRoot, imageRoot string
 
@@ -514,6 +526,8 @@ func parseSettingsForm(r *http.Request, restricted bool) *settingsForm {
 		testDBName:        val("test_db_name"),
 		testDBUser:        val("test_db_user"),
 		testPassword:      val("test_db_password"),
+		sslMode:           val("db_sslmode"),
+		testSSLMode:       val("test_db_sslmode"),
 		docRoot:           val("doc_control_root"),
 		poRoot:            val("po_folder_root"),
 		supplierFilesRoot: val("supplier_files_root"),
@@ -533,15 +547,53 @@ func (f *settingsForm) restrict(cur *arxbase.Config) error {
 	// The form shows the target read-only, so a mismatch means a stale or forged
 	// post (e.g. an admin whose session expired). Say so instead of silently
 	// discarding their edits and reporting success.
-	if connectionTargetChanged(cur, f.dbServer, f.dbName, f.dbUser, f.testDBServer, f.testDBName, f.testDBUser) {
+	// The certificate fields are disabled there, so they are normally not posted.
+	sslChanged := f.sslMode != "" && f.sslMode != arxbase.NormalizeSSLMode(cur.DBSSLMode) ||
+		f.testSSLMode != "" && f.testSSLMode != cur.TestDBSSLMode
+	if sslChanged || connectionTargetChanged(cur, f.dbServer, f.dbName, f.dbUser, f.testDBServer, f.testDBName, f.testDBUser) {
 		return badRequest("Nothing was saved: sign in as an admin to change the server, database or user.")
 	}
 	// Blank prod fields and a blank test name mean "keep"; the test server/user
 	// are written verbatim, so pin them to the current values.
 	f.dbServer, f.dbName, f.dbUser, f.testDBName = "", "", "", ""
 	f.testDBServer, f.testDBUser = cur.TestDBServer, cur.TestDBUser
+	f.keepSSLModes(cur)
 	f.debugMode = cur.DebugMode
 	return nil
+}
+
+// keepSSLModes drops the form's certificate choices in favor of cur's.
+func (f *settingsForm) keepSSLModes(cur *arxbase.Config) {
+	f.sslMode, f.testSSLMode = cur.DBSSLMode, cur.TestDBSSLMode
+}
+
+// turnsOffCertCheck reports whether the form stops either profile from verifying the
+// server's certificate.
+func (f *settingsForm) turnsOffCertCheck(cur *arxbase.Config) bool {
+	before, after := *cur, *cur
+	f.applyToConfig(&after)
+	for _, testMode := range []bool{false, true} {
+		before.TestMode, after.TestMode = testMode, testMode
+		if before.ActiveSSLMode() == arxbase.SSLModeVerifyFull && after.ActiveSSLMode() != arxbase.SSLModeVerifyFull {
+			return true
+		}
+	}
+	return false
+}
+
+// mustKeepSSLModes reports whether a save that did not connect has to leave the certificate
+// choices as they are (#683):
+//   - an anonymous caller may not turn the check off, since the next start would send the
+//     stored password to an unverified server;
+//   - a check that the server in use has just failed would break the next start.
+func (h *Handler) mustKeepSSLModes(f *settingsForm, connErr *arxdb.ConnectErrorInfo, authenticated bool) bool {
+	cur := h.cfg()
+	if !authenticated && f.turnsOffCertCheck(cur) {
+		return true
+	}
+	changed := arxbase.NormalizeSSLMode(f.sslMode) != arxbase.NormalizeSSLMode(cur.DBSSLMode) || f.testSSLMode != cur.TestDBSSLMode
+	return changed && h.database() != nil && connErr != nil && connErr.Code == "db_tls_failed" &&
+		!connectionTargetChanged(cur, f.dbServer, f.dbName, f.dbUser, f.testDBServer, f.testDBName, f.testDBUser)
 }
 
 // applyToLocal copies the form onto the config/local.json contents.
@@ -555,12 +607,16 @@ func (f *settingsForm) applyToLocal(local *arxbase.LocalConfig) {
 	if f.dbUser != "" {
 		local.DBUser = f.dbUser
 	}
+	if f.sslMode != "" {
+		local.DBSSLMode = f.sslMode
+	}
 
-	// Test-profile server/user are written verbatim (blank clears the
+	// Test-profile server/user/certificate check are written verbatim (blank clears the
 	// override). TestDBName keeps the "only if non-empty" guard so the ArxDev
 	// default is never wiped by an empty submit.
 	local.TestDBServer = f.testDBServer
 	local.TestDBUser = f.testDBUser
+	local.TestDBSSLMode = f.testSSLMode
 	if f.testDBName != "" {
 		local.TestDBName = f.testDBName
 	}
@@ -589,8 +645,12 @@ func (f *settingsForm) applyToConfig(c *arxbase.Config) {
 	if f.dbUser != "" {
 		c.DBUser = f.dbUser
 	}
+	if f.sslMode != "" {
+		c.DBSSLMode = f.sslMode
+	}
 	c.TestDBServer = f.testDBServer
 	c.TestDBUser = f.testDBUser
+	c.TestDBSSLMode = f.testSSLMode
 	if f.testDBName != "" {
 		c.TestDBName = f.testDBName
 	}
@@ -734,14 +794,19 @@ func (h *Handler) persistSettingsFiles(files *settingsFiles) string {
 type settingsSaveOutcome struct {
 	restricted, authenticated, testModeChanged bool
 	connect                                    settingsConnectResult
+	sslModesKept                               bool // the posted certificate choice was not saved
 	saveErr                                    string
 }
 
 // respondSettingsSave renders or redirects once the connect and file writes are done.
 func (h *Handler) respondSettingsSave(w http.ResponseWriter, r *http.Request, o settingsSaveOutcome) {
+	var sslNote string
+	if o.sslModesKept {
+		sslNote = " Server Certificate was left unchanged."
+	}
 	if o.connect.connErr != nil {
 		h.render(w, r, "settings/settings.html", h.settingsData(r, map[string]any{
-			"Error":          o.connect.connErr.Message,
+			"Error":          o.connect.connErr.Message + sslNote,
 			"ConnErrCode":    o.connect.connErr.Code,
 			"ConnErrDetails": o.connect.connErr.Details,
 			"SaveError":      o.saveErr,
@@ -756,7 +821,7 @@ func (h *Handler) respondSettingsSave(w http.ResponseWriter, r *http.Request, o 
 		if o.restricted {
 			msg = "Nothing was saved: enter your database password to change the connection."
 		}
-		h.render(w, r, "settings/settings.html", h.settingsData(r, map[string]any{"Error": msg, "SaveError": o.saveErr}))
+		h.render(w, r, "settings/settings.html", h.settingsData(r, map[string]any{"Error": msg + sslNote, "SaveError": o.saveErr}))
 		return
 	}
 
@@ -809,8 +874,9 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	f.sslMode = cmp.Or(f.sslMode, h.cfg().DBSSLMode)
+
 	files := loadSettingsFiles()
-	f.applyToLocal(files.local)
 	testModeChanged := f.testMode != h.cfg().TestMode
 
 	// Dial with a candidate copy so the live snapshot only changes once, together
@@ -819,6 +885,11 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 	f.applyToConfig(&cfg)
 	authenticated := h.currentUser(r) != nil
 	connect := h.connectAndSwap(r.Context(), f, &cfg, files.secrets, authenticated)
+	sslModesKept := !connect.swapped && h.mustKeepSSLModes(f, connect.connErr, authenticated)
+	if sslModesKept {
+		f.keepSSLModes(h.cfg())
+	}
+	f.applyToLocal(files.local)
 	if !connect.swapped && !f.restricted {
 		h.update(func(s *runtimeState) { f.applyToConfig(s.cfg) })
 	}
@@ -833,6 +904,7 @@ func (h *Handler) SettingsSave(w http.ResponseWriter, r *http.Request) {
 		authenticated:   authenticated,
 		testModeChanged: testModeChanged,
 		connect:         connect,
+		sslModesKept:    sslModesKept,
 		saveErr:         saveErr,
 	})
 }

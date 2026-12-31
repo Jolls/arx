@@ -44,6 +44,7 @@
         </p>
         {{end}}
         {{template "settings_input_row" (dict "Label" "DB Server" "Name" "db_server" "Value" .DBServer "RO" .ConnectionOnly "Ph" "yourserver.database.windows.net" "Mono" true "W" 360)}}
+        {{template "settings_sslmode_row" (dict "Name" "db_sslmode" "Value" .DBSSLMode "RO" .ConnectionOnly)}}
         {{template "settings_input_row" (dict "Label" "Prod DB Name" "Name" "db_name" "Value" .DBName "RO" .ConnectionOnly "Ph" "ArxProd" "Mono" true "W" 240)}}
         {{template "settings_input_row" (dict "Label" "Username" "Name" "db_user" "Value" .DBUser "RO" .ConnectionOnly "Ph" "dbuser" "Auto" "username" "Mono" true "W" 240)}}
         {{template "settings_input_row" (dict "Label" "Password" "Name" "db_password" "ID" "db_password" "Type" "password" "Ph" (or (and .PasswordOptional "Leave blank to keep current") "Required to connect") "Auto" "current-password" "W" 280 "ShowPw" true)}}
@@ -55,6 +56,7 @@
             server (e.g. a separate dev host).
         </p>
         {{template "settings_input_row" (dict "Label" "Server" "Name" "test_db_server" "Value" .TestDBServer "RO" .ConnectionOnly "Ph" "(inherit prod server)" "Mono" true "W" 360)}}
+        {{template "settings_sslmode_row" (dict "Name" "test_db_sslmode" "Value" .TestDBSSLMode "RO" .ConnectionOnly "Inherit" true)}}
         {{template "settings_input_row" (dict "Label" "Test DB Name" "Name" "test_db_name" "Value" .TestDBName "RO" .ConnectionOnly "Ph" "ArxDev" "Mono" true "W" 240)}}
         {{template "settings_input_row" (dict "Label" "Username" "Name" "test_db_user" "Value" .TestDBUser "RO" .ConnectionOnly "Ph" "(inherit prod user)" "Auto" "off" "Mono" true "W" 240)}}
         {{template "settings_input_row" (dict "Label" "Password" "Name" "test_db_password" "ID" "test_db_password" "Type" "password" "Ph" (or (and .TestDBPasswordSet "Leave blank to keep current") "Blank inherits prod password") "Auto" "off" "W" 280 "ShowPw" true)}}

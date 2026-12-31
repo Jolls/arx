@@ -22,6 +22,10 @@ type ConnectErrorInfo struct {
 	Code, Message, Details string
 }
 
+// CertificateNotVerified is the db_tls_failed message when TLS works but the server's
+// certificate can't be verified (#683).
+const CertificateNotVerified = "The database server's certificate could not be verified: it isn't trusted on this computer, has expired, or doesn't match the server address. Check the server address below. If the server is known to use a self-signed certificate, set Server Certificate to \"Encrypt only\"."
+
 // ConnectErrorCodes lists every code ClassifyConnectError can return; each has
 // a section in docs/db-connection-errors.md.
 var ConnectErrorCodes = []string{
@@ -65,7 +69,10 @@ func classifyConnectError(err error, user string) (code, msg string) {
 		certVerify  *tls.CertificateVerificationError
 	)
 	if errors.As(err, &unknownAuth) || errors.As(err, &hostname) || errors.As(err, &certInvalid) ||
-		errors.As(err, &recordHdr) || errors.As(err, &certVerify) ||
+		errors.As(err, &certVerify) {
+		return "db_tls_failed", CertificateNotVerified
+	}
+	if errors.As(err, &recordHdr) ||
 		strings.Contains(err.Error(), "server refused TLS connection") || strings.Contains(err.Error(), "tls error") {
 		return "db_tls_failed", "The secure (TLS) connection to the server failed. Check that the server address and port are correct and that the server has TLS enabled."
 	}

@@ -19,6 +19,8 @@ func settingsPageData(extra map[string]any) map[string]any {
 		"DBServer":              "db.example.test",
 		"DBName":                "ArxProd",
 		"DBUser":                "arxuser",
+		"DBSSLMode":             "verify-full",
+		"TestDBSSLMode":         "",
 		"TestDBName":            "ArxDev",
 		"DocControlRoot":        `C:\DocControl`,
 		"PODefaultReceiverID":   7,

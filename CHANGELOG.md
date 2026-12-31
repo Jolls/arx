@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.217] - 2026-12-30
+### Added
+- Settings → Connection: "Server Certificate" sets whether Arx checks the database server's certificate and host name (`db_sslmode` / `DB_SSLMODE`, with a separate test value). New installs verify by default; existing ones keep encrypting without verifying until an admin changes it ([#683](https://github.com/Jolls/arx/issues/683))
+### Changed
+- Building needs Go 1.27.5 or later, and `build.bat` stops if `govulncheck` reports a vulnerability ([#682](https://github.com/Jolls/arx/issues/682))
+- A certificate that can't be verified gets its own connection error message ([#683](https://github.com/Jolls/arx/issues/683))
+- Dependency bump: pgx 5.13.0 → 5.14.0 ([#669](https://github.com/Jolls/arx/pull/669))
+### Security
+- `migrate` refuses an `ARX_MIGRATE_DSN` that allows an unencrypted connection, including one with no `sslmode` ([#683](https://github.com/Jolls/arx/issues/683))
+
 ## [0.8.216] - 2026-12-30
 ### Added
 - Settings → Utilities: "Part category issues" lists active parts that don't fit their category: data for a setting the category has off, no BOM in a category built from one, or no category ([#677](https://github.com/Jolls/arx/issues/677))

@@ -37,6 +37,8 @@ type Config struct {
 	TestDBName          string // database to use in test mode (default "ArxDev")
 	TestDBUser          string // test-mode override; inherits DBUser when blank
 	TestDBPassword      string // from the per-user secrets store only; inherits DBPassword when blank
+	DBSSLMode           string // SSLModeRequire (also when blank) or SSLModeVerifyFull; see NormalizeSSLMode
+	TestDBSSLMode       string // test-mode override; inherits DBSSLMode when blank
 	SessionSecret       string
 	DocControlRoot      string
 	TestMode            bool
@@ -89,9 +91,11 @@ func Load(version string) *Config {
 		DBServer:          cmp.Or(local.DBServer, os.Getenv("DB_SERVER")),
 		DBName:            cmp.Or(local.DBName, os.Getenv("DB_NAME")),
 		DBUser:            cmp.Or(local.DBUser, os.Getenv("DB_USER")),
+		DBSSLMode:         cmp.Or(local.DBSSLMode, os.Getenv("DB_SSLMODE")),
 		TestDBServer:      cmp.Or(local.TestDBServer, os.Getenv("TEST_DB_SERVER")),
 		TestDBName:        cmp.Or(local.TestDBName, os.Getenv("TEST_DB_NAME"), "ArxDev"),
 		TestDBUser:        cmp.Or(local.TestDBUser, os.Getenv("TEST_DB_USER")),
+		TestDBSSLMode:     cmp.Or(local.TestDBSSLMode, os.Getenv("TEST_DB_SSLMODE")),
 		DocControlRoot:    ExpandUserPath(cmp.Or(local.DocControlRoot, os.Getenv("DOC_CONTROL_ROOT"))),
 		POFolderRoot:      ExpandUserPath(cmp.Or(local.POFolderRoot, os.Getenv("PO_FOLDER_ROOT"))),
 		SupplierFilesRoot: ExpandUserPath(cmp.Or(local.SupplierFilesRoot, os.Getenv("SUPPLIER_FILES_ROOT"))),
@@ -104,6 +108,8 @@ func Load(version string) *Config {
 	}
 	if localErr != nil {
 		cfg.LocalLoadError = localErr.Error()
+		// The saved choice is unknown, so don't fall back to connecting unverified (#683).
+		cfg.DBSSLMode = cmp.Or(cfg.DBSSLMode, SSLModeVerifyFull)
 	}
 
 	// Secrets (DB passwords, session secret) live in a per-user store, not the

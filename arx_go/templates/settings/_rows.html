@@ -25,6 +25,21 @@
         </div>
 {{end}}
 
+{{/* settings_sslmode_row: the server certificate choice (#683). dict keys: Name, Value, RO,
+     Inherit (adds a blank "same as production" option). */}}
+{{define "settings_sslmode_row"}}
+        <div class="detail-row align-items-center py-2">
+            <strong>Server Certificate</strong>
+            <select name="{{.Name}}" class="form-select" style="width:280px;" aria-label="Server Certificate"{{if .RO}} disabled{{end}}>
+                {{- if .Inherit}}
+                <option value=""{{if not .Value}} selected{{end}}>(inherit prod setting)</option>
+                {{- end}}
+                <option value="verify-full"{{if and .Value (ne .Value "require")}} selected{{end}}>Verify (recommended)</option>
+                <option value="require"{{if eq .Value "require"}} selected{{end}}>Encrypt only, don't verify</option>
+            </select>
+        </div>
+{{end}}
+
 {{/* settings_cat_row: one part-category row; a parts.Category, or a dict of new-row defaults. */}}
 {{define "settings_cat_row"}}
                     <tr class="cat-row">

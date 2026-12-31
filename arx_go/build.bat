@@ -26,6 +26,14 @@ if %errorlevel% neq 0 (
     exit /b %errorlevel%
 )
 
+echo Checking for known vulnerabilities...
+go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+if %errorlevel% neq 0 (
+    echo Vulnerability check failed or could not run — aborting build.
+    echo If it lists Go standard library issues, raise the go version in go.mod.
+    exit /b 1
+)
+
 go build -trimpath -ldflags "-H windowsgui -X main.AppVersion=%VERSION%" -o Arx.exe .
 if %errorlevel% neq 0 (
     echo Build failed.
