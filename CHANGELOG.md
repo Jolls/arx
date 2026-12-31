@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.218] - 2026-12-30
+### Added
+- `/parts`: "Used In" column with the number of assemblies whose BOM lists the part, also in Export CSV ([#665](https://github.com/Jolls/arx/issues/665))
+### Fixed
+- Where Used tab: the "Used in N assemblies" footer counts an assembly once when it lists the part on several lines ([#665](https://github.com/Jolls/arx/issues/665))
+
 ## [0.8.217] - 2026-12-30
 ### Added
 - Settings → Connection: "Server Certificate" sets whether Arx checks the database server's certificate and host name (`db_sslmode` / `DB_SSLMODE`, with a separate test value). New installs verify by default; existing ones keep encrypting without verifying until an admin changes it ([#683](https://github.com/Jolls/arx/issues/683))

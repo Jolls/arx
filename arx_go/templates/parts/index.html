@@ -21,6 +21,7 @@
                     <li><label class="dropdown-item d-flex gap-2 py-1"><input type="checkbox" data-toggle-col="col-modified" checked> Last Modified</label></li>
                     <li><label class="dropdown-item d-flex gap-2 py-1"><input type="checkbox" data-toggle-col="col-attach" checked> Attachments</label></li>
                     <li><label class="dropdown-item d-flex gap-2 py-1"><input type="checkbox" data-toggle-col="col-polines" checked> PO Lines</label></li>
+                    <li><label class="dropdown-item d-flex gap-2 py-1"><input type="checkbox" data-toggle-col="col-usedin" checked> Used In</label></li>
                     <li><hr class="dropdown-divider my-1"></li>
                     <li><a href="#" class="dropdown-item small text-muted" data-col-reset>Reset</a></li>
                 </ul>
@@ -33,7 +34,7 @@
     <div class="table-responsive">
         <table class="table table-bordered table-hover table-sm" id="parts-table" data-rows-url="/api/parts/rows">
             <colgroup>
-                <col><col><col><col><col><col><col><col><col><col>
+                <col><col><col><col><col><col><col><col><col><col><col>
             </colgroup>
             <thead>
                 <tr class="table-dark">
@@ -47,11 +48,12 @@
                     <th data-col="col-modified">Last Modified</th>
                     <th data-col="col-attach" class="text-end" style="width:110px;">Attachments</th>
                     <th data-col="col-polines" class="text-end" style="width:90px;">PO Lines</th>
+                    <th data-col="col-usedin" class="text-end" style="width:90px;"><span data-bs-toggle="tooltip" title="Number of assemblies whose BOM lists this part">Used In</span></th>
                 </tr>
                 {{template "filter_row" (filterRow "parts" .Categories)}}
             </thead>
             <tbody>
-                <tr><td colspan="10" class="no-results">Loading&hellip;</td></tr>
+                <tr><td colspan="11" class="no-results">Loading&hellip;</td></tr>
             </tbody>
         </table>
     </div>

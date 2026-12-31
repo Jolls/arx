@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -202,6 +203,54 @@ func TestIntegration_PartWhereUsed_Renders(t *testing.T) {
 		t.Errorf("PartWhereUsed: parent rows missing or out of order (P=%d S=%d)", iP, iS)
 	}
 	if !strings.Contains(body, "Used in 2 assemblies") {
+		t.Error(`PartWhereUsed: body missing "Used in 2 assemblies"`)
+	}
+}
+
+// TestIntegration_UsedInCount pins the "Used In" count of /parts and the Where Used footer (#665):
+// direct parents only, each counted once, inactive ones included.
+func TestIntegration_UsedInCount(t *testing.T) {
+	h := liveHandler(t)
+	f, cleanup := seedBOM(t, h)
+	defer cleanup()
+	ctx := context.Background()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := h.execContext(ctx, q, args...); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	exec(`INSERT INTO bom (parent_part_id, component_part_id, line_number, qty) VALUES ($1,$2,9,1)`, f.P, f.L1) // P's second L1 line
+	exec(`UPDATE bom SET parent_part_id=$1 WHERE id=$2`, f.S, f.LineL2)                                         // L2 is in P only through S
+	exec(`UPDATE part SET is_active=FALSE WHERE id=$1`, f.S)
+
+	rec := httptest.NewRecorder()
+	h.PartsRows(rec, httptest.NewRequest(http.MethodGet, "/api/parts/rows", nil))
+	var rows []struct {
+		ID     int  `json:"id"`
+		UsedIn *int `json:"usedIn"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	got := map[int]int{}
+	for _, r := range rows {
+		if r.UsedIn != nil {
+			got[r.ID] = *r.UsedIn
+		}
+	}
+	for _, c := range []struct {
+		name     string
+		id, want int
+	}{{"L1", f.L1, 2}, {"S", f.S, 1}, {"L2", f.L2, 1}, {"P", f.P, 0}} {
+		if n, ok := got[c.id]; !ok || n != c.want {
+			t.Errorf("usedIn of %s = %d (present %v), want %d", c.name, n, ok, c.want)
+		}
+	}
+
+	rec = httptest.NewRecorder()
+	h.PartWhereUsed(rec, withID(httptest.NewRequest(http.MethodGet, "/part/x/where-used", nil), f.L1))
+	if !strings.Contains(rec.Body.String(), "Used in 2 assemblies") {
 		t.Error(`PartWhereUsed: body missing "Used in 2 assemblies"`)
 	}
 }

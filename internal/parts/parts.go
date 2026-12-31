@@ -117,6 +117,7 @@ type ListedPart struct {
 	IsActive        bool
 	AttachmentCount int
 	POLineCount     int
+	UsedInCount     int // distinct parent assemblies
 	BelowMin        bool
 	ThumbFile       string
 }
@@ -540,7 +541,7 @@ func (s *Service) ListParts(ctx context.Context, thumbCategory string) ([]Listed
 		out[i] = ListedPart{ID: r.ID, PartNumber: r.PartNumber, Revision: r.Revision, Description: r.Description,
 			Detail: r.Detail, RequestedBy: r.RequestedBy, Category: r.Category, CreatedDate: r.CreatedDate,
 			ModifiedDate: r.ModifiedDate, IsActive: r.IsActive, AttachmentCount: r.AttachmentCount,
-			POLineCount: r.PoLineCount, BelowMin: r.BelowMin, ThumbFile: r.ThumbFile}
+			POLineCount: r.PoLineCount, UsedInCount: r.UsedInCount, BelowMin: r.BelowMin, ThumbFile: r.ThumbFile}
 	}
 	return out, nil
 }

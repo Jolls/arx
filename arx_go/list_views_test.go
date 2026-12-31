@@ -34,14 +34,14 @@ var listViewCases = []struct {
 }{
 	{"/api/parts/rows", []listViewRow{
 		{
-			js:       `{id: 5, pn: 'P<1>', rev: 'A', description: 'D "q"', detail: 'dt', reqBy: 'rb', date: '2026-01-02', cat: 'c', modified: '2026-01-03', attach: 2, poLines: 3, active: true, belowMin: false}`,
-			html:     `<tr><td data-col="col-pn"><a href="/part/5" class="part-number-link" data-popout-url="/popout/part/5/where-used">P&lt;1&gt;</a></td><td data-col="col-rev">A</td><td data-col="col-title">D &quot;q&quot;</td><td data-col="col-detail">dt</td><td data-col="col-reqby">rb</td><td data-col="col-date">2026-01-02</td><td data-col="col-cat">c</td><td data-col="col-modified">2026-01-03</td><td data-col="col-attach" class="text-end">2</td><td data-col="col-polines" class="text-end">3</td></tr>`,
-			cellText: `["P<1>","A","D \"q\"","dt","rb","2026-01-02","c","2026-01-03","2","3"]`,
+			js:       `{id: 5, pn: 'P<1>', rev: 'A', description: 'D "q"', detail: 'dt', reqBy: 'rb', date: '2026-01-02', cat: 'c', modified: '2026-01-03', attach: 2, poLines: 3, usedIn: 4, active: true, belowMin: false}`,
+			html:     `<tr><td data-col="col-pn"><a href="/part/5" class="part-number-link" data-popout-url="/popout/part/5/where-used">P&lt;1&gt;</a></td><td data-col="col-rev">A</td><td data-col="col-title">D &quot;q&quot;</td><td data-col="col-detail">dt</td><td data-col="col-reqby">rb</td><td data-col="col-date">2026-01-02</td><td data-col="col-cat">c</td><td data-col="col-modified">2026-01-03</td><td data-col="col-attach" class="text-end">2</td><td data-col="col-polines" class="text-end">3</td><td data-col="col-usedin" class="text-end">4</td></tr>`,
+			cellText: `["P<1>","A","D \"q\"","dt","rb","2026-01-02","c","2026-01-03","2","3","4"]`,
 		},
 		{
-			js:       `{id: 6, pn: 'P2', rev: '', description: '', detail: '', reqBy: '', date: '', cat: '', modified: '', attach: 0, poLines: 0, active: false, belowMin: true}`,
-			html:     `<tr class="row-inactive"><td data-col="col-pn"><a href="/part/6" class="part-number-link" data-popout-url="/popout/part/6/where-used">P2</a> <span class="badge bg-secondary ms-1">Inactive</span> <span class="badge bg-warning text-dark ms-1" title="Stock on hand is below the reorder minimum" data-popout-url="/popout/part/6/below-min">Below Min</span></td><td data-col="col-rev"></td><td data-col="col-title"></td><td data-col="col-detail"></td><td data-col="col-reqby"></td><td data-col="col-date">N/A</td><td data-col="col-cat"></td><td data-col="col-modified">N/A</td><td data-col="col-attach" class="text-end">0</td><td data-col="col-polines" class="text-end">0</td></tr>`,
-			cellText: `["P2","","","","","","","","0","0"]`,
+			js:       `{id: 6, pn: 'P2', rev: '', description: '', detail: '', reqBy: '', date: '', cat: '', modified: '', attach: 0, poLines: 0, usedIn: 0, active: false, belowMin: true}`,
+			html:     `<tr class="row-inactive"><td data-col="col-pn"><a href="/part/6" class="part-number-link" data-popout-url="/popout/part/6/where-used">P2</a> <span class="badge bg-secondary ms-1">Inactive</span> <span class="badge bg-warning text-dark ms-1" title="Stock on hand is below the reorder minimum" data-popout-url="/popout/part/6/below-min">Below Min</span></td><td data-col="col-rev"></td><td data-col="col-title"></td><td data-col="col-detail"></td><td data-col="col-reqby"></td><td data-col="col-date">N/A</td><td data-col="col-cat"></td><td data-col="col-modified">N/A</td><td data-col="col-attach" class="text-end">0</td><td data-col="col-polines" class="text-end">0</td><td data-col="col-usedin" class="text-end">0</td></tr>`,
+			cellText: `["P2","","","","","","","","0","0","0"]`,
 		},
 	}},
 	{"/api/suppliers/rows", []listViewRow{

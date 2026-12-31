@@ -109,7 +109,7 @@ func TestExportCSV_PartsCharacterization(t *testing.T) {
 	row := func(pn, desc string) exportRow {
 		return exportRow{
 			Fields: map[string]any{"pn": pn, "rev": "A", "description": desc, "detail": "", "reqBy": "x", "date": "2026-01-01",
-				"cat": "c", "modified": "", "attach": 0, "poLines": 0, "active": true},
+				"cat": "c", "modified": "", "attach": 1, "poLines": 2, "usedIn": 3, "active": true},
 			Text: []string{pn},
 		}
 	}
@@ -118,10 +118,10 @@ func TestExportCSV_PartsCharacterization(t *testing.T) {
 		t.Fatalf("filename %q, want parts.csv", name)
 	}
 	lines := csvLines(csv)
-	if lines[0] != "Part Number,Revision,Description,Detail,Requested By,Date,Category,Modified,Attachments,PO Lines,Active" {
+	if lines[0] != "Part Number,Revision,Description,Detail,Requested By,Date,Category,Modified,Attachments,PO Lines,Used In,Active" {
 		t.Errorf("header %q", lines[0])
 	}
-	if len(lines) != 2 || !strings.HasPrefix(lines[1], `A-1,A,"say ""hi"", ok",`) {
+	if len(lines) != 2 || !strings.HasPrefix(lines[1], `A-1,A,"say ""hi"", ok",`) || !strings.HasSuffix(lines[1], ",1,2,3,true") {
 		t.Errorf("rows %q", lines[1:])
 	}
 }

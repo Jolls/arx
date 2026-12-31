@@ -119,6 +119,7 @@ func (h *Handler) PartsRows(w http.ResponseWriter, r *http.Request) {
 		Active      bool   `json:"active"`
 		Attach      int    `json:"attach"`
 		POLines     int    `json:"poLines"`
+		UsedIn      int    `json:"usedIn"`
 		BelowMin    bool   `json:"belowMin"`
 		Thumb       string `json:"thumb"`
 	}
@@ -134,7 +135,7 @@ func (h *Handler) PartsRows(w http.ResponseWriter, r *http.Request) {
 	for i, lp := range all {
 		p := row{ID: lp.ID, PN: lp.PartNumber, Rev: lp.Revision, Description: lp.Description, Detail: lp.Detail,
 			ReqBy: lp.RequestedBy, Date: recordsFormatDate(lp.CreatedDate), Cat: lp.Category, Modified: recordsFormatDate(lp.ModifiedDate),
-			Active: lp.IsActive, Attach: lp.AttachmentCount, POLines: lp.POLineCount, BelowMin: lp.BelowMin}
+			Active: lp.IsActive, Attach: lp.AttachmentCount, POLines: lp.POLineCount, UsedIn: lp.UsedInCount, BelowMin: lp.BelowMin}
 		if urlutil.IsLocalFile(lp.ThumbFile) {
 			p.Thumb = urlutil.LocalFileURL(lp.ThumbFile, "/local/")
 		}
@@ -594,7 +595,12 @@ func (h *Handler) PartWhereUsed(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	assemblies := map[int]bool{} // an assembly can list the part on several lines
+	for _, u := range used {
+		assemblies[u.ParentPartID] = true
+	}
 	data["WhereUsedItems"] = used
+	data["AssemblyCount"] = len(assemblies)
 	h.render(w, r, "parts/part_where_used.html", data)
 }
 

@@ -174,12 +174,13 @@ const LIST_VIEWS = [
             <td data-col="col-modified">${r.modified || 'N/A'}</td>
             <td data-col="col-attach" class="text-end">${r.attach}</td>
             <td data-col="col-polines" class="text-end">${r.poLines}</td>
+            <td data-col="col-usedin" class="text-end">${r.usedIn}</td>
         </tr>`,
-        cellText: r => [r.pn, r.rev, r.description, r.detail, r.reqBy, r.date, r.cat, r.modified, String(r.attach), String(r.poLines)],
+        cellText: r => [r.pn, r.rev, r.description, r.detail, r.reqBy, r.date, r.cat, r.modified, String(r.attach), String(r.poLines), String(r.usedIn)],
         csv: {
             filename: 'parts.csv',
-            headers: ['Part Number','Revision','Description','Detail','Requested By','Date','Category','Modified','Attachments','PO Lines','Active'],
-            row: r => [r.pn, r.rev, r.description, r.detail, r.reqBy, r.date, r.cat, r.modified, r.attach, r.poLines, r.active ? 'true' : 'false'],
+            headers: ['Part Number','Revision','Description','Detail','Requested By','Date','Category','Modified','Attachments','PO Lines','Used In','Active'],
+            row: r => [r.pn, r.rev, r.description, r.detail, r.reqBy, r.date, r.cat, r.modified, r.attach, r.poLines, r.usedIn, r.active ? 'true' : 'false'],
         },
     },
     {
