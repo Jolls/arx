@@ -20,6 +20,7 @@
             minChars: 2, minWidth: 320, label: 'Part',
             url: (q, el) => '/api/parts/search?q=' + encodeURIComponent(q) + '&by=' + (el.dataset.typeaheadBy || 'pn'),
             row: p => '<strong>' + escHtml(p.part_number) + '</strong>' +
+                (p.category ? ' <span class="badge text-bg-secondary">' + escHtml(p.category) + '</span>' : '') +
                 (p.description ? ' <span class="search-dropdown-desc">' + escHtml(p.description) + '</span>' : ''),
             fill: () => {},
         },

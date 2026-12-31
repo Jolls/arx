@@ -2063,7 +2063,8 @@ func (q *Queries) PreferredSupplierMinPrice(ctx context.Context, partID int) (*d
 
 const searchParts = `-- name: SearchParts :many
 SELECT id, part_number, revision,
-       description, detail
+       description, detail, COALESCE(category, '') AS category,
+       EXISTS(SELECT 1 FROM bom b WHERE b.parent_part_id = part.id) AS has_bom
 FROM part
 WHERE CASE WHEN $1::bool
            THEN description ILIKE $2::text ESCAPE '\' OR detail ILIKE $2::text ESCAPE '\'
@@ -2084,6 +2085,8 @@ type SearchPartsRow struct {
 	Revision    string
 	Description string
 	Detail      string
+	Category    string
+	HasBom      bool
 }
 
 // Autocomplete: part_number ILIKE pattern, or description/detail ILIKE pattern when by_desc.
@@ -2103,6 +2106,8 @@ func (q *Queries) SearchParts(ctx context.Context, arg SearchPartsParams) ([]Sea
 			&i.Revision,
 			&i.Description,
 			&i.Detail,
+			&i.Category,
+			&i.HasBom,
 		); err != nil {
 			return nil, err
 		}

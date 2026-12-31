@@ -173,15 +173,16 @@ WHERE number = $1;
 SELECT supplier_id FROM purchase_order WHERE number = $1;
 
 -- name: ListPOLines :many
--- A PO's lines by line number, with the part's tracking mode, primary attachment and whether it has
--- no preferred supplier.
+-- A PO's lines by line number, with the part's tracking mode, primary attachment, category and
+-- whether it has a BOM and no preferred supplier.
 SELECT pol.id, pol.line_number, COALESCE(pol.part_number_snapshot, '') AS part_number_snapshot,
        COALESCE(pol.revision_snapshot, '') AS revision_snapshot, COALESCE(pol.description, '') AS description,
        pol.qty, pol.unit_cost, COALESCE(pol.vendor_part_number, '') AS vendor_part_number, pol.part_id,
        pol.lead_time_days, pol.received_qty, pol.date_received,
        COALESCE(p.tracking_mode, '') AS tracking_mode,
        fil.id AS att_id, COALESCE(fil.file_name, '') AS att_file_name, COALESCE(fil.category, '') AS att_category,
-       (p.id IS NOT NULL AND p.default_supplier_id IS NULL)::boolean AS needs_preferred
+       (p.id IS NOT NULL AND p.default_supplier_id IS NULL)::boolean AS needs_preferred,
+       COALESCE(p.category, '') AS category, EXISTS(SELECT 1 FROM bom b WHERE b.parent_part_id = p.id) AS has_bom
 FROM po_line pol
 JOIN purchase_order po ON pol.po_id = po.id
 LEFT JOIN part p ON pol.part_id = p.id

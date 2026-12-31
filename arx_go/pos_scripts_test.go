@@ -42,7 +42,7 @@ func TestPOPageHooks(t *testing.T) {
 		out := executeKeyed(t, "layout:pos/po_edit.html", "layout", coreLayoutFakeData(data))
 		return regexp.MustCompile(`<form id="po-form"[^>]*>`).FindString(out)
 	}
-	po := edit(map[string]any{"ActiveTab": "pos", "SectionTab": "pos", "PO": purchasing.PO{Number: "5002"}, "POItems": lines})
+	po := edit(map[string]any{"ActiveTab": "pos", "SectionTab": "pos", "BuyNotes": map[int]string{}, "PO": purchasing.PO{Number: "5002"}, "POItems": lines})
 	requireContains(t, "PO form", po, `data-po-edit data-next-index="2"`, "data-require-receiver")
 	rfq := edit(map[string]any{"ActiveTab": "pos", "SectionTab": "rfqs", "IsNew": true, "IsRFQ": true, "PO": purchasing.PO{}})
 	requireContains(t, "RFQ form", rfq, `data-po-edit data-next-index="0"`)
@@ -129,7 +129,8 @@ document.querySelectorAll = function (s) {
   return s.indexOf('POLItem') > 0 ? [{value: '2'}, {value: '7'}] : s.indexOf('#line-items-tbody') === 0 ? [line('4', '2.5'), line('1', '3')] : [];
 };
 document.createElement = function () { return {scrollIntoView: function () { warned++; }}; };
-fakeEl('line-items-tbody', {addEventListener: function () {}, appendChild: function (r) { added.push(r); this.lastElementChild = r; }});
+var onBody = {};
+fakeEl('line-items-tbody', {addEventListener: function (type, fn) { (onBody[type] = onBody[type] || []).push(fn); }, appendChild: function (r) { added.push(r); this.lastElementChild = r; }});
 fakeEl('new-line-tpl', {content: {cloneNode: function () {
   var names = [{name: 'new_pol[IDX][POLItem]'}], inputs = {};
   return {names: names, inputs: inputs, querySelectorAll: function () { return names; },
@@ -194,6 +195,31 @@ process.stdout.write(JSON.stringify(out));`, &got)
 	}
 	if !got.RFQSaved || !got.Saved || !got.CleanAfterSave {
 		t.Errorf("submit: %+v", got)
+	}
+}
+
+// Picking a part sets the line's note, or removes it; so does unlinking the part by typing (#691).
+func TestPOEditBuyNote(t *testing.T) {
+	requireTemplate(t, "templates/pos/po_edit.html", "data-po-buy-note>")
+	var got []string
+	runStaticJS(t, partsJSPrelude+poEditDOM, []string{"static/pos/po_edit.js"}, `
+fire('DOMContentLoaded');
+globalThis.fetch = function () { return new Promise(function () {}); };
+var note = fakeEl(null), out = [], cells = {};
+note.classList.add('d-none');
+var row = {querySelector: function (s) { return s === '[data-po-buy-note]' ? note : cells[s] || (cells[s] = cell()); }};
+function pick(text) { onBody['typeahead:select'].forEach(function (f) {
+  f({target: {closest: function () { return row; }}, detail: {item: {pnid: 7, part_number: 'P', buy_note: text}}}); }); }
+function type(name) { onBody.input.forEach(function (f) { f({target: {name: 'pol[1][' + name + ']', closest: function () { return row; }}}); }); }
+function state() { out.push(note.classList.contains('d-none') ? '-' : note.textContent); }
+pick('not bought'); state();
+pick(''); state();
+pick('not bought'); type('POLDesc'); type('POLQty'); state();
+type('POLPNPartNumber'); state();
+pick('not bought'); type('POLPNID'); state();
+process.stdout.write(JSON.stringify(out));`, &got)
+	if want := "not bought,-,not bought,-,-"; strings.Join(got, ",") != want {
+		t.Errorf("notes %q, want %q", got, want)
 	}
 }
 

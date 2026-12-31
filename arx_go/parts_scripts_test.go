@@ -133,6 +133,18 @@ undo();
 out.push(state());`, "section|6|-|ready", "pool|6|-|blocked")
 }
 
+// A part that stock covers starts at 0. A Min Incr. doesn't raise it, and it can only be ordered once
+// it has a quantity (#689).
+func TestRFQAssignCovered(t *testing.T) {
+	runRFQAssign(t, `
+qty.value = qty.defaultValue = qty.dataset.rfqBase = '0';
+assign(); await reply(0, {min_increment: 1000});
+out.push(state());
+choose('5010'); out.push(state());
+type('4'); out.push(state());
+type('0'); out.push(state());`, "section|0|-|blocked", "section|0|-|blocked", "section|4|-|ready", "section|0|-|blocked")
+}
+
 // Assigning raises the quantity to the supplier's Min Incr. (#687); ordering waits for the answer.
 func TestRFQAssignAppliesSupplierMin(t *testing.T) {
 	t.Run("below the minimum", func(t *testing.T) {

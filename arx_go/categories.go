@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,6 +61,21 @@ func (h *Handler) applyCategoryTabs(p *parts.Part) {
 	cats := h.st().partCategories
 	p.Tabs = parts.TabsForCategory(cats, p.Category)
 	p.CategoryTip = parts.CategoryTooltip(cats, p.Category)
+}
+
+// notBoughtNote is the warning on a PO line for a part whose category isn't Purchased (#691); "" for
+// a Purchased, blank or unknown category.
+func (h *Handler) notBoughtNote(category string, hasBOM bool) string {
+	cats := h.st().partCategories
+	i := slices.IndexFunc(cats, func(c parts.Category) bool { return c.Code == category })
+	if i < 0 || cats[i].Purchased {
+		return ""
+	}
+	note := category + " parts aren't normally bought."
+	if hasBOM {
+		note += " This line doesn't order the material on its BOM."
+	}
+	return note
 }
 
 // SettingsCategoriesSave persists the part-category editor table to the

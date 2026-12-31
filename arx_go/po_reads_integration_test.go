@@ -260,14 +260,14 @@ func TestIntegration_POReads_FetchPOItems(t *testing.T) {
 	attID, attFile, attCat := in(f.Att), `LOCAL:itest\pr-dwg.pdf`, "Drawing"
 	want := []purchasing.POLine{
 		{ID: f.Lines[0], LineNumber: 1, PartNumberSnapshot: f.PN1, RevisionSnapshot: "C", Description: "first", Qty: d(10), UnitCost: d(2.5),
-			VendorPartNumber: "SPN-1", PartID: in(f.P1), NeedsPreferred: true, LeadTimeDays: in(7), ReceivedQty: d(4), TrackingMode: "lot", AttID: attID, AttFileName: attFile, AttCategory: attCat},
+			VendorPartNumber: "SPN-1", PartID: in(f.P1), Category: "BUY", NeedsPreferred: true, LeadTimeDays: in(7), ReceivedQty: d(4), TrackingMode: "lot", AttID: attID, AttFileName: attFile, AttCategory: attCat},
 		{ID: f.Lines[1], LineNumber: 2, PartNumberSnapshot: f.PN1, RevisionSnapshot: "C", Description: "second", Qty: d(5), UnitCost: d(2.5),
-			VendorPartNumber: "SPN-NEW", PartID: in(f.P1), NeedsPreferred: true, TrackingMode: "lot", AttID: attID, AttFileName: attFile, AttCategory: attCat},
-		{ID: f.Lines[2], LineNumber: 3, PartNumberSnapshot: f.PN2, Qty: d(1), UnitCost: d(4), PartID: in(f.P2), NeedsPreferred: true, TrackingMode: "none"},
+			VendorPartNumber: "SPN-NEW", PartID: in(f.P1), Category: "BUY", NeedsPreferred: true, TrackingMode: "lot", AttID: attID, AttFileName: attFile, AttCategory: attCat},
+		{ID: f.Lines[2], LineNumber: 3, PartNumberSnapshot: f.PN2, Qty: d(1), UnitCost: d(4), PartID: in(f.P2), Category: "BUY", NeedsPreferred: true, TrackingMode: "none"},
 		{ID: f.Lines[3], LineNumber: 4, Description: "freeform", Qty: d(2), UnitCost: d(9), VendorPartNumber: "FREE-V"},
-		{ID: f.Lines[4], LineNumber: 5, PartNumberSnapshot: f.PN2, Description: "zero", Qty: d(3), PartID: in(f.P2), NeedsPreferred: true, TrackingMode: "none"},
+		{ID: f.Lines[4], LineNumber: 5, PartNumberSnapshot: f.PN2, Description: "zero", Qty: d(3), PartID: in(f.P2), Category: "BUY", NeedsPreferred: true, TrackingMode: "none"},
 		{ID: f.Lines[5], LineNumber: 6, PartNumberSnapshot: f.PN1, RevisionSnapshot: "C", Description: "dup", Qty: d(5), UnitCost: d(2.5),
-			PartID: in(f.P1), NeedsPreferred: true, TrackingMode: "lot", AttID: attID, AttFileName: attFile, AttCategory: attCat},
+			PartID: in(f.P1), Category: "BUY", NeedsPreferred: true, TrackingMode: "lot", AttID: attID, AttFileName: attFile, AttCategory: attCat},
 	}
 	for i := range want {
 		if !deepEqualDec(items[i], want[i]) {

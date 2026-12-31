@@ -1,7 +1,8 @@
 // Create RFQs preview (#667): a data-rfq-assign form moves parts with no preferred supplier into
 // supplier sections and adds further suppliers to a section. Assigning a part raises its quantity to
 // the supplier's Min Incr., unless the user edited it (#687). A section can go to an open RFQ: what is
-// already on it counts towards the Min Incr. (#686). Nothing is ordered until the form is sent.
+// already on it counts towards the Min Incr. (#686). A part that stock covers starts at 0 and isn't
+// raised (#689). Nothing is ordered until the form is sent.
 (function () {
     function formOf() { return document.querySelector('[data-rfq-assign]'); }
 
@@ -18,7 +19,8 @@
             pool.querySelector('[data-rfq-select-all]').checked = rows > 0 && ticked === rows;
         }
         var submit = form.querySelector('[data-rfq-submit]');
-        if (submit) submit.disabled = !form.querySelector('[data-rfq-section] tbody tr') || !!form.querySelector('[data-rfq-pending]');
+        var toOrder = Array.from(form.querySelectorAll('[data-rfq-section] tbody tr')).some(function (row) { return Number(row.querySelector('[name="qty"]').value) > 0; });
+        if (submit) submit.disabled = !toOrder || !!form.querySelector('[data-rfq-pending]');
     }
 
     // move puts a row at the end of tbody, with the controls of a section's row or of an unassigned one.
@@ -46,7 +48,7 @@
     }
 
     // update shows what the chosen RFQ already has of the row's part, and works out an unedited
-    // quantity: data-rfq-base, raised if the supplier's total would stay below its Min Incr.
+    // quantity: data-rfq-base, raised if it isn't 0 and the supplier's total would stay below its Min Incr.
     function update(row) {
         var qty = row.querySelector('[name="qty"]'), note = row.querySelector('[data-rfq-on]'), on = onRFQ(row);
         note.classList.toggle('d-none', !on);
@@ -54,7 +56,7 @@
         var raised = false;
         if (!qty.dataset.rfqEdited) {
             var missing = Math.round((Number(qty.dataset.rfqMin || 0) - (on ? on.have : 0)) * 100) / 100;
-            raised = missing > Number(qty.dataset.rfqBase);
+            raised = Number(qty.dataset.rfqBase) > 0 && missing > Number(qty.dataset.rfqBase);
             qty.value = raised ? missing : qty.dataset.rfqBase;
         }
         row.querySelector('[data-rfq-raised]').classList.toggle('d-none', !raised);
@@ -161,6 +163,7 @@
         if (!e.target.matches('[data-rfq-assign] [name="qty"]')) return;
         e.target.dataset.rfqEdited = '1';
         e.target.closest('tr').querySelector('[data-rfq-raised]').classList.add('d-none');
+        sync(formOf());
     });
 
     // Enter in a supplier box picks from its list; it must not create the RFQs.

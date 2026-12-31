@@ -57,6 +57,9 @@
         {{if .Options.TopUp}}<input type="hidden" name="topup" value="1">{{end}}
         {{range .RFQs}}<input type="hidden" name="rev_{{.Group}}" value="{{.Rev}}">{{end}}
         <p class="text-muted">Building {{.N}} &times; {{.Part.PartNumber}}. Adjust quantities, remove lines or assign suppliers; nothing is created or changed until you confirm.</p>
+        {{if .Plan.NothingToOrder}}
+        <div class="alert alert-info">Nothing to order &mdash; {{if not .Plan.HasPurchased}}no BOM part is in a Purchased category.{{else if .Options.Exclude}}stock covers the need.{{else}}the BOM needs none of its purchased parts.{{end}}</div>
+        {{end}}
         <div data-rfq-sections>
         {{range .Plan.Groups}}{{template "rfq_section" dict "ID" .SupplierID "Name" .SupplierName "Lines" .Lines "RFQs" $.RFQs}}{{end}}
         </div>
@@ -83,8 +86,8 @@
         </div>
         {{end}}
 
-        {{if and (not .Plan.Groups) (not .Plan.Unsupplied)}}
-        <div class="alert alert-info">Nothing to order &mdash; {{if not .Plan.HasPurchased}}no BOM part is in a Purchased category.{{else if .Options.Exclude}}stock covers the need.{{else}}the BOM needs none of its purchased parts.{{end}}</div>
+        {{if and .Plan.CoveredSubs .Plan.HasPurchased}}
+        <p class="text-muted mt-3 mb-0">Not listed, covered by stock: {{range $i, $p := .Plan.CoveredSubs}}{{if $i}}, {{end}}<a href="/part/{{$p.ID}}">{{$p.PartNumber}}</a>{{end}}</p>
         {{end}}
 
         <div class="d-flex gap-2 mt-3">
@@ -150,6 +153,7 @@
         <input type="hidden" name="sec" value="{{.Sec}}">
         <input type="number" name="qty" class="form-control form-control-sm" min="0" step="any" value="{{printf "%g" .Line.Qty}}" data-rfq-base="{{printf "%g" .Line.Base}}"{{if .Line.Part.MinIncrement}} data-rfq-min="{{printf "%g" (deref .Line.Part.MinIncrement)}}"{{end}}>
         <div class="form-text{{if not .Line.Raised}} d-none{{end}}" data-rfq-raised>Raised to Min Incr.</div>
+        {{if .Line.Covered}}<div class="form-text">Covered by stock</div>{{end}}
         <div class="form-text text-warning-emphasis d-none" data-rfq-on></div>
     </td>
     <td class="text-center">
