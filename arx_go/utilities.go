@@ -39,8 +39,8 @@ func (h *Handler) utilities() []utility {
 		{"dead-links", "Dead attachment file links",
 			"Active attachments whose LOCAL: file or folder no longer exists on disk. External http(s) links are not checked.",
 			h.checkDeadLinks},
-		{"deleted-primary", "Primary attachment points at a deleted attachment",
-			"Parts or companies whose primary attachment references an attachment that has been soft-deleted (is_active = 0).",
+		{"deleted-primary", "Preferred attachment points at a deleted attachment",
+			"Parts or companies whose preferred attachment references an attachment that has been soft-deleted (is_active = 0).",
 			h.checkSoftDeletedAttachmentPointers},
 	}
 }
@@ -189,7 +189,7 @@ func (h *Handler) checkSoftDeletedAttachmentPointers(ctx context.Context) ([]uti
 		for _, o := range owners {
 			found = append(found, utilRow{
 				Label:  o.Label,
-				Detail: "primary attachment is soft-deleted",
+				Detail: "preferred attachment is soft-deleted",
 				URL:    urlPrefix + strconv.Itoa(o.ID),
 			})
 		}

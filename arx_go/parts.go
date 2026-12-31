@@ -1430,7 +1430,7 @@ func (h *Handler) PartSetPrimaryAttachment(w http.ResponseWriter, r *http.Reques
 		val = &n
 	}
 	if err := h.attachments().SetPartPrimary(r.Context(), id, val); err != nil {
-		h.renderError(w, r, h.userErr("Error setting primary attachment", err))
+		h.renderError(w, r, h.userErr("Error setting preferred attachment", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/part/%d/attachments", id), http.StatusFound)

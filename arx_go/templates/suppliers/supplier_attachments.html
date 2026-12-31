@@ -29,7 +29,7 @@
                 <tr>
                     <td class="text-center text-muted">{{intOrBlank .SortOrder}}</td>
                     <td class="text-truncate" style="max-width:400px;">
-                        {{if $isPrimary}}<span style="color:#f5a623; font-size:1.1em;" title="Default attachment">&#9733;</span> {{end}}
+                        {{if $isPrimary}}<span class="badge bg-success me-1" data-bs-toggle="tooltip" title="Shown on the supplier's page">Preferred</span>{{end}}
                         {{template "attachment_anchor" dict "File" $f "Scope" "supplier" "TextClass" "font-monospace"}}
                     </td>
                     <td>{{.Notes}}</td>

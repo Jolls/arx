@@ -630,7 +630,7 @@ func (h *Handler) SupplierSetPrimaryAttachment(w http.ResponseWriter, r *http.Re
 		val = &n
 	}
 	if err := h.attachments().SetCompanyPrimary(r.Context(), id, val); err != nil {
-		h.renderError(w, r, h.userErr("Error setting primary attachment", err))
+		h.renderError(w, r, h.userErr("Error setting preferred attachment", err))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/supplier/%d/attachments", id), http.StatusFound)

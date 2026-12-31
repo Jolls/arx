@@ -257,7 +257,7 @@
         <li>
             <form method="post" action="{{.Base}}/primary_attachment" class="m-0">
                 <input type="hidden" name="{{.PrimaryField}}" value="{{.ID}}">
-                <button type="submit" class="dropdown-item">Set as default</button>
+                <button type="submit" class="dropdown-item">Set preferred</button>
             </form>
         </li>
         {{end}}
@@ -442,7 +442,7 @@
         </div>
         {{end}}
         <div class="part-status-cell part-status-cell--flex">
-            <div class="part-status-label"><i class="bi bi-paperclip me-1"></i>Primary Attachment</div>
+            <div class="part-status-label"><i class="bi bi-paperclip me-1"></i>Preferred Attachment</div>
             {{if .PrimaryAtt}}
                 {{$f := .PrimaryAtt.FileName}}
                 {{$n := .PrimaryAtt.Category}}

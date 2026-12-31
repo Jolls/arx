@@ -106,14 +106,53 @@ func TestAttachmentPagePartials(t *testing.T) {
 		`name="comment" value="c1"`, `name="vendor_scope" value="s:1"`, `name="confirm_duplicate" value="1"`, `name="discard_import" value="LOCAL:a.pdf"`,
 		`action="/part/3005/primary_attachment"`, `name="filid" value="9102"`, `href="/part/3005/attachments?edit=9101#edit-form"`,
 		`action="/part/3005/attachments/9101/delete"`, "Generate thumbnail", "DOC_CONTROL_ROOT is not configured"},
-		[]string{`name="filid" value="9101"`}) // already the default, so no "Set as default"
+		[]string{`name="filid" value="9101"`}) // already preferred, so no "Set preferred"
 	if n := strings.Count(out, `data-generate-thumbnail="`); n != 1 {
 		t.Errorf("thumbnail action on %d rows, want 1 (local PDFs only)", n)
 	}
 
-	requireAll(t, "supplier", supplierPage(warning("", "")), []string{
+	supplierOut := supplierPage(warning("", ""))
+	requireAll(t, "supplier", supplierOut, []string{
 		`action="/supplier/1001/attachments" class="d-inline"`, `name="file_path" value="LOCAL:a.pdf"`, `name="notes" value="n1"`,
 		`name="sort_order" value="2"`, `name="confirm_duplicate" value="1"`,
 		`action="/supplier/1001/primary_attachment"`, `name="attachment_id" value="9102"`, `action="/supplier/1001/attachments/9102/delete"`},
 		[]string{`name="discard_import"`, "data-generate-thumbnail"})
+
+	// The preferred attachment (9101) has the badge, the other one the menu item (#692).
+	for page, c := range map[string]struct{ out, tip string }{
+		"part": {out, "Shown in the part's header"}, "supplier": {supplierOut, "Shown on the supplier's page"},
+	} {
+		badge := `<span class="badge bg-success me-1" data-bs-toggle="tooltip" title="` + c.tip + `">Preferred</span>`
+		if n := strings.Count(c.out, badge); n != 1 {
+			t.Errorf("%s: %d Preferred badges, want 1", page, n)
+		}
+		if n := strings.Count(c.out, ">Set preferred</button>"); n != 1 {
+			t.Errorf("%s: %d \"Set preferred\" items, want 1", page, n)
+		}
+		if strings.Contains(c.out, "&#9733;") || strings.Contains(c.out, "Set as default") {
+			t.Errorf("%s: still has the star or \"Set as default\"", page)
+		}
+	}
+}
+
+// The attachment that represents a part or supplier is called "preferred" wherever it is shown (#692).
+func TestPreferredAttachmentWording(t *testing.T) {
+	part, supplier := parts.Part{ID: 7}, purchasing.Supplier{ID: 7}
+	att := &parts.Attachment{FileName: "LOCAL:a.pdf"}
+	for _, c := range []struct {
+		name, page string
+		data       map[string]any
+		want       []string
+	}{
+		{"part", "parts/part_detail.html", map[string]any{"Part": part, "PrimaryAtt": att},
+			[]string{"Preferred Attachment</div>", "Preferred</strong>"}},
+		{"part without one", "parts/part_detail.html", map[string]any{"Part": part}, []string{"No preferred attachment set."}},
+		{"part details", "parts/part_details.html", map[string]any{"Part": part}, []string{"<strong>Preferred Attachment ID:</strong>"}},
+		{"supplier", "suppliers/supplier_detail.html", map[string]any{"Supplier": supplier, "PrimaryAtt": map[string]any{"FilePath": "LOCAL:a.pdf", "Notes": ""}},
+			[]string{"<strong>Preferred:</strong>"}},
+		{"supplier without one", "suppliers/supplier_detail.html", map[string]any{"Supplier": supplier}, []string{"No preferred attachment set."}},
+	} {
+		requireAll(t, c.name, renderPageContent(t, c.page, c.data), c.want,
+			[]string{"Primary Attachment", "Primary</strong>", "primary attachment", "<strong>Default:</strong>", "default attachment"})
+	}
 }

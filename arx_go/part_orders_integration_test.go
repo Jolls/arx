@@ -263,7 +263,7 @@ func TestIntegration_PartDetail_AttachmentsAndPrice(t *testing.T) {
 		t.Errorf("attachments card rows = %d, want 6 (primary + top 5)", n)
 	}
 	last := -1
-	for _, want := range []string{"Primary</strong>", "https://example.com/p.pdf", "(Drawing)", "photo1.jpg", "thumb.png", "/local-dir/", "https://example.com/x", "plain text"} {
+	for _, want := range []string{"Preferred</strong>", "https://example.com/p.pdf", "(Drawing)", "photo1.jpg", "thumb.png", "/local-dir/", "https://example.com/x", "plain text"} {
 		i := strings.Index(atts, want)
 		if i < 0 || i < last {
 			t.Errorf("attachments card: %q missing or out of order", want)
@@ -287,7 +287,7 @@ func TestIntegration_PartDetail_AttachmentsAndPrice(t *testing.T) {
 	if !strings.Contains(get(f.R), "<strong>Supplier Price:</strong><span>—</span>") {
 		t.Error("PartDetail(R): want no supplier price")
 	}
-	if !strings.Contains(get(f.Q), "No primary attachment set.") {
-		t.Error("PartDetail(Q): want no primary attachment")
+	if !strings.Contains(get(f.Q), "No preferred attachment set.") {
+		t.Error("PartDetail(Q): want no preferred attachment")
 	}
 }

@@ -112,7 +112,7 @@ func TestIntegration_PartDetails_ListsEveryColumn(t *testing.T) {
 		"u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9", "u10",
 		"Created Date", "Modified Date", "Last Rollup At", "Stock On Hand",
 		"<strong>ID:</strong><span>"+strconv.Itoa(full)+"</span>",
-		"<strong>Primary Attachment ID:</strong><span>"+strconv.Itoa(primaryAtt)+"</span>",
+		"<strong>Preferred Attachment ID:</strong><span>"+strconv.Itoa(primaryAtt)+"</span>",
 		"<strong>Attachment Count:</strong><span>2</span>", "<strong>PO Line Count:</strong><span>4</span>",
 		"<strong>Active:</strong><span>Yes</span>", "<strong>Default Supplier:</strong>", "<strong>Price:</strong>")
 	wantNoBody(t, "details", body, `class="part-status-bar"`)

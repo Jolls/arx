@@ -484,10 +484,10 @@ func TestIntegration_UtilitiesSoftDeletedPointers(t *testing.T) {
 	repExec(t, h, `UPDATE part_attachment SET is_active=FALSE WHERE id=$1`, partAtt)
 	repExec(t, h, `UPDATE company_attachment SET is_active=FALSE WHERE supplier_attachment_id=$1`, coAtt)
 	p, c := find()
-	if p == nil || p.URL != fmt.Sprintf("/part/%d", partID) || p.Detail != "primary attachment is soft-deleted" {
+	if p == nil || p.URL != fmt.Sprintf("/part/%d", partID) || p.Detail != "preferred attachment is soft-deleted" {
 		t.Errorf("part row = %+v", p)
 	}
-	if c == nil || c.URL != fmt.Sprintf("/supplier/%d", co) || c.Detail != "primary attachment is soft-deleted" {
+	if c == nil || c.URL != fmt.Sprintf("/supplier/%d", co) || c.Detail != "preferred attachment is soft-deleted" {
 		t.Errorf("company row = %+v", c)
 	}
 }
