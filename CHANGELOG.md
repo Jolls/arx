@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.225] - 2027-01-01
+### Fixed
+- Create RFQs no longer subtracts stock for parts whose category has Inventory off, such as services and tooling, so it orders the full quantity ([#700](https://github.com/Jolls/arx/issues/700))
+
 ## [0.8.224] - 2027-01-01
 ### Changed
 - MFG parts are Purchased by default in new databases, so Create RFQs orders the part itself. Existing databases keep their setting; it can be ticked in Settings → Part Categories ([#690](https://github.com/Jolls/arx/issues/690))
