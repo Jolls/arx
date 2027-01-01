@@ -1,3 +1,57 @@
+Arx v0.8.227 — January 2027
+===========================
+
+Close older versions of Arx before starting this one.
+
+NEW FEATURES
+
+  Better Create RFQs
+  Choose whether to use stock and top up to reorder points, assign
+  suppliers, and add parts to an open RFQ.
+
+  Preferred Suppliers
+  Set a part's preferred supplier on its Suppliers tab. This replaces
+  the Primary, Alternate and Backup setting.
+
+  New Part Categories
+  Custom Fabricated, Catalog Item and Fixture, and every category now has
+  a description.
+
+  Data Quality Checks
+  More checks for BOMs, suppliers, stock and categories, each with a CSV
+  export. Find them under Reports.
+
+  Utilities Tab
+  Utilities has its own tab in Settings, with new checks for stock,
+  look-alike records and PO lines.
+
+  "Used In" Column
+  The Parts list shows how many assemblies use each part.
+
+  Not Purchased Warning
+  PO and RFQ lines warn you when a part's category isn't one you buy.
+
+  Clearer Names
+  Reorder Min is now Reorder Point, Min Incr. is Min Order Qty, and Below
+  Min is Low Stock.
+
+  Server Certificate Check
+  Admins can have Arx verify the database server's certificate.
+
+BUG FIXES
+
+  Create RFQs no longer rounds large quantities.
+  Create RFQs orders the full quantity of services and tooling, instead
+  of subtracting stock.
+  Create RFQs says why there is nothing to order.
+  Vendor part numbers that differ only in capitals, spaces or dashes no
+  longer create a second supplier link.
+  Saving a BOM now refuses a loop or a new line without a quantity.
+  Where Used counts an assembly once when it lists the part on several
+  lines.
+  Saving Part Categories no longer replaces yours with the built-in ones
+  after a connection problem.
+
 Arx v0.8.208 — December 2026
 ============================
 
