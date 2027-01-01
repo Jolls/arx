@@ -95,7 +95,7 @@ LIMIT sqlc.arg(n)::int;
 -- name: ListSupplierLinkedParts :many
 -- The supplier's Parts tab. unit_abbr is the explicit purchase unit, else the part's base
 -- unit; thumb_file as in parts.ListParts.
-SELECT sp.id, sp.part_id, sp.preference, COALESCE(sp.supplier_pn, '') AS supplier_pn,
+SELECT sp.id, sp.part_id, COALESCE(sp.supplier_pn, '') AS supplier_pn,
        COALESCE(sp.supplier_desc, '') AS supplier_desc, COALESCE(sp.lead_time, '') AS lead_time,
        sp.min_increment,
        pn.part_number, pn.description, pn.revision,
@@ -361,9 +361,9 @@ ORDER BY u.ord;
 
 -- name: LinkRFQParts :exec
 -- Links the PO's supplier to each part on its lines that has no link to it yet, with the line's
--- vendor part number if it has one. preference is NULL: the column default, 1, means Primary.
-INSERT INTO supplier_part (part_id, supplier_id, supplier_pn, preference)
-SELECT DISTINCT ON (pol.part_id) pol.part_id, po.supplier_id, NULLIF(pol.vendor_part_number, ''), NULL::int
+-- vendor part number if it has one.
+INSERT INTO supplier_part (part_id, supplier_id, supplier_pn)
+SELECT DISTINCT ON (pol.part_id) pol.part_id, po.supplier_id, NULLIF(pol.vendor_part_number, '')
 FROM po_line pol
 JOIN purchase_order po ON po.id = pol.po_id
 WHERE pol.po_id = sqlc.arg(po_id) AND pol.part_id IS NOT NULL

@@ -131,7 +131,7 @@ func TestIntegration_PartCreateRFQs_OnRFQData(t *testing.T) {
 	b, bPN := f.part("B", "BUY", nil)
 	c, _ := f.part("C", "BUY", nil)
 	f.link(root, b, c)
-	f.supplierLink(a, 1001, 1000, 1)
+	f.supplierLink(a, 1001, 1000)
 	q := newOpenRFQ(f)
 	q1, q2, q3 := q.quote(1001, "rfq"), q.quote(1002, "rfq"), q.quote(1004, "cancelled")
 	q.line(q1, 1, a, aPN, "", 40, 0)
@@ -237,8 +237,8 @@ func TestIntegration_RFQ_BOMAdd_NewSupplierQuote(t *testing.T) {
 			t.Errorf("%s = %q, want %q", c.name, got, c.want)
 		}
 	}
-	if got := partLinks(t, h, b); got != "1001:∅ 1002:∅ 1004:∅" {
-		t.Errorf("links = %q, want all three suppliers without a preference", got)
+	if got := partLinks(t, h, b); got != "1001 1002 1004" {
+		t.Errorf("links = %q, want all three suppliers", got)
 	}
 	if got := defaultSupplier(t, h, b); got != 1001 {
 		t.Errorf("preferred supplier = %d, want 1001", got)

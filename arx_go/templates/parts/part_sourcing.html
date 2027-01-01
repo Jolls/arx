@@ -75,7 +75,6 @@
                     <th>Supplier</th>
                     <th>Supplier PN</th>
                     <th>Description</th>
-                    <th style="width:80px;"><span data-bs-toggle="tooltip" title="Sourcing ranking — 1 = Primary, 2 = Alternate, …">Preference</span></th>
                     <th style="width:90px;"><span data-bs-toggle="tooltip" title="Typical supplier delivery time">Lead Time</span></th>
                     <th class="text-end" style="width:80px;"><span data-bs-toggle="tooltip" title="The smallest quantity this supplier will sell">Min Order Qty</span></th>
                     <th style="width:80px;"><span data-bs-toggle="tooltip" title="Unit of measure for this supplier (may differ from part's base unit)">Purchase Unit</span></th>
@@ -100,7 +99,6 @@
                     </td>
                     <td class="font-monospace">{{.SupplierPN}}</td>
                     <td>{{.SupplierDesc}}</td>
-                    <td>{{supplierPrefLabel .Preference}}</td>
                     <td>{{.LeadTime}}</td>
                     <td class="text-end">{{if .MinIncrement}}{{printf "%g" (deref .MinIncrement)}}{{end}}</td>
                     <td>
@@ -190,15 +188,6 @@
                        value="{{.EditingLink.SupplierDesc}}">
             </div>
             <div class="detail-row">
-                <label class="form-label">Preference</label>
-                <select name="preference" class="form-select">
-                    <option value="">— none —</option>
-                    <option value="1" {{if and .EditingLink.Preference (eq (derefInt .EditingLink.Preference) 1)}}selected{{end}}>1 — Primary</option>
-                    <option value="2" {{if and .EditingLink.Preference (eq (derefInt .EditingLink.Preference) 2)}}selected{{end}}>2 — Alternate</option>
-                    <option value="3" {{if and .EditingLink.Preference (eq (derefInt .EditingLink.Preference) 3)}}selected{{end}}>3 — Backup</option>
-                </select>
-            </div>
-            <div class="detail-row">
                 <label class="form-label">Lead Time</label>
                 <input type="text" id="edit_lead_time" name="lead_time" class="form-control"
                        value="{{.EditingLink.LeadTime}}" placeholder="e.g. 2 weeks">
@@ -265,15 +254,6 @@
                     <label class="form-label">Description</label>
                     <input type="text" id="add_supplier_desc" name="supplier_desc" class="form-control"
                            value="{{if .AddDraft}}{{.AddDraft.SupplierDesc}}{{end}}" placeholder="Supplier's description">
-                </div>
-                <div class="detail-row">
-                    <label class="form-label">Preference</label>
-                    <select name="preference" class="form-select">
-                        <option value="">— none —</option>
-                        <option value="1" {{if and $.AddDraft $.AddDraft.Preference (eq (derefInt $.AddDraft.Preference) 1)}}selected{{end}}>1 — Primary</option>
-                        <option value="2" {{if and $.AddDraft $.AddDraft.Preference (eq (derefInt $.AddDraft.Preference) 2)}}selected{{end}}>2 — Alternate</option>
-                        <option value="3" {{if and $.AddDraft $.AddDraft.Preference (eq (derefInt $.AddDraft.Preference) 3)}}selected{{end}}>3 — Backup</option>
-                    </select>
                 </div>
                 <div class="detail-row">
                     <label class="form-label">Lead Time</label>

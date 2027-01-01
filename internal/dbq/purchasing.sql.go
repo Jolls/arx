@@ -653,8 +653,8 @@ func (q *Queries) InsertPOLines(ctx context.Context, arg InsertPOLinesParams) er
 }
 
 const linkRFQParts = `-- name: LinkRFQParts :exec
-INSERT INTO supplier_part (part_id, supplier_id, supplier_pn, preference)
-SELECT DISTINCT ON (pol.part_id) pol.part_id, po.supplier_id, NULLIF(pol.vendor_part_number, ''), NULL::int
+INSERT INTO supplier_part (part_id, supplier_id, supplier_pn)
+SELECT DISTINCT ON (pol.part_id) pol.part_id, po.supplier_id, NULLIF(pol.vendor_part_number, '')
 FROM po_line pol
 JOIN purchase_order po ON po.id = pol.po_id
 WHERE pol.po_id = $1 AND pol.part_id IS NOT NULL
@@ -663,7 +663,7 @@ ORDER BY pol.part_id, NULLIF(pol.vendor_part_number, '') IS NULL, pol.line_numbe
 `
 
 // Links the PO's supplier to each part on its lines that has no link to it yet, with the line's
-// vendor part number if it has one. preference is NULL: the column default, 1, means Primary.
+// vendor part number if it has one.
 func (q *Queries) LinkRFQParts(ctx context.Context, poID int) error {
 	_, err := q.db.ExecContext(ctx, linkRFQParts, poID)
 	return err
@@ -1358,7 +1358,7 @@ func (q *Queries) ListSuggestedPrices(ctx context.Context, number string) ([]Lis
 }
 
 const listSupplierLinkedParts = `-- name: ListSupplierLinkedParts :many
-SELECT sp.id, sp.part_id, sp.preference, COALESCE(sp.supplier_pn, '') AS supplier_pn,
+SELECT sp.id, sp.part_id, COALESCE(sp.supplier_pn, '') AS supplier_pn,
        COALESCE(sp.supplier_desc, '') AS supplier_desc, COALESCE(sp.lead_time, '') AS lead_time,
        sp.min_increment,
        pn.part_number, pn.description, pn.revision,
@@ -1384,7 +1384,6 @@ type ListSupplierLinkedPartsParams struct {
 type ListSupplierLinkedPartsRow struct {
 	ID             int
 	PartID         int
-	Preference     *int
 	SupplierPn     string
 	SupplierDesc   string
 	LeadTime       string
@@ -1413,7 +1412,6 @@ func (q *Queries) ListSupplierLinkedParts(ctx context.Context, arg ListSupplierL
 		if err := rows.Scan(
 			&i.ID,
 			&i.PartID,
-			&i.Preference,
 			&i.SupplierPn,
 			&i.SupplierDesc,
 			&i.LeadTime,

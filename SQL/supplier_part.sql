@@ -17,7 +17,7 @@ CREATE TABLE supplier_part (
   setup_cost         NUMERIC(11,2),              -- One-time setup / tooling cost.
   lead_time          VARCHAR(55),                -- Lead time as descriptive text.
 
-  preference         INTEGER        DEFAULT 1    -- Supplier preference order (1 = preferred).
+  preference         INTEGER        DEFAULT 1    -- Unused since #694; drop with the next breaking migration. part.default_supplier_id is the preferred supplier.
 );
 
 ALTER TABLE supplier_part ADD CONSTRAINT FK_supplier_part_company  FOREIGN KEY (supplier_id)  REFERENCES company (id);

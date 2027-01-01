@@ -97,7 +97,6 @@ func TestIntegration_PostRoutesSmoke(t *testing.T) {
 				h.SupplierPartCreate(rec, withID(postForm(
 					fmt.Sprintf("/part/%d/suppliers", partID), url.Values{
 						"supplier_id":   {strconv.Itoa(supID)},
-						"preference":    {"1"},
 						"supplier_pn":   {smokeUniq("SMOKE-SPN")},
 						"supplier_desc": {"smoke"},
 						"lead_time":     {"5"},

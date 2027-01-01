@@ -150,12 +150,12 @@ func (f *rfqBOM) link(parent int, children ...int) {
 	}
 }
 
-// supplierLink links part to supplier with a Min Order Qty (nil for none) and a preference.
-func (f *rfqBOM) supplierLink(part, supplier int, minIncrement any, preference int) {
+// supplierLink links part to supplier with a Min Order Qty (nil for none).
+func (f *rfqBOM) supplierLink(part, supplier int, minIncrement any) {
 	f.t.Helper()
 	if _, err := f.h.execContext(context.Background(),
-		`INSERT INTO supplier_part (part_id, supplier_id, min_increment, preference) VALUES ($1,$2,$3,$4)`,
-		part, supplier, minIncrement, preference); err != nil {
+		`INSERT INTO supplier_part (part_id, supplier_id, min_increment) VALUES ($1,$2,$3)`,
+		part, supplier, minIncrement); err != nil {
 		f.t.Fatalf("seed supplier link %d->%d: %v", part, supplier, err)
 	}
 }
@@ -350,15 +350,15 @@ func bomQuotes(t *testing.T, h *Handler, rootPN string) string {
 		FROM purchase_order po WHERE internal_notes=$1`, "Created from BOM of "+rootPN)
 }
 
-// partLinks lists part's supplier links as "supplier:preference", "∅" for no preference.
+// partLinks lists the suppliers part is linked to.
 func partLinks(t *testing.T, h *Handler, part int) string {
 	t.Helper()
-	return rfqStr(t, h, `SELECT COALESCE(string_agg(supplier_id || ':' || COALESCE(preference::text,'∅'), ' ' ORDER BY supplier_id), '')
+	return rfqStr(t, h, `SELECT COALESCE(string_agg(supplier_id::text, ' ' ORDER BY supplier_id), '')
 		FROM supplier_part WHERE part_id=$1`, part)
 }
 
 // TestIntegration_RFQ_BOMConfirm_LinksAndKeepsPreferred: an RFQ from a BOM links its supplier to the
-// part without a preference, keeps the preferred supplier, and ignores a part that isn't in the plan.
+// part, keeps the preferred supplier, and ignores a part that isn't in the plan.
 func TestIntegration_RFQ_BOMConfirm_LinksAndKeepsPreferred(t *testing.T) {
 	h := liveHandler(t)
 	f := newRFQBOM(t, h)
@@ -373,8 +373,8 @@ func TestIntegration_RFQ_BOMConfirm_LinksAndKeepsPreferred(t *testing.T) {
 	if got, want := bomQuotes(t, h, rootPN), fmt.Sprintf("1001:R1:%d", a); got != want {
 		t.Errorf("quotes = %q, want %q", got, want)
 	}
-	if got := partLinks(t, h, a); got != "1001:∅" {
-		t.Errorf("links = %q, want 1001 without a preference", got)
+	if got := partLinks(t, h, a); got != "1001" {
+		t.Errorf("links = %q, want 1001", got)
 	}
 	if got := defaultSupplier(t, h, a); got != 1001 {
 		t.Errorf("preferred supplier = %d, want 1001", got)
@@ -409,7 +409,7 @@ func TestIntegration_RFQ_BOMConfirm_KeepsFormQty(t *testing.T) {
 	root, rootPN := f.part("ROOT", "ASM", nil)
 	a, _ := f.part("A", "BUY", 1001)
 	f.link(root, a)
-	f.supplierLink(a, 1001, 8, 1)
+	f.supplierLink(a, 1001, 8)
 	confirmRFQs(t, f, root, rootPN, url.Values{"n": {"1"}, "pid": {strconv.Itoa(a)}, "qty": {"3"}, "sec": {"1001"}, "sup_1001": {"1001"}})
 	if got := orderedQty(t, h, rootPN); got != "3" {
 		t.Errorf("ordered qty = %q, want 3", got)
@@ -488,7 +488,7 @@ func TestIntegration_PartCreateRFQs_QuantityOptions(t *testing.T) {
 	a, _ := f.part("A", "BUY", 1001)
 	f.link(root, a)
 	f.stock(a, 4, 5)
-	f.supplierLink(a, 1001, 8, 1)
+	f.supplierLink(a, 1001, 8)
 	for query, want := range map[string]string{
 		"n=10":                              "8",
 		"n=10&exclude=0":                    "10",
@@ -512,7 +512,7 @@ func TestIntegration_PartCreateRFQs_ExactQty(t *testing.T) {
 	root, _ := f.part("ROOT", "ASM", nil)
 	a, _ := f.part("A", "BUY", 1001)
 	f.link(root, a)
-	f.supplierLink(a, 1001, 1250.24, 1)
+	f.supplierLink(a, 1001, 1250.24)
 	for query, want := range map[string]string{"n=1": "1250.24", "n=123456": "123456"} {
 		if got := previewQty(getRFQs(t, h, root, query), a); got != want {
 			t.Errorf("%s: qty = %q, want %q", query, got, want)
@@ -534,7 +534,7 @@ func TestIntegration_PartCreateRFQs_IgnoreStock(t *testing.T) {
 	f.link(sub, child)
 	f.stock(stocked, 100, nil)
 	f.stock(sub, 100, nil)
-	f.supplierLink(tool, 1001, 8, 1)
+	f.supplierLink(tool, 1001, 8)
 	if _, err := h.execContext(context.Background(), `UPDATE bom SET qty=0 WHERE component_part_id=$1`, tool); err != nil {
 		t.Fatal(err)
 	}
@@ -558,14 +558,15 @@ func TestIntegration_PartCreateRFQs_DuplicateSupplierLinks(t *testing.T) {
 	root, _ := f.part("ROOT", "ASM", nil)
 	a, _ := f.part("A", "BUY", 1001)
 	f.link(root, a)
-	f.supplierLink(a, 1001, 50, 2)
-	f.supplierLink(a, 1001, 8, 1)
+	f.supplierLink(a, 1001, 50)
+	smokeExec(context.Background(), h, `UPDATE supplier_part SET preference=2 WHERE part_id=$1`, a) // unused (#694)
+	f.supplierLink(a, 1001, 8)
 	body := previewRFQs(t, h, root)
 	if n := strings.Count(body, fmt.Sprintf(`name="pid" value="%d"`, a)); n != 1 {
 		t.Errorf("part listed %d times, want 1", n)
 	}
-	if got := previewQty(body, a); got != "8" {
-		t.Errorf("qty = %q, want 8", got)
+	if got := previewQty(body, a); got != "50" {
+		t.Errorf("qty = %q, want 50, from the link added first", got)
 	}
 }
 
@@ -578,7 +579,7 @@ func TestIntegration_PartCreateRFQs_RaisedMark(t *testing.T) {
 		root, _ := f.part("ROOT", "ASM", nil)
 		a, _ := f.part("A", "BUY", 1001)
 		f.link(root, a)
-		f.supplierLink(a, 1001, 8, 1)
+		f.supplierLink(a, 1001, 8)
 		if body := getRFQs(t, h, root, n); strings.Count(body, "data-rfq-raised>") != 1 || !strings.Contains(body, want) {
 			t.Errorf("%s: preview lacks %q as its only mark", n, want)
 		}
@@ -679,7 +680,7 @@ func TestIntegration_RFQ_BOMConfirm_SeveralSuppliers(t *testing.T) {
 		name            string
 		id, preferred   int
 		links, inReport string
-	}{{"A", a, 1001, "1001:∅ 1002:∅", ""}, {"B", b, 0, "1001:∅ 1002:∅", bPN}, {"C", c, 0, "", cPN}, {"D", d, 0, "1002:∅", dPN}} {
+	}{{"A", a, 1001, "1001 1002", ""}, {"B", b, 0, "1001 1002", bPN}, {"C", c, 0, "", cPN}, {"D", d, 0, "1002", dPN}} {
 		if got := partLinks(t, h, p.id); got != p.links {
 			t.Errorf("%s links = %q, want %q", p.name, got, p.links)
 		}
@@ -790,7 +791,7 @@ func TestIntegration_PartCreateRFQs_Covered(t *testing.T) {
 	f.link(root, a, sub, c)
 	f.link(sub, b)
 	f.stock(a, 5, nil)
-	f.supplierLink(a, 1001, 1000, 1)
+	f.supplierLink(a, 1001, 1000)
 	f.stock(sub, 5, nil)
 	const mark = ">Covered by stock<"
 	check := func(name, body, wantA, wantC string, wantMarks int, wantNothing bool) {

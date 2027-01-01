@@ -227,15 +227,14 @@ func (q *Queries) CreatePrice(ctx context.Context, arg CreatePriceParams) error 
 }
 
 const createSupplierPart = `-- name: CreateSupplierPart :exec
-INSERT INTO supplier_part (supplier_id, part_id, preference, supplier_pn, supplier_desc, lead_time, min_increment, uom_id)
-VALUES ($1, $2, $3, $4::text,
-        $5::text, $6::text, $7, $8)
+INSERT INTO supplier_part (supplier_id, part_id, supplier_pn, supplier_desc, lead_time, min_increment, uom_id)
+VALUES ($1, $2, $3::text,
+        $4::text, $5::text, $6, $7)
 `
 
 type CreateSupplierPartParams struct {
 	SupplierID   int
 	PartID       int
-	Preference   *int
 	SupplierPn   string
 	SupplierDesc string
 	LeadTime     string
@@ -247,7 +246,6 @@ func (q *Queries) CreateSupplierPart(ctx context.Context, arg CreateSupplierPart
 	_, err := q.db.ExecContext(ctx, createSupplierPart,
 		arg.SupplierID,
 		arg.PartID,
-		arg.Preference,
 		arg.SupplierPn,
 		arg.SupplierDesc,
 		arg.LeadTime,
@@ -678,7 +676,7 @@ FROM part p
 JOIN company c ON c.id = p.default_supplier_id
 LEFT JOIN supplier_part sp ON sp.part_id = p.id AND sp.supplier_id = c.id
 WHERE p.id = $1
-ORDER BY sp.preference, sp.id LIMIT 1
+ORDER BY sp.id LIMIT 1
 `
 
 type GetPreferredSupplierRow struct {
@@ -689,7 +687,7 @@ type GetPreferredSupplierRow struct {
 	SupplierDesc   string
 }
 
-// The part's preferred supplier and its most-preferred supplier_part row, if any. No row when
+// The part's preferred supplier and its first-added supplier_part row, if any. No row when
 // default_supplier_id is NULL.
 func (q *Queries) GetPreferredSupplier(ctx context.Context, id int) (GetPreferredSupplierRow, error) {
 	row := q.db.QueryRowContext(ctx, getPreferredSupplier, id)
@@ -705,7 +703,7 @@ func (q *Queries) GetPreferredSupplier(ctx context.Context, id int) (GetPreferre
 }
 
 const getSupplierPart = `-- name: GetSupplierPart :one
-SELECT sp.id, sp.supplier_id, sp.part_id, sp.preference, COALESCE(sp.supplier_pn, '') AS supplier_pn,
+SELECT sp.id, sp.supplier_id, sp.part_id, COALESCE(sp.supplier_pn, '') AS supplier_pn,
        COALESCE(sp.supplier_desc, '') AS supplier_desc, COALESCE(sp.lead_time, '') AS lead_time,
        sp.min_increment, sp.uom_id, c.name AS supplier_name
 FROM supplier_part sp
@@ -722,7 +720,6 @@ type GetSupplierPartRow struct {
 	ID           int
 	SupplierID   int
 	PartID       int
-	Preference   *int
 	SupplierPn   string
 	SupplierDesc string
 	LeadTime     string
@@ -738,7 +735,6 @@ func (q *Queries) GetSupplierPart(ctx context.Context, arg GetSupplierPartParams
 		&i.ID,
 		&i.SupplierID,
 		&i.PartID,
-		&i.Preference,
 		&i.SupplierPn,
 		&i.SupplierDesc,
 		&i.LeadTime,
@@ -756,7 +752,7 @@ SELECT COALESCE(sp.supplier_pn, '') AS supplier_pn, sp.min_increment,
         ORDER BY pr.pack_size LIMIT 1) AS price_ea
 FROM supplier_part sp
 WHERE sp.part_id = $1 AND sp.supplier_id = $2
-ORDER BY sp.preference, sp.id
+ORDER BY sp.id
 LIMIT 1
 `
 
@@ -771,7 +767,7 @@ type GetSupplierPartDefaultsRow struct {
 	PriceEa      *decimal.Decimal
 }
 
-// The pair's most-preferred supplier_part row plus its smallest-pack active price_ea; no row when
+// The pair's first-added supplier_part row plus its smallest-pack active price_ea; no row when
 // there is no link.
 func (q *Queries) GetSupplierPartDefaults(ctx context.Context, arg GetSupplierPartDefaultsParams) (GetSupplierPartDefaultsRow, error) {
 	row := q.db.QueryRowContext(ctx, getSupplierPartDefaults, arg.PartID, arg.SupplierID)
@@ -1022,7 +1018,7 @@ SELECT pl.parent_part_id, pn.id, pl.qty, pn.part_number, pn.description,
        COALESCE(dc.name, '') AS default_supplier_name,
        (SELECT sp.min_increment FROM supplier_part sp
         WHERE sp.part_id = pn.id AND sp.supplier_id = pn.default_supplier_id
-        ORDER BY sp.preference, sp.id LIMIT 1) AS min_increment, -- same link as GetSupplierPartDefaults
+        ORDER BY sp.id LIMIT 1) AS min_increment, -- same link as GetSupplierPartDefaults
        EXISTS(SELECT 1 FROM bom c WHERE c.parent_part_id = pn.id) AS has_bom
 FROM bom pl
 JOIN part pn ON pl.component_part_id = pn.id
@@ -1895,7 +1891,7 @@ func (q *Queries) ListRecentPartTxns(ctx context.Context, arg ListRecentPartTxns
 }
 
 const listSupplierParts = `-- name: ListSupplierParts :many
-SELECT sp.id, sp.supplier_id, sp.part_id, sp.preference, COALESCE(sp.supplier_pn, '') AS supplier_pn,
+SELECT sp.id, sp.supplier_id, sp.part_id, COALESCE(sp.supplier_pn, '') AS supplier_pn,
        COALESCE(sp.supplier_desc, '') AS supplier_desc, COALESCE(sp.lead_time, '') AS lead_time,
        sp.min_increment, sp.uom_id, c.name AS supplier_name,
        COALESCE(pu.abbreviation, bu.abbreviation, '') AS purchase_unit_abbr,
@@ -1907,14 +1903,13 @@ LEFT JOIN uom pu ON sp.uom_id   = pu.uom_id
 LEFT JOIN part p ON sp.part_id  = p.id
 LEFT JOIN uom bu ON p.uom_id    = bu.uom_id
 WHERE sp.part_id = $1
-ORDER BY c.name, sp.supplier_pn
+ORDER BY is_preferred DESC, c.name, sp.id
 `
 
 type ListSupplierPartsRow struct {
 	ID                     int
 	SupplierID             int
 	PartID                 int
-	Preference             *int
 	SupplierPn             string
 	SupplierDesc           string
 	LeadTime               string
@@ -1939,7 +1934,6 @@ func (q *Queries) ListSupplierParts(ctx context.Context, partID int) ([]ListSupp
 			&i.ID,
 			&i.SupplierID,
 			&i.PartID,
-			&i.Preference,
 			&i.SupplierPn,
 			&i.SupplierDesc,
 			&i.LeadTime,
@@ -2290,9 +2284,9 @@ const updateSupplierPart = `-- name: UpdateSupplierPart :exec
 WITH old AS (
   SELECT id, part_id, supplier_id FROM supplier_part WHERE supplier_part.id = $2 AND supplier_part.part_id = $3
 ), changed AS (
-  UPDATE supplier_part SET supplier_id = $1::int, preference = $4,
-    supplier_pn = $5::text, supplier_desc = $6::text,
-    lead_time = $7::text, min_increment = $8, uom_id = $9
+  UPDATE supplier_part SET supplier_id = $1::int,
+    supplier_pn = $4::text, supplier_desc = $5::text,
+    lead_time = $6::text, min_increment = $7, uom_id = $8
   WHERE supplier_part.id = $2 AND supplier_part.part_id = $3
 )
 UPDATE part p SET default_supplier_id = $1::int
@@ -2306,7 +2300,6 @@ type UpdateSupplierPartParams struct {
 	SupplierID   int
 	ID           int
 	PartID       int
-	Preference   *int
 	SupplierPn   string
 	SupplierDesc string
 	LeadTime     string
@@ -2314,14 +2307,13 @@ type UpdateSupplierPartParams struct {
 	UomID        *int
 }
 
-// A link moved off the part's preferred supplier takes the preference along, unless that supplier
+// A link moved off the part's preferred supplier makes its new supplier the preferred one, unless that supplier
 // still has another link or an active price for the part.
 func (q *Queries) UpdateSupplierPart(ctx context.Context, arg UpdateSupplierPartParams) error {
 	_, err := q.db.ExecContext(ctx, updateSupplierPart,
 		arg.SupplierID,
 		arg.ID,
 		arg.PartID,
-		arg.Preference,
 		arg.SupplierPn,
 		arg.SupplierDesc,
 		arg.LeadTime,

@@ -112,7 +112,7 @@ erDiagram
         varchar supplier_desc
         decimal min_increment
         varchar lead_time
-        int     preference
+        int     preference "unused (#694)"
     }
 
     mfg_part {
@@ -611,7 +611,7 @@ erDiagram
         int     mfg_part_id FK
         int     uom_id      FK
         varchar supplier_pn
-        int     preference
+        int     preference "unused (#694)"
     }
 
     mfg_part {

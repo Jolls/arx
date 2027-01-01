@@ -206,9 +206,6 @@ func supplierPartFromForm(r *http.Request) *parts.SupplierPart {
 	if v, err := strconv.Atoi(strings.TrimSpace(r.FormValue("supplier_id"))); err == nil {
 		sp.SupplierID = v
 	}
-	if v, err := strconv.Atoi(strings.TrimSpace(r.FormValue("preference"))); err == nil {
-		sp.Preference = &v
-	}
 	if v, err := parseDecimal(strings.TrimSpace(r.FormValue("min_increment"))); err == nil {
 		sp.MinIncrement = &v
 	}
