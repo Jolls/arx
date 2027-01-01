@@ -63,6 +63,9 @@
         {{if and .Connected .CurrentUser .CurrentUser.IsAdmin}}
         <a href="#users" class="detail-tab" data-tab="users">Users</a>
         {{end}}
+        {{if and .Connected .CurrentUser .CurrentUser.IsAdmin}}
+        <a href="#utilities" class="detail-tab" data-tab="utilities">Utilities</a>
+        {{end}}
         {{if and .Connected .CurrentUser}}
         <a href="#preferences" class="detail-tab" data-tab="preferences">My Preferences</a>
         {{end}}
@@ -75,6 +78,7 @@
     {{if and .Connected .CurrentUser}}{{template "settings_tab_configuration" .}}{{end}}
     {{if and .Connected .CurrentUser .CurrentUser.IsAdmin}}{{template "settings_tab_named_queries" .}}{{end}}
     {{if and .Connected .CurrentUser .CurrentUser.IsAdmin}}{{template "settings_tab_users" .}}{{end}}
+    {{if and .Connected .CurrentUser .CurrentUser.IsAdmin}}{{template "settings_tab_utilities" .}}{{end}}
     {{if and .Connected .CurrentUser}}{{template "settings_tab_preferences" .}}{{end}}
     {{if .ReleaseNotes}}{{template "settings_tab_release_notes" .}}{{end}}
 

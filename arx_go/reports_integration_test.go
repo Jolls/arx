@@ -915,8 +915,16 @@ func TestIntegration_QueryDataQualityParts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("queryPartsMissingDefaultSupplier: %v", err)
 		}
-		if len(rows) != 1 || rows[0].PartNumber != "BUY-1003" {
-			t.Errorf("rows = %+v, want exactly one row for BUY-1003", rows)
+		// Every Purchased category counts, not only BUY and FAB (#704).
+		for _, want := range []string{"BUY-1003", "MFG-1001", "MFG-1002"} {
+			if !containsPN(rows, want) {
+				t.Errorf("expected %s present, rows=%+v", want, rows)
+			}
+		}
+		for _, notWant := range []string{"BUY-1001", "BUY-1004", "ASM-1002", "OPS-1001"} {
+			if containsPN(rows, notWant) {
+				t.Errorf("expected %s absent, rows=%+v", notWant, rows)
+			}
 		}
 	})
 
@@ -979,7 +987,7 @@ func TestIntegration_ReportsExportCSV(t *testing.T) {
 		header    []string
 		row       []string // a full data row that must appear
 		firstCol  string   // else: a data row starting with this must appear
-		exactly1  bool     // with firstCol: it must be the only data row
+		key       string   // {key} path value, when the route has one
 	}{
 		{name: "SpendBySupplier", url: "/reports/spend/export-suppliers.csv?range=custom", call: (*Handler).ReportsSpendBySupplierExportCSV,
 			header: []string{"Supplier", "Total Spend"}, row: []string{"Acme Fasteners", "282.50"}},
@@ -991,16 +999,18 @@ func TestIntegration_ReportsExportCSV(t *testing.T) {
 			row:    []string{"Acme Fasteners", "1", "1", "100.0", "-6.0"}},
 		{name: "CycleTime", url: "/reports/cycle-time/export.csv?range=custom", call: (*Handler).ReportsCycleTimeExportCSV,
 			header: []string{"Stage", "PO Count", "Avg Days"}, row: []string{"draft", "3", "4.0"}},
-		{name: "DataQualityNoAttachments", url: "/reports/data-quality/export-no-attachments.csv",
-			call: (*Handler).ReportsDataQualityNoAttachmentsExportCSV, header: dqHeader, firstCol: "BUY-1002"},
-		{name: "DataQualityMissingSupplier", url: "/reports/data-quality/export-missing-supplier.csv",
-			call: (*Handler).ReportsDataQualityMissingSupplierExportCSV, header: dqHeader, firstCol: "BUY-1003", exactly1: true},
-		{name: "DataQualityStaleRollup", url: "/reports/data-quality/export-stale-rollup.csv",
-			call: (*Handler).ReportsDataQualityStaleRollupExportCSV, header: dqHeader, firstCol: "RAW-1002"},
+		{name: "DataQualityNoAttachments", url: "/reports/data-quality/no-attachments/export", key: "no-attachments",
+			call: (*Handler).ReportsDataQualityExportCSV, header: dqHeader, firstCol: "BUY-1002"},
+		{name: "DataQualityMissingSupplier", url: "/reports/data-quality/no-preferred-supplier/export", key: "no-preferred-supplier",
+			call: (*Handler).ReportsDataQualityExportCSV, header: dqHeader, firstCol: "BUY-1003"},
+		{name: "DataQualityStaleRollup", url: "/reports/data-quality/no-rollup/export", key: "no-rollup",
+			call: (*Handler).ReportsDataQualityExportCSV, header: dqHeader, firstCol: "RAW-1002"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			c.call(h, rec, httptest.NewRequest(http.MethodGet, c.url, nil))
+			req := httptest.NewRequest(http.MethodGet, c.url, nil)
+			req.SetPathValue("key", c.key)
+			c.call(h, rec, req)
 			assertStatus(t, c.name, rec, http.StatusOK)
 			records, err := csv.NewReader(rec.Body).ReadAll()
 			if err != nil {
@@ -1014,10 +1024,6 @@ func TestIntegration_ReportsExportCSV(t *testing.T) {
 			case c.row != nil:
 				if !csvRowsContain(data, c.row) {
 					t.Errorf("rows = %v, want to contain %v", data, c.row)
-				}
-			case c.exactly1:
-				if len(data) != 1 || len(data[0]) == 0 || data[0][0] != c.firstCol {
-					t.Errorf("data rows = %v, want exactly one row starting with %s", data, c.firstCol)
 				}
 			default:
 				found := false
@@ -1035,13 +1041,13 @@ func TestIntegration_ReportsExportCSV(t *testing.T) {
 	}
 }
 
-// TestIntegration_UtilitiesChecksRun runs every Settings → Utilities data-quality
+// TestIntegration_UtilitiesChecksRun runs every Data Quality and Utilities
 // check against ArxDev and fails on any query error — these queries have no other
 // live-DB coverage, so a malformed SQL string would otherwise only surface at runtime.
 func TestIntegration_UtilitiesChecksRun(t *testing.T) {
 	h := liveHandler(t)
 	ctx := context.Background()
-	for _, u := range h.utilities() {
+	for _, u := range append(h.dataQualityChecks(), h.utilities()...) {
 		if _, err := u.run(ctx); err != nil {
 			t.Errorf("%s: %v", u.Title, err)
 		}

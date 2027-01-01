@@ -98,7 +98,7 @@
     {{template "detail_tab_link" dict "Href" "/reports/failure-modes" "Label" "Failure Modes" "Key" "failure-modes" "Active" .ActiveDetailTab}}
     {{template "detail_tab_link" dict "Href" "/reports/on-time" "Label" "On-Time Delivery" "Key" "on-time" "Active" .ActiveDetailTab}}
     {{template "detail_tab_link" dict "Href" "/reports/cycle-time" "Label" "PO Cycle Time" "Key" "cycle-time" "Active" .ActiveDetailTab}}
-    {{template "detail_tab_link" dict "Href" "/reports/data-quality" "Label" "Data Quality Gaps" "Key" "data-quality" "Active" .ActiveDetailTab}}
+    {{template "detail_tab_link" dict "Href" "/reports/data-quality" "Label" "Data Quality" "Key" "data-quality" "Active" .ActiveDetailTab}}
 </div>
 {{end}}
 
@@ -452,4 +452,26 @@
             {{end}}
         </div>
     </div>
+{{end}}
+
+{{/* check_results — one data check's results, loaded into its card by static/shared/checks.js
+     (Data Quality and Settings → Utilities). Dot is the checkResults. */}}
+{{define "check_results"}}
+<div data-check-count="{{len .Rows}}">
+{{if .Rows}}
+<p class="text-danger small mt-3 mb-2">{{plural (len .Rows) "issue"}} found.</p>
+<div class="table-responsive">
+    <table class="table table-sm table-hover mb-0">
+        <thead><tr>{{range .Headers}}<th>{{.}}</th>{{end}}</tr></thead>
+        <tbody>
+        {{range .Rows}}
+            <tr>{{range $i, $cell := .}}<td{{if not $i}} class="text-nowrap"{{end}}>{{if $cell.URL}}<a href="{{$cell.URL}}">{{$cell.Text}}</a>{{else}}{{$cell.Text}}{{end}}</td>{{end}}</tr>
+        {{end}}
+        </tbody>
+    </table>
+</div>
+{{else}}
+<p class="text-success small mt-3 mb-0">No issues found.</p>
+{{end}}
+</div>
 {{end}}

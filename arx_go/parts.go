@@ -30,6 +30,7 @@ import (
 	"arx/internal/inventory"
 	"arx/internal/parts"
 	"arx/internal/records"
+	"arx/internal/reports"
 	"arx/internal/urlutil"
 )
 
@@ -688,6 +689,42 @@ func (f bomForm) resolve(ctx context.Context, svc *parts.Service) (problem strin
 	return problem, nil
 }
 
+// positiveQty is whether q is above zero as stored: bom.qty has 5 decimal places.
+func positiveQty(q decimal.Decimal) bool { return q.Round(5).IsPositive() }
+
+// check compares the resolved form with the saved lines. problem names the added and changed lines
+// without a quantity above zero, "" when there are none; a line left as it was saved isn't checked.
+// relinked is whether a line was added or a component changed, so the save could make a BOM loop.
+func (f bomForm) check(saved []parts.BOMEdge) (problem string, relinked bool) {
+	var bad []string
+	relinked = len(f.Added) > 0
+	for _, e := range saved {
+		row, ok := f.Changed[strconv.Itoa(e.ID)]
+		if !ok {
+			continue
+		}
+		line := row.line()
+		relinked = relinked || line.ComponentPartID != e.ComponentPartID
+		qty, err := parseDecimal(row.Qty)
+		if err == nil && qty.Equal(e.Qty) && line.LineNumber == e.LineNumber && line.ComponentPartID == e.ComponentPartID {
+			continue
+		}
+		if err != nil || !positiveQty(qty) {
+			bad = append(bad, row.PartPN)
+		}
+	}
+	for _, row := range f.Added {
+		if qty, err := parseDecimal(row.Qty); err != nil || !positiveQty(qty) {
+			bad = append(bad, row.PartPN)
+		}
+	}
+	if len(bad) > 0 {
+		slices.Sort(bad)
+		problem = "Enter a quantity above zero for: " + strings.Join(slices.Compact(bad), ", ") + ". The BOM was not saved."
+	}
+	return problem, relinked
+}
+
 // addedKeys is the new rows' form indexes in the order the rows were added.
 func (f bomForm) addedKeys() []string {
 	return slices.SortedFunc(maps.Keys(f.Added), func(a, b string) int {
@@ -827,16 +864,40 @@ func (h *Handler) PartBOMSave(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, h.userErr("Error looking up part numbers", err))
 		return
 	}
+	relinked := false
+	if problem == "" {
+		saved, err := h.parts().ListBOMEdges(r.Context(), p.ID)
+		if err != nil {
+			h.renderError(w, r, h.userErr("Error retrieving BOM", err))
+			return
+		}
+		problem, relinked = f.check(saved)
+	}
 	if problem != "" {
 		h.renderBOMEdit(w, r, f, problem)
 		return
 	}
 
+	var loop []reports.BOMLoopPart // set when the save is rolled back because of it
 	edit, err := f.edit()
 	if err == nil {
 		err = h.inTx(r.Context(), func(tx *txLogger) error {
-			return stepErr(parts.New(tx).SaveBOM(r.Context(), p.ID, edit))
+			if err := parts.New(tx).SaveBOM(r.Context(), p.ID, edit); err != nil || !relinked {
+				return stepErr(err)
+			}
+			var err error
+			if loop, err = reports.New(tx).BOMLoopThrough(r.Context(), p.ID); err != nil {
+				return serverErr("Error checking for a BOM loop", err)
+			}
+			if loop != nil {
+				return errors.New("BOM loop")
+			}
+			return nil
 		})
+	}
+	if loop != nil {
+		h.renderBOMEdit(w, r, f, "This would put "+p.PartNumber+" inside its own BOM: "+loopPath(loop)+". The BOM was not saved.")
+		return
 	}
 	if err != nil {
 		h.failPage(w, r, err, "Error saving BOM")
@@ -971,8 +1032,8 @@ func (h *Handler) PartBOMPastePreview(w http.ResponseWriter, r *http.Request) {
 		case pnid == 0:
 			row.Status, row.RowClass, row.StatusLabel = "error", "table-danger", "Error"
 			hasError = true
-		case !line.QtyOK:
-			row.Status, row.RowClass, row.StatusLabel = "error", "table-danger", "Error"
+		case !line.QtyOK || !positiveQty(line.Qty):
+			row.Status, row.RowClass, row.StatusLabel = "error", "table-danger", "Quantity must be above zero"
 			hasError = true
 		default:
 			row.PartNumber = ref.PartNumber

@@ -4,109 +4,37 @@ import (
 	"context"
 	"net/http"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 
-	"arx/internal/db"
 	"arx/internal/docfiles"
 	"arx/internal/reports"
 	"arx/internal/urlutil"
 )
 
-// utility is one read-only diagnostic on the Settings → Utilities page. run returns the
-// offending rows; none means the check passed.
-type utility struct {
-	Key   string // last segment of its URL, /settings/utilities/{key}
-	Title string
-	Desc  string
-	run   func(context.Context) ([]utilRow, error)
-}
-
-// utilRow is one flagged item: a clickable label and a human-readable problem.
-type utilRow struct {
-	Label  string // primary identifier (part number, PO number, company name)
-	Detail string // what's wrong
-	URL    string // link to the owning record's detail page ("" = no link)
-}
-
-// utilities lists the diagnostics in page order.
-func (h *Handler) utilities() []utility {
-	return []utility{
-		{"category-issues", "Part category issues",
-			"Active parts that don't fit their category: they have data for a setting the category has off, have no BOM although the category is built from one, or have no category. Stock received on a PO is not counted.",
-			h.checkCategoryIssues},
+// utilities lists the Settings → Utilities checks in page order.
+func (h *Handler) utilities() []dataCheck {
+	headers := []string{"Item", "Problem"}
+	return append([]dataCheck{
 		{"dead-links", "Dead attachment file links",
 			"Active attachments whose LOCAL: file or folder no longer exists on disk. External http(s) links are not checked.",
-			h.checkDeadLinks},
+			headers,
+			labelProblem(h.checkDeadLinks)},
 		{"deleted-primary", "Preferred attachment points at a deleted attachment",
 			"Parts or companies whose preferred attachment references an attachment that has been soft-deleted (is_active = 0).",
-			h.checkSoftDeletedAttachmentPointers},
-	}
+			headers,
+			labelProblem(h.checkSoftDeletedAttachmentPointers)},
+	}, h.recordChecks()...)
 }
 
-// UtilitiesReport lists the utilities (GET /settings/utilities). It runs none of them: each
-// has a Run button that loads its results from UtilityRun (#677).
-func (h *Handler) UtilitiesReport(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "settings/utilities.html", map[string]any{
-		"ActiveTab": "settings",
-		"Utilities": h.utilities(),
-	})
+// UtilitiesRedirect sends the old Utilities page to its Settings tab (GET /settings/utilities).
+func (h *Handler) UtilitiesRedirect(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/settings#utilities", http.StatusSeeOther)
 }
 
-// UtilityRun runs one utility and returns its results as an HTML fragment for the Utilities
-// page (GET /settings/utilities/{key}).
+// UtilityRun runs one Utilities check (GET /settings/utilities/{key}).
 func (h *Handler) UtilityRun(w http.ResponseWriter, r *http.Request) {
-	utils := h.utilities()
-	i := slices.IndexFunc(utils, func(u utility) bool { return u.Key == r.PathValue("key") })
-	if i < 0 {
-		http.NotFound(w, r)
-		return
-	}
-	rows, err := utils[i].run(r.Context())
-	if err != nil {
-		http.Error(w, h.userErr("Could not run this utility", err), http.StatusInternalServerError)
-		return
-	}
-	h.renderFragment(w, "layout:settings/utilities.html", "utility_results", rows)
-}
-
-// checkCategoryIssues flags active parts that don't fit their category (#677).
-func (h *Handler) checkCategoryIssues(ctx context.Context) ([]utilRow, error) {
-	issues, err := h.reports().PartCategoryIssues(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return db.MapRows(issues, func(p reports.PartCategoryIssue) utilRow {
-		return utilRow{Label: p.PartNumber, Detail: categoryProblem(p), URL: "/part/" + strconv.Itoa(p.ID)}
-	}), nil
-}
-
-// categoryProblem says everything about the part that doesn't fit its category.
-func categoryProblem(p reports.PartCategoryIssue) string {
-	if p.Category == "" {
-		return "No category set"
-	}
-	var problems, has []string
-	if p.MissingBom {
-		problems = append(problems, p.Category+" parts are built from a BOM, but this one has no BOM lines")
-	}
-	// add notes data the part has for a setting that is off, under the setting's name in Settings.
-	add := func(setting string, n int, noun string) {
-		if n > 0 {
-			has = append(has, setting+" ("+plural(n, noun)+")")
-		}
-	}
-	add("BOM", p.BomLines, "line")
-	add("Orders", p.PoLines, "PO line")
-	add("Pricing", p.Prices, "active price")
-	add("Mfg Parts", p.MfgParts, "part number")
-	add("Suppliers", p.Suppliers, "supplier part")
-	add("Inventory", p.StockMoves, "stock movement")
-	if len(has) > 0 {
-		problems = append(problems, p.Category+" has these settings off, but the part has data for them: "+strings.Join(has, ", "))
-	}
-	return strings.Join(problems, "; ")
+	h.serveCheck(w, r, "settings/settings.html", h.utilities())
 }
 
 // deadLocalTarget reports whether a LOCAL: attachment link points at a file or

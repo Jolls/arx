@@ -66,9 +66,9 @@ func buildRouter(h *Handler) (http.Handler, []registeredRoute) {
 	// Data backup: a full export of every table (#106)
 	admin.get("/settings/backup", h.SettingsBackup)
 
-	// Data diagnostics (Settings → Utilities): row counts and data-quality stats
-	// across every table (#106), each run on its own (#677)
-	admin.get("/settings/utilities", h.UtilitiesReport)
+	// Data diagnostics (Settings → Utilities tab): data-integrity checks across
+	// every table (#106), each run on its own (#677)
+	admin.get("/settings/utilities", h.UtilitiesRedirect)
 	admin.get("/settings/utilities/{key}", h.UtilityRun)
 
 	// Admin-only routes, JSON 403 for non-admins: the Settings page parses every
@@ -123,9 +123,8 @@ func buildRouter(h *Handler) (http.Handler, []registeredRoute) {
 	authed.get("/reports/cycle-time", h.ReportsCycleTime)
 	authed.get("/reports/cycle-time/export.csv", h.ReportsCycleTimeExportCSV)
 	authed.get("/reports/data-quality", h.ReportsDataQuality)
-	authed.get("/reports/data-quality/export-no-attachments.csv", h.ReportsDataQualityNoAttachmentsExportCSV)
-	authed.get("/reports/data-quality/export-missing-supplier.csv", h.ReportsDataQualityMissingSupplierExportCSV)
-	authed.get("/reports/data-quality/export-stale-rollup.csv", h.ReportsDataQualityStaleRollupExportCSV)
+	authed.get("/reports/data-quality/{key}", h.ReportsDataQualityCheck)
+	authed.get("/reports/data-quality/{key}/export", h.ReportsDataQualityExportCSV)
 
 	// Reports dashboard lazy-loaded cards (issue #435).
 	authed.get("/api/reports/dashboard/top-failures", h.ReportsDashboardTopFailures)

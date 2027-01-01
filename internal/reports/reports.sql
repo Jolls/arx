@@ -163,23 +163,10 @@ END;
 -- ── Data-quality gaps ──────────────────────────────────────────────────────────
 
 -- name: ListPartsNoAttachments :many
-SELECT part_number, description, COALESCE(category, '') AS category
+SELECT p.id, part_number, description, COALESCE(category, '') AS category
 FROM part p
 WHERE is_active = TRUE AND category IN ('BUY','FAB','ASM','MFG','DWG','FIXT')
   AND NOT EXISTS (SELECT 1 FROM part_attachment f WHERE f.part_id = p.id AND f.is_active)
-ORDER BY part_number ASC;
-
--- name: ListPartsMissingDefaultSupplier :many
-SELECT part_number, description, COALESCE(category, '') AS category
-FROM part
-WHERE is_active = TRUE AND category IN ('BUY','FAB') AND default_supplier_id IS NULL
-ORDER BY part_number ASC;
-
--- name: ListPartsStaleRollup :many
--- Never rolled up: NULL-only, no age threshold.
-SELECT part_number, description, COALESCE(category, '') AS category
-FROM part
-WHERE is_active = TRUE AND (last_rollup_cost IS NULL OR last_rollup_at IS NULL)
 ORDER BY part_number ASC;
 
 -- name: ListActiveFormOptions :many

@@ -2,102 +2,25 @@
 <div class="content">
     {{template "reports_detail_tabs" .}}
 
-    <div class="row row-cols-1 g-3">
-        <div class="col">
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <a class="text-decoration-none text-body" data-bs-toggle="collapse" href="#dq-no-attachments" role="button" aria-expanded="true" aria-controls="dq-no-attachments">
-                        <i class="bi bi-chevron-down"></i> Parts Missing Attachments
-                    </a>
-                    <a href="/reports/data-quality/export-no-attachments.csv" class="btn btn-sm btn-outline-secondary"><i class="bi bi-download"></i> Export CSV</a>
-                </div>
-                <div class="collapse show" id="dq-no-attachments">
-                    <div class="card-body">
-                        {{if .NoAttachments}}
-                        <div class="table-responsive-sm">
-                        <table class="table table-sm table-hover mb-0">
-                            <thead><tr><th>Part Number</th><th>Description</th><th>Category</th></tr></thead>
-                            <tbody>
-                                {{range .NoAttachments}}
-                                <tr>
-                                    <td>{{.PartNumber}}</td>
-                                    <td>{{.Description}}</td>
-                                    <td>{{.Category}}</td>
-                                </tr>
-                                {{end}}
-                            </tbody>
-                        </table>
-                        </div>
-                        {{else}}
-                        <p class="text-muted mb-0">No gaps found.</p>
-                        {{end}}
-                    </div>
-                </div>
-            </div>
+    {{range .Groups}}
+    <h2 class="h5 mt-3">{{.Title}}</h2>
+    {{range .Checks}}
+    <div class="card mb-3" data-check="/reports/data-quality/{{.Key}}">
+        <div class="card-header d-flex justify-content-between align-items-center gap-2">
+            <button type="button" class="btn btn-link text-decoration-none text-body text-start p-0 collapsed" data-bs-toggle="collapse" data-bs-target="#dq-{{.Key}}" aria-expanded="false" aria-controls="dq-{{.Key}}">
+                <i class="bi bi-chevron-down"></i> {{.Title}}
+                <span class="badge text-bg-secondary ms-1" data-check-badge>&hellip;</span>
+            </button>
+            <a href="/reports/data-quality/{{.Key}}/export" class="btn btn-sm btn-outline-secondary text-nowrap" aria-label="Export CSV: {{.Title}}"><i class="bi bi-download"></i> Export CSV</a>
         </div>
-        <div class="col">
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <a class="text-decoration-none text-body" data-bs-toggle="collapse" href="#dq-missing-supplier" role="button" aria-expanded="true" aria-controls="dq-missing-supplier">
-                        <i class="bi bi-chevron-down"></i> BUY and FAB Parts Missing Default Supplier
-                    </a>
-                    <a href="/reports/data-quality/export-missing-supplier.csv" class="btn btn-sm btn-outline-secondary"><i class="bi bi-download"></i> Export CSV</a>
-                </div>
-                <div class="collapse show" id="dq-missing-supplier">
-                    <div class="card-body">
-                        {{if .MissingDefaultSupplier}}
-                        <div class="table-responsive-sm">
-                        <table class="table table-sm table-hover mb-0">
-                            <thead><tr><th>Part Number</th><th>Description</th></tr></thead>
-                            <tbody>
-                                {{range .MissingDefaultSupplier}}
-                                <tr>
-                                    <td>{{.PartNumber}}</td>
-                                    <td>{{.Description}}</td>
-                                </tr>
-                                {{end}}
-                            </tbody>
-                        </table>
-                        </div>
-                        {{else}}
-                        <p class="text-muted mb-0">No gaps found.</p>
-                        {{end}}
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col">
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <a class="text-decoration-none text-body" data-bs-toggle="collapse" href="#dq-stale-rollup" role="button" aria-expanded="true" aria-controls="dq-stale-rollup">
-                        <i class="bi bi-chevron-down"></i> Parts with No/Stale Cost Rollup
-                    </a>
-                    <a href="/reports/data-quality/export-stale-rollup.csv" class="btn btn-sm btn-outline-secondary"><i class="bi bi-download"></i> Export CSV</a>
-                </div>
-                <div class="collapse show" id="dq-stale-rollup">
-                    <div class="card-body">
-                        {{if .StaleRollup}}
-                        <div class="table-responsive-sm">
-                        <table class="table table-sm table-hover mb-0">
-                            <thead><tr><th>Part Number</th><th>Description</th><th>Category</th></tr></thead>
-                            <tbody>
-                                {{range .StaleRollup}}
-                                <tr>
-                                    <td>{{.PartNumber}}</td>
-                                    <td>{{.Description}}</td>
-                                    <td>{{.Category}}</td>
-                                </tr>
-                                {{end}}
-                            </tbody>
-                        </table>
-                        </div>
-                        {{else}}
-                        <p class="text-muted mb-0">No gaps found.</p>
-                        {{end}}
-                    </div>
-                </div>
+        <div class="collapse" id="dq-{{.Key}}">
+            <div class="card-body">
+                <p class="text-muted small mb-0">{{.Desc}}</p>
+                <div data-check-results><p class="text-muted small mt-3 mb-0">Loading&hellip;</p></div>
             </div>
         </div>
     </div>
+    {{end}}
+    {{end}}
 </div>
 {{end}}

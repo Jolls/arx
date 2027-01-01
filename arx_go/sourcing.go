@@ -15,6 +15,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"arx/internal/db"
 	"arx/internal/digikey"
 	"arx/internal/docfiles"
 	"arx/internal/parts"
@@ -98,6 +99,7 @@ func (h *Handler) renderSourcing(w http.ResponseWriter, r *http.Request, opts so
 	}
 	maps.Copy(data, map[string]any{
 		"Links":             links,
+		"LinkWarningData":   linkWarningData(links),
 		"EditingLink":       opts.Editing,
 		"AddDraft":          opts.Draft,
 		"PricesBySupplier":  pricesBySupplier,
@@ -108,6 +110,19 @@ func (h *Handler) renderSourcing(w http.ResponseWriter, r *http.Request, opts so
 		"Error":             opts.Err,
 	})
 	h.render(w, r, "parts/part_sourcing.html", data)
+}
+
+// warningLink is what supplier_link_warning.js needs of a link.
+type warningLink struct {
+	ID         int    `json:"id"`
+	SupplierID int    `json:"supplierId"`
+	SupplierPN string `json:"supplierPn"`
+}
+
+func linkWarningData(links []parts.SupplierPart) []warningLink {
+	return db.MapRows(links, func(l parts.SupplierPart) warningLink {
+		return warningLink{l.ID, l.SupplierID, l.SupplierPN}
+	})
 }
 
 // ── SupplierPartCreate — POST /part/{id}/suppliers ───────────────────────────

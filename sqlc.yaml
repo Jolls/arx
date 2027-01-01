@@ -46,6 +46,9 @@ sql:
       - internal/purchasing/purchasing.sql
       - internal/inventory/inventory.sql
       - internal/reports/reports.sql
+      - internal/reports/supplier_checks.sql
+      - internal/reports/bom_checks.sql
+      - internal/reports/stock_checks.sql
       - internal/appconfig/appconfig.sql
       - internal/auth/auth.sql
       - internal/settings/settings.sql

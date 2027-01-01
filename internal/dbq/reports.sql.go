@@ -297,45 +297,9 @@ func (q *Queries) ListPartCategoryIssues(ctx context.Context) ([]ListPartCategor
 	return items, nil
 }
 
-const listPartsMissingDefaultSupplier = `-- name: ListPartsMissingDefaultSupplier :many
-SELECT part_number, description, COALESCE(category, '') AS category
-FROM part
-WHERE is_active = TRUE AND category IN ('BUY','FAB') AND default_supplier_id IS NULL
-ORDER BY part_number ASC
-`
-
-type ListPartsMissingDefaultSupplierRow struct {
-	PartNumber  string
-	Description string
-	Category    string
-}
-
-func (q *Queries) ListPartsMissingDefaultSupplier(ctx context.Context) ([]ListPartsMissingDefaultSupplierRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPartsMissingDefaultSupplier)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPartsMissingDefaultSupplierRow
-	for rows.Next() {
-		var i ListPartsMissingDefaultSupplierRow
-		if err := rows.Scan(&i.PartNumber, &i.Description, &i.Category); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPartsNoAttachments = `-- name: ListPartsNoAttachments :many
 
-SELECT part_number, description, COALESCE(category, '') AS category
+SELECT p.id, part_number, description, COALESCE(category, '') AS category
 FROM part p
 WHERE is_active = TRUE AND category IN ('BUY','FAB','ASM','MFG','DWG','FIXT')
   AND NOT EXISTS (SELECT 1 FROM part_attachment f WHERE f.part_id = p.id AND f.is_active)
@@ -343,6 +307,7 @@ ORDER BY part_number ASC
 `
 
 type ListPartsNoAttachmentsRow struct {
+	ID          int
 	PartNumber  string
 	Description string
 	Category    string
@@ -358,44 +323,12 @@ func (q *Queries) ListPartsNoAttachments(ctx context.Context) ([]ListPartsNoAtta
 	var items []ListPartsNoAttachmentsRow
 	for rows.Next() {
 		var i ListPartsNoAttachmentsRow
-		if err := rows.Scan(&i.PartNumber, &i.Description, &i.Category); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPartsStaleRollup = `-- name: ListPartsStaleRollup :many
-SELECT part_number, description, COALESCE(category, '') AS category
-FROM part
-WHERE is_active = TRUE AND (last_rollup_cost IS NULL OR last_rollup_at IS NULL)
-ORDER BY part_number ASC
-`
-
-type ListPartsStaleRollupRow struct {
-	PartNumber  string
-	Description string
-	Category    string
-}
-
-// Never rolled up: NULL-only, no age threshold.
-func (q *Queries) ListPartsStaleRollup(ctx context.Context) ([]ListPartsStaleRollupRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPartsStaleRollup)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPartsStaleRollupRow
-	for rows.Next() {
-		var i ListPartsStaleRollupRow
-		if err := rows.Scan(&i.PartNumber, &i.Description, &i.Category); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.PartNumber,
+			&i.Description,
+			&i.Category,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

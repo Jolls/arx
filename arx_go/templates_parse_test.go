@@ -407,12 +407,9 @@ func TestReportsDashboardCardsRender(t *testing.T) {
 }
 
 // TestReportsPagesRender executes the report pages that take reports-domain rows: the three
-// date-range pages (spend, on-time, cycle time), the data-quality gaps and the two form pickers.
+// date-range pages (spend, on-time, cycle time), Data Quality and the two form pickers.
 func TestReportsPagesRender(t *testing.T) {
 	rng := reportDateRange{Preset: "custom", FromStr: "2026-05-01", ToStr: "2026-05-31"}
-	dq := func(pn string) []reports.DataQualityPart {
-		return []reports.DataQualityPart{{PartNumber: pn, Description: pn + " desc", Category: "BUY"}}
-	}
 	forms := []reports.FormOption{{ID: 6001, PartNumber: "FORM-1001", Description: "Burn-in"}}
 	cases := []struct {
 		page string
@@ -430,8 +427,8 @@ func TestReportsPagesRender(t *testing.T) {
 			"Rows": []reports.CycleStage{{Stage: "draft", PoCount: 2, AvgDays: 3}}},
 			[]string{"draft", `<td class="text-end">2</td>`, "3.0"}},
 		{"data_quality.html", map[string]any{"ActiveDetailTab": "data-quality",
-			"NoAttachments": dq("NOATT-1"), "MissingDefaultSupplier": dq("NOSUP-1"), "StaleRollup": dq("STALE-1")},
-			[]string{"NOATT-1 desc", "NOSUP-1", "STALE-1 desc", "BUY and FAB Parts Missing Default Supplier"}},
+			"Groups": []checkGroup{{Title: "Parts", Checks: []dataCheck{{Key: "a-check", Title: "A check", Desc: "What it finds."}}}}},
+			[]string{">Parts</h", "A check", "What it finds.", `data-check="/reports/data-quality/a-check"`}},
 		{"yield_picker.html", map[string]any{"ActiveDetailTab": "yield", "Forms": forms},
 			[]string{`href="/forms/6001/yield"`, "FORM-1001", "Burn-in"}},
 		{"failure_modes_picker.html", map[string]any{"ActiveDetailTab": "failure-modes", "Forms": forms},
