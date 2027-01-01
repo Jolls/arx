@@ -129,8 +129,8 @@ func newRFQBOM(t *testing.T, h *Handler) *rfqBOM {
 	return f
 }
 
-// part adds a part with no stock; supplierID is nil or a company id.
-func (f *rfqBOM) part(label, category string, supplierID any) (int, string) {
+// part adds a part with no stock; category is nil or a code, supplierID nil or a company id.
+func (f *rfqBOM) part(label string, category, supplierID any) (int, string) {
 	f.t.Helper()
 	partNumber := smokeUniq("ITEST-RFQ-" + label)
 	id := seedPartRow(f.t, f.h, context.Background(), partSeed{partNumber,
@@ -818,6 +818,56 @@ func TestIntegration_PartCreateRFQs_Covered(t *testing.T) {
 	if strings.Contains(body, "Not listed") {
 		t.Error("note shown although inventory is ignored")
 	}
+}
+
+// TestIntegration_PartCreateRFQs_NotStocked (#700): receiving records stock for a part whose
+// category has Inventory off, but builds never use it, so the plan ignores it. A part with no
+// category counts as stocked.
+func TestIntegration_PartCreateRFQs_NotStocked(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	f := newRFQBOM(t, h)
+	root, _ := f.part("ROOT", "ASM", nil)
+	svc, svcPN := f.part("SVC", "SVC", 1001)
+	sub, _ := f.part("SUB", "DWG", nil)
+	a, _ := f.part("A", "BUY", 1001)
+	plain, plainPN := f.part("PLAIN", nil, nil)
+	b, _ := f.part("B", "BUY", 1001)
+	f.link(root, svc, sub, plain)
+	f.link(sub, a)
+	f.link(plain, b)
+	f.stock(svc, 0, 7)
+	f.stock(sub, 50, nil)
+	f.stock(plain, 50, nil)
+
+	poID, number, cl := seedThrowawayPO(t, h, ctx)
+	defer cl()
+	lineID := seedPOLine(t, h, ctx, poID, svc, svcPN, 10, 2.50)
+	setPOStatus(t, h, ctx, poID, "sent", "approved")
+	defer smokeExec(ctx, h, `DELETE FROM inventory_transaction WHERE po_line_id=$1`, lineID)
+	assert302(t, "receive", poReceive(h, number, url.Values{fmt.Sprintf("recv[%d]", lineID): {"10"}}))
+	if got := rfqStr(t, h, `SELECT trim_scale(stock_on_hand::numeric)::text FROM part WHERE id=$1`, svc); got != "10" {
+		t.Fatalf("stock after receiving = %q, want 10", got)
+	}
+
+	for _, query := range []string{"n=4", "n=4&topup=1", "n=4&exclude=0"} {
+		body := getRFQs(t, h, root, query)
+		if gotSVC, gotA := previewQty(body, svc), previewQty(body, a); gotSVC != "4" || gotA != "4" {
+			t.Errorf("%s: qty SVC %q, A (below DWG) %q; want 4, 4", query, gotSVC, gotA)
+		}
+		if strings.Contains(body, ">Covered by stock<") {
+			t.Errorf("%s: says covered by stock", query)
+		}
+		// Need, On Hand, Reorder Point
+		if !regexp.MustCompile(svcPN + `</a></td>\s*<td></td>\s*<td class="text-end">4</td>\s*<td class="text-end"></td>\s*<td class="text-end"></td>`).MatchString(body) {
+			t.Errorf("%s: SVC row shows an On Hand quantity or a reorder point", query)
+		}
+	}
+	body := getRFQs(t, h, root, "n=4")
+	if got := previewQty(body, b); got != "" {
+		t.Errorf("B (below a stocked part with no category) has qty %q, want it left out", got)
+	}
+	requireContains(t, "preview", body, fmt.Sprintf(`Not listed, covered by stock: <a href="/part/%d">%s</a></p>`, plain, plainPN))
 }
 
 // TestIntegration_PartCreateRFQs_AssignControls (#667): a BOM whose parts all lack a preferred

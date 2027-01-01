@@ -146,7 +146,7 @@
     <td><a href="/part/{{.Line.Part.ID}}">{{.Line.Part.PartNumber}}</a></td>
     <td>{{.Line.Part.Description}}</td>
     <td class="text-end">{{printf "%.5g" .Line.Need}}</td>
-    <td class="text-end">{{printf "%.5g" .Line.Part.Stock}}</td>
+    <td class="text-end">{{if not .Line.Part.NotStocked}}{{printf "%.5g" .Line.Part.Stock}}{{end}}</td>
     <td class="text-end">{{if .Line.Part.ReorderMin}}{{printf "%.5g" (deref .Line.Part.ReorderMin)}}{{end}}</td>
     <td>
         <input type="hidden" name="pid" value="{{.Line.Part.ID}}">

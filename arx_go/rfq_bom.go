@@ -33,6 +33,7 @@ type rfqPart struct {
 	SupplierName string
 	MinIncrement *decimal.Decimal // the preferred supplier's Min Order Qty
 	HasBOM       bool
+	NotStocked   bool // the category has Inventory off: Stock is 0 and ReorderMin nil (#700)
 }
 
 // rfqOptions are the Create RFQs checkboxes (#687).
@@ -190,7 +191,8 @@ func (h *Handler) isPurchasedCategory(code string) bool {
 }
 
 // loadRFQGraph loads the BOM edges below root and the part data of every
-// component. Purchased parts are leaves: their own BOMs are never followed.
+// component. Purchased parts are leaves: their own BOMs are never followed. Receiving records stock
+// whatever the category, but builds don't use it with Inventory off, so here it is dropped (#700).
 func (h *Handler) loadRFQGraph(ctx context.Context, root int) (map[int][]bomEdge, map[int]rfqPart, error) {
 	comps, err := h.parts().ListBOMGraph(ctx, root)
 	if err != nil {
@@ -198,9 +200,13 @@ func (h *Handler) loadRFQGraph(ctx context.Context, root int) (map[int][]bomEdge
 	}
 	byID := map[int]rfqPart{}
 	for _, c := range comps {
-		byID[c.ID] = rfqPart{ID: c.ID, PartNumber: c.PartNumber, Description: c.Description, Revision: c.Revision,
+		p := rfqPart{ID: c.ID, PartNumber: c.PartNumber, Description: c.Description, Revision: c.Revision,
 			Category: c.Category, Stock: c.Stock, ReorderMin: c.ReorderMin, SupplierID: c.SupplierID,
 			SupplierName: c.SupplierName, MinIncrement: c.MinIncrement, HasBOM: c.HasBOM}
+		if !parts.TabsForCategory(h.st().partCategories, c.Category).Inventory {
+			p.NotStocked, p.Stock, p.ReorderMin = true, decimal.Zero, nil
+		}
+		byID[c.ID] = p
 	}
 	edges := map[int][]bomEdge{}
 	for _, c := range comps {
