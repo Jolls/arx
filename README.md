@@ -88,6 +88,7 @@ flowchart LR
 
 - **Blue** is built from its own BOM. **Green** is bought, so Create RFQs can order it. **Grey** is neither.
 - **Finished tooling** is a tool or fixture that is used to make or test parts but does not go into them. The parts that a fixture is built from follow the "Goes into something we build" path.
+- **MFG parts** have a BOM but are Purchased: Create RFQs orders the part itself, not the parts on its BOM. For something you build in-house from parts you order, use ASM.
 - **Welded, glued or bonded** parts are MFG when joining has made them one piece. If the whole can be taken apart again without damage, it is ASM, even with a few glued joints.
 - To list a tool on the BOM of a part it helps make, give it a quantity of 0. It then shows on the BOM but is not ordered or added to the cost.
 
@@ -102,7 +103,7 @@ These are the default settings. They can be changed, and categories added, in Se
 | `DWG` | Drawing |  |  |  |  |  |  |  |
 | `DOC` | Document |  |  |  |  |  |  |  |
 | `FORM` | Test Form |  | ✓ |  |  |  |  |  |
-| `MFG` | Manufactured |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `MFG` | Manufactured | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `OPS` | Operation / Labor |  |  |  |  |  |  |  |
 | `RAW` | Raw Material | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `SVC` | Service | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |

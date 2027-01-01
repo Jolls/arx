@@ -45,7 +45,7 @@ func TestIntegration_PartCategoryCatFixtMigration(t *testing.T) {
 		return queryAll[string](t, s.db, "SELECT code FROM part_category ORDER BY sort_order, code")
 	}
 
-	t.Run("built-in categories end up equal to DefaultCategories", func(t *testing.T) {
+	t.Run("built-in categories end up equal to DefaultCategories, except MFG not Purchased", func(t *testing.T) {
 		s := migrated(t, builtInsPre671, "SELECT 1")
 		check := func(when string) {
 			rows, err := s.db.Query(`SELECT code, label, description, is_purchased, is_bom_visible, is_orders_visible,
@@ -67,7 +67,13 @@ func TestIntegration_PartCategoryCatFixtMigration(t *testing.T) {
 			if err := rows.Err(); err != nil {
 				t.Fatal(err)
 			}
-			if want := parts.DefaultCategories(); !reflect.DeepEqual(got, want) {
+			want := parts.DefaultCategories()
+			for i := range want {
+				if want[i].Code == "MFG" { // Purchased by default only since #690; migrations leave it off
+					want[i].Purchased = false
+				}
+			}
+			if !reflect.DeepEqual(got, want) {
 				t.Errorf("%s: categories = %+v, want %+v", when, got, want)
 			}
 		}

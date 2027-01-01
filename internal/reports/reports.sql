@@ -212,14 +212,14 @@ FROM company c JOIN company_attachment a ON a.supplier_attachment_id = c.primary
 WHERE c.primary_attachment_id > 0 AND a.is_active = FALSE;
 
 -- name: ListPartCategoryIssues :many
--- Active parts that don't fit their category (#677): no category, a built category with no BOM, or
+-- Active parts that don't fit their category (#677): no category, no BOM although the category has one, or
 -- data for a setting the category has off (each count is 0 when the setting is on). PO receipts
 -- don't count as stock moves: receiving any PO line posts one, stocked category or not. FORM parts
 -- need no BOM.
 SELECT id, part_number, category, missing_bom, bom_lines, po_lines, prices, mfg_parts, suppliers, stock_moves
 FROM (
   SELECT p.id, p.part_number, COALESCE(p.category, '') AS category,
-    COALESCE(c.is_bom_visible AND NOT c.is_purchased AND c.code <> 'FORM'
+    COALESCE(c.is_bom_visible AND c.code <> 'FORM'
       AND NOT EXISTS (SELECT 1 FROM bom b WHERE b.parent_part_id = p.id), FALSE)::boolean AS missing_bom,
     (CASE WHEN NOT c.is_bom_visible THEN (SELECT COUNT(*) FROM bom b WHERE b.parent_part_id = p.id) ELSE 0 END)::int AS bom_lines,
     (CASE WHEN NOT c.is_orders_visible THEN (SELECT COUNT(*) FROM po_line l WHERE l.part_id = p.id) ELSE 0 END)::int AS po_lines,

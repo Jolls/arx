@@ -50,7 +50,7 @@ func TestIntegration_BuildRFQPlan_Graph(t *testing.T) {
 
 	root, _ := seed("ROOT", "ASM", "root", "A", nil, nil, 0)
 	b1, b1PN := seed("B1", "BUY", "bought one", "B", 5.0, 1001, 1)
-	sub, _ := seed("SUB", "MFG", "sub", "A", nil, nil, 1)
+	sub, _ := seed("SUB", "ASM", "sub", "A", nil, nil, 1)
 	c, cPN := seed("C", "RAW", "", "", nil, nil, 0)
 	u, _ := seed("U", nil, "uncategorized", "A", nil, nil, 0)
 	p, _ := seed("P", "BUY", "bought with bom", "A", nil, 1001, 100)
@@ -527,7 +527,7 @@ func TestIntegration_PartCreateRFQs_IgnoreStock(t *testing.T) {
 	f := newRFQBOM(t, h)
 	root, _ := f.part("ROOT", "ASM", nil)
 	stocked, _ := f.part("STOCKED", "BUY", 1001)
-	sub, _ := f.part("SUB", "MFG", nil)
+	sub, _ := f.part("SUB", "ASM", nil)
 	child, _ := f.part("CHILD", "BUY", 1001)
 	tool, _ := f.part("TOOL", "BUY", 1001)
 	f.link(root, stocked, sub, tool)

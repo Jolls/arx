@@ -54,7 +54,7 @@ func DefaultCategories() []Category {
 		{"DWG", "Drawing", "Drawing tracked under its own part number, such as a wiring diagram. Not bought or stocked.", false, CategoryTabs{}},
 		{"DOC", "Document", "Document or digital file, such as a procedure, specification or firmware, tracked under its own part number. Not bought or stocked.", false, CategoryTabs{}},
 		{"FORM", "Test Form", "Test or inspection form used to create test records.", false, CategoryTabs{BOM: true}},
-		{"MFG", "Manufactured", "Part made, modified or permanently joined (welded, glued) from our own material or parts, which are on its BOM. Includes work a vendor does on what we supply.", false, built},
+		{"MFG", "Manufactured", "Part made, modified or permanently joined (welded, glued) from our own material or parts, which are on its BOM. Includes work a vendor does on what we supply.", true, built},
 		{"OPS", "Operation / Labor", "Labor or a process step added to a BOM so its cost is included. The part's cost is the hourly rate.", false, CategoryTabs{}},
 		{"RAW", "Raw Material", "Material bought in bulk, such as sheet, bar or wire, and used to make other parts. Includes supplies such as glue and solder.", true, proc},
 		{"SVC", "Service", "Outside work bought from a vendor, such as plating or calibration. Not stocked.", true, svc},
