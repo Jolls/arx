@@ -46,11 +46,11 @@ func TestLoadPartCategories_NoDatabaseUsesDefaults(t *testing.T) {
 	}
 }
 
-// Create RFQs orders FAB parts themselves, like BUY, but not MFG (#671).
+// Create RFQs orders FAB (#671) and MFG (#690) parts themselves, like BUY, but not ASM.
 func TestFABIsPurchased(t *testing.T) {
 	h := New(nil, &arxbase.Config{}, templatesFS, nil)
 	h.loadPartCategories(context.Background())
-	for code, want := range map[string]bool{"BUY": true, "FAB": true, "MFG": false} {
+	for code, want := range map[string]bool{"BUY": true, "FAB": true, "MFG": true, "ASM": false} {
 		if got := h.isPurchasedCategory(code); got != want {
 			t.Errorf("isPurchasedCategory(%s) = %v, want %v", code, got, want)
 		}
