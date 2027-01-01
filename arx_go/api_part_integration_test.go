@@ -148,7 +148,7 @@ func TestIntegration_APIPartSearch_Limit(t *testing.T) {
 	}
 }
 
-// APISupplierPN takes the lowest-preference supplier_part row for the pair and the
+// APISupplierPN takes the pair's first-added supplier_part row, whatever its unused preference (#694), and the
 // smallest-pack active price; min_increment NULL/0 and price_ea NULL are omitted, and a missing
 // link returns only an empty supplier_pn even when a price exists.
 func TestIntegration_APISupplierPN_Cases(t *testing.T) {
@@ -180,7 +180,7 @@ func TestIntegration_APISupplierPN_Cases(t *testing.T) {
 		query string
 		want  map[string]any
 	}{
-		{fmt.Sprintf("part_id=%d&supplier_id=1003", p1), map[string]any{"supplier_pn": "SP-1", "price_ea": 0.5}},
+		{fmt.Sprintf("part_id=%d&supplier_id=1003", p1), map[string]any{"supplier_pn": "SP-2", "min_increment": float64(5), "price_ea": 0.5}},
 		{fmt.Sprintf("part_id=%d&supplier_id=1004", p1), map[string]any{"supplier_pn": "SP-Z"}},
 		{fmt.Sprintf("part_id=%d&supplier_id=1003", p2), map[string]any{"supplier_pn": ""}},
 		{fmt.Sprintf("part_id=%d&supplier_id=1004", p2), map[string]any{"supplier_pn": "", "min_increment": float64(25)}},

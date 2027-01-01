@@ -362,10 +362,10 @@ END $$;
 
     -- supplier_part 4002 buys part 3002 (base unit EA) by the REEL (uom_id 14), exercising
     -- purchase-unit ≠ base-unit conversion plus the min_increment / lead_time fields.
-    INSERT INTO supplier_part (id, supplier_id, part_id, mfg_part_id, uom_id, supplier_pn, supplier_desc, min_increment, lead_time, preference) VALUES
-        (4001, 1001, 3001, NULL, NULL, 'ACME-AL6061',  'Aluminum 6061 bar stock', NULL,  NULL,        1),
-        (4002, 1002, 3002, 4101, 14,   'PMC-M3X8',     'M3x8 SHCS (reel of 1000)', 1000, '2-3 weeks', 1),
-        (4003, 1001, 3003, NULL, NULL, 'ACME-OR2014',  'O-Ring 2-014',            NULL,  NULL,        1);
+    INSERT INTO supplier_part (id, supplier_id, part_id, mfg_part_id, uom_id, supplier_pn, supplier_desc, min_increment, lead_time) VALUES
+        (4001, 1001, 3001, NULL, NULL, 'ACME-AL6061',  'Aluminum 6061 bar stock', NULL,  NULL),
+        (4002, 1002, 3002, 4101, 14,   'PMC-M3X8',     'M3x8 SHCS (reel of 1000)', 1000, '2-3 weeks'),
+        (4003, 1001, 3003, NULL, NULL, 'ACME-OR2014',  'O-Ring 2-014',            NULL,  NULL);
 
     -- Vendor-scoped attachments (#56) — seeded here, after supplier_part/mfg_part, because
     -- they FK to those rows. Part 3002 ends up with all three scopes: 8101 part-level

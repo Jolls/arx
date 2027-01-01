@@ -59,7 +59,7 @@ WHERE is_manufacturer = TRUE AND is_active = TRUE
 ORDER BY name;
 
 -- name: ListSupplierParts :many
-SELECT sp.id, sp.supplier_id, sp.part_id, sp.preference, COALESCE(sp.supplier_pn, '') AS supplier_pn,
+SELECT sp.id, sp.supplier_id, sp.part_id, COALESCE(sp.supplier_pn, '') AS supplier_pn,
        COALESCE(sp.supplier_desc, '') AS supplier_desc, COALESCE(sp.lead_time, '') AS lead_time,
        sp.min_increment, sp.uom_id, c.name AS supplier_name,
        COALESCE(pu.abbreviation, bu.abbreviation, '') AS purchase_unit_abbr,
@@ -71,10 +71,10 @@ LEFT JOIN uom pu ON sp.uom_id   = pu.uom_id
 LEFT JOIN part p ON sp.part_id  = p.id
 LEFT JOIN uom bu ON p.uom_id    = bu.uom_id
 WHERE sp.part_id = $1
-ORDER BY c.name, sp.supplier_pn;
+ORDER BY is_preferred DESC, c.name, sp.id;
 
 -- name: GetSupplierPart :one
-SELECT sp.id, sp.supplier_id, sp.part_id, sp.preference, COALESCE(sp.supplier_pn, '') AS supplier_pn,
+SELECT sp.id, sp.supplier_id, sp.part_id, COALESCE(sp.supplier_pn, '') AS supplier_pn,
        COALESCE(sp.supplier_desc, '') AS supplier_desc, COALESCE(sp.lead_time, '') AS lead_time,
        sp.min_increment, sp.uom_id, c.name AS supplier_name
 FROM supplier_part sp
@@ -82,17 +82,17 @@ JOIN company c ON sp.supplier_id = c.id
 WHERE sp.id = sqlc.arg(id) AND sp.part_id = sqlc.arg(part_id);
 
 -- name: CreateSupplierPart :exec
-INSERT INTO supplier_part (supplier_id, part_id, preference, supplier_pn, supplier_desc, lead_time, min_increment, uom_id)
-VALUES (sqlc.arg(supplier_id), sqlc.arg(part_id), sqlc.narg(preference), sqlc.arg(supplier_pn)::text,
+INSERT INTO supplier_part (supplier_id, part_id, supplier_pn, supplier_desc, lead_time, min_increment, uom_id)
+VALUES (sqlc.arg(supplier_id), sqlc.arg(part_id), sqlc.arg(supplier_pn)::text,
         sqlc.arg(supplier_desc)::text, sqlc.arg(lead_time)::text, sqlc.narg(min_increment), sqlc.narg(uom_id));
 
 -- name: UpdateSupplierPart :exec
--- A link moved off the part's preferred supplier takes the preference along, unless that supplier
+-- A link moved off the part's preferred supplier makes its new supplier the preferred one, unless that supplier
 -- still has another link or an active price for the part.
 WITH old AS (
   SELECT id, part_id, supplier_id FROM supplier_part WHERE supplier_part.id = sqlc.arg(id) AND supplier_part.part_id = sqlc.arg(part_id)
 ), changed AS (
-  UPDATE supplier_part SET supplier_id = sqlc.arg(supplier_id)::int, preference = sqlc.narg(preference),
+  UPDATE supplier_part SET supplier_id = sqlc.arg(supplier_id)::int,
     supplier_pn = sqlc.arg(supplier_pn)::text, supplier_desc = sqlc.arg(supplier_desc)::text,
     lead_time = sqlc.arg(lead_time)::text, min_increment = sqlc.narg(min_increment), uom_id = sqlc.narg(uom_id)
   WHERE supplier_part.id = sqlc.arg(id) AND supplier_part.part_id = sqlc.arg(part_id)
@@ -159,7 +159,7 @@ SELECT pl.parent_part_id, pn.id, pl.qty, pn.part_number, pn.description,
        COALESCE(dc.name, '') AS default_supplier_name,
        (SELECT sp.min_increment FROM supplier_part sp
         WHERE sp.part_id = pn.id AND sp.supplier_id = pn.default_supplier_id
-        ORDER BY sp.preference, sp.id LIMIT 1) AS min_increment, -- same link as GetSupplierPartDefaults
+        ORDER BY sp.id LIMIT 1) AS min_increment, -- same link as GetSupplierPartDefaults
        EXISTS(SELECT 1 FROM bom c WHERE c.parent_part_id = pn.id) AS has_bom
 FROM bom pl
 JOIN part pn ON pl.component_part_id = pn.id
@@ -441,7 +441,7 @@ SELECT txn_type, qty, txn_date
 FROM inventory_transaction WHERE part_id = sqlc.arg(part_id) ORDER BY txn_date DESC, id DESC LIMIT sqlc.arg(n)::int;
 
 -- name: GetPreferredSupplier :one
--- The part's preferred supplier and its most-preferred supplier_part row, if any. No row when
+-- The part's preferred supplier and its first-added supplier_part row, if any. No row when
 -- default_supplier_id is NULL.
 SELECT c.id, COALESCE(c.name, '') AS name, sp.id AS supplier_part_id,
        COALESCE(sp.supplier_pn, '') AS supplier_pn, COALESCE(sp.supplier_desc, '') AS supplier_desc
@@ -449,7 +449,7 @@ FROM part p
 JOIN company c ON c.id = p.default_supplier_id
 LEFT JOIN supplier_part sp ON sp.part_id = p.id AND sp.supplier_id = c.id
 WHERE p.id = $1
-ORDER BY sp.preference, sp.id LIMIT 1;
+ORDER BY sp.id LIMIT 1;
 
 -- name: ListPartPricePoints :many
 -- PO lines, then active priced price-list rows, each oldest first ('po' sorts before 'price').
@@ -488,7 +488,7 @@ ORDER BY part_number
 LIMIT sqlc.arg(n)::int;
 
 -- name: GetSupplierPartDefaults :one
--- The pair's most-preferred supplier_part row plus its smallest-pack active price_ea; no row when
+-- The pair's first-added supplier_part row plus its smallest-pack active price_ea; no row when
 -- there is no link.
 SELECT COALESCE(sp.supplier_pn, '') AS supplier_pn, sp.min_increment,
        (SELECT pr.price_ea FROM price pr
@@ -496,7 +496,7 @@ SELECT COALESCE(sp.supplier_pn, '') AS supplier_pn, sp.min_increment,
         ORDER BY pr.pack_size LIMIT 1) AS price_ea
 FROM supplier_part sp
 WHERE sp.part_id = sqlc.arg(part_id) AND sp.supplier_id = sqlc.arg(supplier_id)
-ORDER BY sp.preference, sp.id
+ORDER BY sp.id
 LIMIT 1;
 
 -- name: LinkSupplierPN :exec

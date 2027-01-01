@@ -202,7 +202,7 @@ func TestIntegration_PartDashboardCards(t *testing.T) {
 		id   int
 		want *preferredSupplierSummary
 	}{
-		"linked":   {f.P, &preferredSupplierSummary{SupplierID: 1002, SupplierName: f.Sup[1002], SupplierPN: "PN-A", SupplierDesc: "Desc A", HasLink: true}},
+		"linked":   {f.P, &preferredSupplierSummary{SupplierID: 1002, SupplierName: f.Sup[1002], SupplierPN: "PN-B", HasLink: true}},
 		"unlinked": {f.R, &preferredSupplierSummary{SupplierID: 1003, SupplierName: f.Sup[1003]}},
 		"unpinned": {f.Q, nil},
 	} {

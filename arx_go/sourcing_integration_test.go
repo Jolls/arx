@@ -36,7 +36,6 @@ func seedSupplierPart(t *testing.T, h *Handler, ctx context.Context, partID, sup
 	rec := httptest.NewRecorder()
 	h.SupplierPartCreate(rec, withID(postForm(fmt.Sprintf("/part/%d/suppliers", partID), url.Values{
 		"supplier_id":   {strconv.Itoa(supplierID)},
-		"preference":    {"1"},
 		"supplier_pn":   {smokeUniq("SMOKE-SPN")},
 		"supplier_desc": {"smoke supplier part"},
 		"lead_time":     {"5"},
@@ -152,7 +151,6 @@ func TestIntegration_SupplierPartUpdate(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.SupplierPartUpdate(rec, withPath(postForm(fmt.Sprintf("/part/%d/suppliers/%d", partID, spID), url.Values{
 		"supplier_id":   {strconv.Itoa(supplierID)},
-		"preference":    {"2"},
 		"supplier_pn":   {newSPN},
 		"lead_time":     {"10"},
 		"min_increment": {"25"},
@@ -325,7 +323,6 @@ func TestIntegration_SupplierPartCreate_Fields(t *testing.T) {
 	spn := smokeUniq("SMOKE-SPN")
 	assert302(t, "SupplierPartCreate", createSupplierPart(h, partID, url.Values{
 		"supplier_id":   {strconv.Itoa(supplierID)},
-		"preference":    {"3"},
 		"supplier_pn":   {"  " + spn + "  "},
 		"supplier_desc": {" desc "},
 		"lead_time":     {" 3 wk "},
@@ -344,9 +341,6 @@ func TestIntegration_SupplierPartCreate_Fields(t *testing.T) {
 	if lk.SupplierID != supplierID || lk.PartID != partID || lk.SupplierPN != spn ||
 		lk.SupplierDesc != "desc" || lk.LeadTime != "3 wk" || lk.SupplierName == "" {
 		t.Errorf("created link = %+v", lk)
-	}
-	if lk.Preference == nil || *lk.Preference != 3 {
-		t.Errorf("Preference = %v, want 3", lk.Preference)
 	}
 	if lk.MinIncrement == nil {
 		t.Errorf("MinIncrement = nil, want 2.5")
@@ -373,7 +367,7 @@ func TestIntegration_SupplierPartCreate_Fields(t *testing.T) {
 		t.Fatalf("fetchSupplierLinks after update: %d links, %v", len(links), err)
 	}
 	lk = links[0]
-	if lk.Preference != nil || lk.MinIncrement != nil || lk.UnitID != nil || lk.SupplierDesc != "" || lk.LeadTime != "" ||
+	if lk.MinIncrement != nil || lk.UnitID != nil || lk.SupplierDesc != "" || lk.LeadTime != "" ||
 		lk.PurchaseUnitIsExplicit || lk.PurchaseUnitAbbr != baseUnit {
 		t.Errorf("cleared link = %+v, want NULL optionals and unit %q inherited", lk, baseUnit)
 	}
@@ -834,6 +828,51 @@ func TestIntegration_SourcingRenders(t *testing.T) {
 			t.Errorf("Location = %q", loc)
 		}
 	})
+}
+
+// TestIntegration_SupplierPages_NoPreference (#694): Preferred is the only ranking. The Suppliers tab
+// lists that supplier first, then the others by name, each supplier's links in the order added.
+func TestIntegration_SupplierPages_NoPreference(t *testing.T) {
+	h := liveHandler(t)
+	ctx := context.Background()
+	partID, pc := seedPart(t, h, ctx, "BUY")
+	defer pc()
+	defer deleteSourcingRows(ctx, h, partID)
+	pn := smokeUniq("SP")
+	var linkID int
+	for i, supplierID := range []int{1002, 1001, 1002, 1004} {
+		if err := h.queryRowContext(ctx, `INSERT INTO supplier_part (part_id, supplier_id, supplier_pn, preference) VALUES ($1,$2,$3,$4) RETURNING id`,
+			partID, supplierID, fmt.Sprintf("%s-%d", pn, 9-i), i%3+1).Scan(&linkID); err != nil {
+			t.Fatalf("seed link: %v", err)
+		}
+	}
+	get := func(name string, fn http.HandlerFunc, r *http.Request) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		fn(rec, r)
+		assertStatus(t, name, rec, http.StatusOK)
+		for _, word := range []string{">Preference<", `name="preference"`, ">Pref.<", "Primary<", "Alternate<", "Backup<"} {
+			if strings.Contains(rec.Body.String(), word) {
+				t.Errorf("%s contains %q", name, word)
+			}
+		}
+		return rec.Body.String()
+	}
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	cell := func(n int) string { return fmt.Sprintf(">%s-%d</td>", pn, n) }
+
+	// 1001 Acme Fasteners, 1002 Precision Machining Co
+	if err := h.parts().SetDefaultSupplier(ctx, partID, 1002); err != nil {
+		t.Fatal(err)
+	}
+	assertInOrder(t, "1002 preferred", get("Suppliers tab", h.PartSourcing, withID(req, partID)), cell(9), cell(7), cell(8))
+	if err := h.parts().SetDefaultSupplier(ctx, partID, 1004); err != nil {
+		t.Fatal(err)
+	}
+	assertInOrder(t, "1004 preferred", get("Suppliers tab", h.PartSourcing, withID(req, partID)), cell(6), cell(8), cell(9), cell(7))
+
+	get("edit form", h.SupplierPartEdit, withPath(httptest.NewRequest(http.MethodGet, "/x", nil), "id", strconv.Itoa(partID), "spID", strconv.Itoa(linkID)))
+	get("supplier's Parts tab", h.SupplierParts, withID(httptest.NewRequest(http.MethodGet, "/x", nil), 1002))
 }
 
 // TestIntegration_SupplierPartPreferred: the first supplier added to a part becomes its preferred

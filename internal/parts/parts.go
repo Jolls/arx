@@ -48,7 +48,6 @@ type SupplierPart struct {
 	ID           int
 	SupplierID   int
 	PartID       int
-	Preference   *int
 	SupplierPN   string
 	SupplierDesc string
 	LeadTime     string
@@ -402,7 +401,8 @@ func (s *Service) ListManufacturers(ctx context.Context) ([]Manufacturer, error)
 	return out, nil
 }
 
-// ListSupplierParts returns a part's supplier links by supplier name then supplier PN.
+// ListSupplierParts returns a part's supplier links: the preferred supplier's first, then by
+// supplier name, each supplier's in the order added.
 func (s *Service) ListSupplierParts(ctx context.Context, partID int) ([]SupplierPart, error) {
 	rows, err := s.q.ListSupplierParts(ctx, partID)
 	if err != nil {
@@ -411,7 +411,7 @@ func (s *Service) ListSupplierParts(ctx context.Context, partID int) ([]Supplier
 	out := make([]SupplierPart, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, SupplierPart{
-			ID: r.ID, SupplierID: r.SupplierID, PartID: r.PartID, Preference: r.Preference,
+			ID: r.ID, SupplierID: r.SupplierID, PartID: r.PartID,
 			SupplierPN: r.SupplierPn, SupplierDesc: r.SupplierDesc, LeadTime: r.LeadTime,
 			MinIncrement: r.MinIncrement, UnitID: r.UomID, SupplierName: r.SupplierName,
 			PurchaseUnitAbbr: r.PurchaseUnitAbbr, PurchaseUnitIsExplicit: r.PurchaseUnitIsExplicit,
@@ -426,7 +426,7 @@ func (s *Service) ListSupplierParts(ctx context.Context, partID int) ([]Supplier
 func (s *Service) GetSupplierPart(ctx context.Context, id, partID int) (SupplierPart, error) {
 	r, err := s.q.GetSupplierPart(ctx, dbq.GetSupplierPartParams{ID: id, PartID: partID})
 	return SupplierPart{
-		ID: r.ID, SupplierID: r.SupplierID, PartID: r.PartID, Preference: r.Preference,
+		ID: r.ID, SupplierID: r.SupplierID, PartID: r.PartID,
 		SupplierPN: r.SupplierPn, SupplierDesc: r.SupplierDesc, LeadTime: r.LeadTime,
 		MinIncrement: r.MinIncrement, UnitID: r.UomID, SupplierName: r.SupplierName,
 	}, err
@@ -435,7 +435,7 @@ func (s *Service) GetSupplierPart(ctx context.Context, id, partID int) (Supplier
 // CreateSupplierPart inserts sp's link (the joined fields are ignored).
 func (s *Service) CreateSupplierPart(ctx context.Context, sp SupplierPart) error {
 	return s.q.CreateSupplierPart(ctx, dbq.CreateSupplierPartParams{
-		SupplierID: sp.SupplierID, PartID: sp.PartID, Preference: sp.Preference,
+		SupplierID: sp.SupplierID, PartID: sp.PartID,
 		SupplierPn: sp.SupplierPN, SupplierDesc: sp.SupplierDesc, LeadTime: sp.LeadTime,
 		MinIncrement: sp.MinIncrement, UomID: sp.UnitID,
 	})
@@ -446,7 +446,7 @@ func (s *Service) CreateSupplierPart(ctx context.Context, sp SupplierPart) error
 // active price left after it, the link's new supplier becomes the preferred one.
 func (s *Service) UpdateSupplierPart(ctx context.Context, sp SupplierPart) error {
 	return s.q.UpdateSupplierPart(ctx, dbq.UpdateSupplierPartParams{
-		SupplierID: sp.SupplierID, Preference: sp.Preference,
+		SupplierID: sp.SupplierID,
 		SupplierPn: sp.SupplierPN, SupplierDesc: sp.SupplierDesc, LeadTime: sp.LeadTime,
 		MinIncrement: sp.MinIncrement, UomID: sp.UnitID, ID: sp.ID, PartID: sp.PartID,
 	})

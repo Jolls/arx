@@ -351,7 +351,7 @@ func TestIntegration_RFQ_ConvertMakesPreferred(t *testing.T) {
 	if d1, d2 := defaultSupplier(t, h, f.P1), defaultSupplier(t, h, f.P2); d1 != f.Co || d2 != 1001 {
 		t.Errorf("preferred suppliers = %d, %d, want %d, 1001", d1, d2, f.Co)
 	}
-	if got, want := partLinks(t, h, f.P1), fmt.Sprintf("%d:∅", f.Co); got != want {
+	if got, want := partLinks(t, h, f.P1), strconv.Itoa(f.Co); got != want {
 		t.Errorf("P1 links = %q, want %q", got, want)
 	}
 }
@@ -642,7 +642,7 @@ func TestIntegration_RFQConvert_RejectsNonRFQStatus(t *testing.T) {
 func TestIntegration_RFQ_CreateLinksSupplier(t *testing.T) {
 	h, f := lifecycleSetup(t) // P1 is linked to Co as SPN-1; P2 has no link
 	links := func() string {
-		return rfqStr(t, h, `SELECT COALESCE(string_agg(part_id || ':' || COALESCE(supplier_pn,'∅') || ':' || COALESCE(preference::text,'∅'), ',' ORDER BY part_id, id),'')
+		return rfqStr(t, h, `SELECT COALESCE(string_agg(part_id || ':' || COALESCE(supplier_pn,'∅'), ',' ORDER BY part_id, id),'')
 			FROM supplier_part WHERE supplier_id=$1`, f.Co)
 	}
 	form := func(rfq string) url.Values {
@@ -662,7 +662,7 @@ func TestIntegration_RFQ_CreateLinksSupplier(t *testing.T) {
 	if got := links(); got != before {
 		t.Errorf("plain PO: links = %s, want %s", got, before)
 	}
-	want := fmt.Sprintf("%d:SPN-1:1,%d:∅:∅", f.P1, f.P2)
+	want := fmt.Sprintf("%d:SPN-1,%d:∅", f.P1, f.P2)
 	var rfqNumber string
 	for i := range 2 {
 		rfqNumber, _ = createPO(t, h, "", form("1"))
@@ -688,7 +688,7 @@ func TestIntegration_RFQ_CreateLinksSupplier(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, want := links(), fmt.Sprintf("%d:SPN-1:1,%d:NEW:∅,%d:NEW2:1", f.P1, f.P2, f.P2); got != want {
+	if got, want := links(), fmt.Sprintf("%d:SPN-1,%d:NEW,%d:NEW2", f.P1, f.P2, f.P2); got != want {
 		t.Errorf("after adding part numbers: links = %s, want %s", got, want)
 	}
 }

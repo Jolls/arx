@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.226] - 2027-01-01
+### Changed
+- A part's Suppliers tab lists the preferred supplier first. When a part has two links to the same supplier, the link added first is used ([#694](https://github.com/Jolls/arx/issues/694))
+### Removed
+- The Preference setting (Primary, Alternate, Backup) on supplier links; Preferred is the only ranking ([#694](https://github.com/Jolls/arx/issues/694))
+
 ## [0.8.225] - 2027-01-01
 ### Fixed
 - Create RFQs no longer subtracts stock for parts whose category has Inventory off, such as services and tooling, so it orders the full quantity ([#700](https://github.com/Jolls/arx/issues/700))
