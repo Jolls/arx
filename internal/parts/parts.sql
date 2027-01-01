@@ -500,21 +500,27 @@ ORDER BY sp.id
 LIMIT 1;
 
 -- name: LinkSupplierPN :exec
--- Links a supplier part number unless that exact link already exists. A link of the pair without a
--- part number (an RFQ adds those) gets this one instead of a second link.
+-- Links a supplier part number unless the pair already has it, ignoring capitals, spaces and dashes
+-- (a number made only of those is compared exactly). A link of the pair without a part number (an
+-- RFQ adds those) gets this one instead of a second link.
 WITH existing AS (
   SELECT id, COALESCE(supplier_part.supplier_pn, '') AS pn FROM supplier_part
   WHERE part_id = sqlc.arg(part_id)::int AND supplier_id = sqlc.arg(supplier_id)::int
+), matched AS (
+  SELECT id FROM existing
+  WHERE pn = sqlc.arg(supplier_pn)::text
+     OR (lower(regexp_replace(pn, '[\s-]', '', 'g')) = lower(regexp_replace(sqlc.arg(supplier_pn)::text, '[\s-]', '', 'g'))
+         AND lower(regexp_replace(sqlc.arg(supplier_pn)::text, '[\s-]', '', 'g')) <> '')
 ), filled AS (
   UPDATE supplier_part SET supplier_pn = sqlc.arg(supplier_pn)::text
   WHERE id = (SELECT MIN(id) FROM existing WHERE pn = '')
-    AND NOT EXISTS (SELECT 1 FROM existing WHERE pn = sqlc.arg(supplier_pn)::text)
+    AND NOT EXISTS (SELECT 1 FROM matched)
   RETURNING id
 )
 INSERT INTO supplier_part (part_id, supplier_id, supplier_pn)
 SELECT sqlc.arg(part_id)::int, sqlc.arg(supplier_id)::int, sqlc.arg(supplier_pn)::text
 WHERE NOT EXISTS (SELECT 1 FROM filled)
-  AND NOT EXISTS (SELECT 1 FROM existing WHERE pn = sqlc.arg(supplier_pn)::text);
+  AND NOT EXISTS (SELECT 1 FROM matched);
 
 -- name: DeactivatePrices :exec
 UPDATE price SET is_active = FALSE

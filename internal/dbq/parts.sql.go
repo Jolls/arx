@@ -847,16 +847,21 @@ const linkSupplierPN = `-- name: LinkSupplierPN :exec
 WITH existing AS (
   SELECT id, COALESCE(supplier_part.supplier_pn, '') AS pn FROM supplier_part
   WHERE part_id = $1::int AND supplier_id = $2::int
+), matched AS (
+  SELECT id FROM existing
+  WHERE pn = $3::text
+     OR (lower(regexp_replace(pn, '[\s-]', '', 'g')) = lower(regexp_replace($3::text, '[\s-]', '', 'g'))
+         AND lower(regexp_replace($3::text, '[\s-]', '', 'g')) <> '')
 ), filled AS (
   UPDATE supplier_part SET supplier_pn = $3::text
   WHERE id = (SELECT MIN(id) FROM existing WHERE pn = '')
-    AND NOT EXISTS (SELECT 1 FROM existing WHERE pn = $3::text)
+    AND NOT EXISTS (SELECT 1 FROM matched)
   RETURNING id
 )
 INSERT INTO supplier_part (part_id, supplier_id, supplier_pn)
 SELECT $1::int, $2::int, $3::text
 WHERE NOT EXISTS (SELECT 1 FROM filled)
-  AND NOT EXISTS (SELECT 1 FROM existing WHERE pn = $3::text)
+  AND NOT EXISTS (SELECT 1 FROM matched)
 `
 
 type LinkSupplierPNParams struct {
@@ -865,8 +870,9 @@ type LinkSupplierPNParams struct {
 	SupplierPn string
 }
 
-// Links a supplier part number unless that exact link already exists. A link of the pair without a
-// part number (an RFQ adds those) gets this one instead of a second link.
+// Links a supplier part number unless the pair already has it, ignoring capitals, spaces and dashes
+// (a number made only of those is compared exactly). A link of the pair without a part number (an
+// RFQ adds those) gets this one instead of a second link.
 func (q *Queries) LinkSupplierPN(ctx context.Context, arg LinkSupplierPNParams) error {
 	_, err := q.db.ExecContext(ctx, linkSupplierPN, arg.PartID, arg.SupplierID, arg.SupplierPn)
 	return err

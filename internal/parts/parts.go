@@ -1046,8 +1046,9 @@ func (s *Service) EnsureDefaultSupplier(ctx context.Context, partID, supplierID 
 	return s.q.EnsureDefaultSupplier(ctx, dbq.EnsureDefaultSupplierParams{SupplierID: supplierID, ID: partID})
 }
 
-// LinkSupplierPN links partID to supplierID's part number pn unless that exact link exists; a link
-// of the pair without a part number gets pn instead of a second link.
+// LinkSupplierPN links partID to supplierID's part number pn unless the pair already has it,
+// ignoring capitals, spaces and dashes; a link of the pair without a part number gets pn instead of
+// a second link.
 func (s *Service) LinkSupplierPN(ctx context.Context, partID, supplierID int, pn string) error {
 	return s.q.LinkSupplierPN(ctx, dbq.LinkSupplierPNParams{PartID: partID, SupplierID: supplierID, SupplierPn: pn})
 }

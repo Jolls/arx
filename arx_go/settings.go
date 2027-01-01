@@ -260,6 +260,7 @@ func (h *Handler) settingsData(r *http.Request, extra map[string]any) map[string
 		"NamedQueriesError":      namedQueriesError,
 		"Users":                  users,
 		"UsersError":             usersError,
+		"Utilities":              h.utilities(),
 		"CurrentUser":            h.currentUser(r),
 		"ReleaseNotes":           h.releaseNotes,
 		"ActiveTab":              "settings",

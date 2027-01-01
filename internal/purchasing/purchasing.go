@@ -233,7 +233,8 @@ func (s *Service) ListPOHistory(ctx context.Context, poID int) ([]POEvent, error
 }
 
 // ListSuggestedLinks returns the catalog lines on PO number whose vendor part
-// number has no supplier_part row for the PO's supplier.
+// number has no supplier_part row for the PO's supplier, ignoring capitals,
+// spaces and dashes.
 func (s *Service) ListSuggestedLinks(ctx context.Context, number string) ([]SuggestedLink, error) {
 	return s.q.ListSuggestedLinks(ctx, number)
 }

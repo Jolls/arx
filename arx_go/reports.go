@@ -9,8 +9,10 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
+	"arx/internal/db"
 	"arx/internal/records"
 	"arx/internal/reports"
 )
@@ -513,78 +515,38 @@ func (h *Handler) ReportsCycleTimeExportCSV(w http.ResponseWriter, r *http.Reque
 		})
 }
 
-// ── Attachment / Data Quality Gaps (issue #659, RPT-8) ──────────────────────
+// ── Data Quality (issue #659, RPT-8; #704) ──────────────────────────────────
 
-// ReportsDataQuality is the Attachment / Data Quality Gaps report page — GET
-// /reports/data-quality. Point-in-time snapshot; no date range.
+// ReportsDataQuality is the Data Quality page — GET /reports/data-quality. It runs no check: its
+// script loads each card from ReportsDataQualityCheck.
 func (h *Handler) ReportsDataQuality(w http.ResponseWriter, r *http.Request) {
-	data := map[string]any{"ActiveTab": "reports", "ActiveDetailTab": "data-quality"}
-	if h.database() == nil {
-		h.render(w, r, "reports/data_quality.html", data)
-		return
-	}
-
-	ctx := r.Context()
-	noAttach, err := h.reports().PartsNoAttachments(ctx)
-	if err != nil {
-		h.renderError(w, r, h.userErr("Error loading parts missing attachments", err))
-		return
-	}
-	noSupplier, err := h.reports().PartsMissingDefaultSupplier(ctx)
-	if err != nil {
-		h.renderError(w, r, h.userErr("Error loading parts missing default supplier", err))
-		return
-	}
-	staleRollup, err := h.reports().PartsStaleRollup(ctx)
-	if err != nil {
-		h.renderError(w, r, h.userErr("Error loading parts with no/stale cost rollup", err))
-		return
-	}
-	data["NoAttachments"] = noAttach
-	data["MissingDefaultSupplier"] = noSupplier
-	data["StaleRollup"] = staleRollup
-	h.render(w, r, "reports/data_quality.html", data)
+	h.render(w, r, "reports/data_quality.html", map[string]any{
+		"ActiveTab": "reports", "ActiveDetailTab": "data-quality", "Groups": h.dataQualityGroups(),
+	})
 }
 
-func dataQualityCSVRows(rows []reports.DataQualityPart) [][]string {
-	var csvRows [][]string
-	for _, row := range rows {
-		csvRows = append(csvRows, []string{row.PartNumber, row.Description, row.Category})
-	}
-	return csvRows
+// ReportsDataQualityCheck runs one Data Quality check — GET /reports/data-quality/{key}.
+func (h *Handler) ReportsDataQualityCheck(w http.ResponseWriter, r *http.Request) {
+	h.serveCheck(w, r, "reports/data_quality.html", h.dataQualityChecks())
 }
 
-// ReportsDataQualityNoAttachmentsExportCSV streams the missing-attachments
-// table as CSV — GET /reports/data-quality/export-no-attachments.csv.
-func (h *Handler) ReportsDataQualityNoAttachmentsExportCSV(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.reports().PartsNoAttachments(r.Context())
+// ReportsDataQualityExportCSV streams one Data Quality check as CSV — GET
+// /reports/data-quality/{key}/export.
+func (h *Handler) ReportsDataQualityExportCSV(w http.ResponseWriter, r *http.Request) {
+	c, ok := findCheck(h.dataQualityChecks(), r.PathValue("key"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	rows, err := c.run(r.Context())
 	if err != nil {
 		serverError(w, "database error", err)
 		return
 	}
-	writeSpendCSV(w, "data_quality_no_attachments.csv", []string{"Part Number", "Description", "Category"}, dataQualityCSVRows(rows))
-}
-
-// ReportsDataQualityMissingSupplierExportCSV streams the missing-default-
-// supplier table as CSV — GET /reports/data-quality/export-missing-supplier.csv.
-func (h *Handler) ReportsDataQualityMissingSupplierExportCSV(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.reports().PartsMissingDefaultSupplier(r.Context())
-	if err != nil {
-		serverError(w, "database error", err)
-		return
-	}
-	writeSpendCSV(w, "data_quality_missing_supplier.csv", []string{"Part Number", "Description", "Category"}, dataQualityCSVRows(rows))
-}
-
-// ReportsDataQualityStaleRollupExportCSV streams the no/stale-rollup table as
-// CSV — GET /reports/data-quality/export-stale-rollup.csv.
-func (h *Handler) ReportsDataQualityStaleRollupExportCSV(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.reports().PartsStaleRollup(r.Context())
-	if err != nil {
-		serverError(w, "database error", err)
-		return
-	}
-	writeSpendCSV(w, "data_quality_stale_rollup.csv", []string{"Part Number", "Description", "Category"}, dataQualityCSVRows(rows))
+	csvRows := db.MapRows(rows, func(cells []checkCell) []string {
+		return db.MapRows(cells, func(c checkCell) string { return c.Text })
+	})
+	writeSpendCSV(w, "data_quality_"+strings.ReplaceAll(c.Key, "-", "_")+".csv", c.Headers, csvRows)
 }
 
 // ReportsYieldPicker is the Reports tab's entry point into the per-form yield
@@ -628,8 +590,7 @@ func (h *Handler) ReportsFailureModesPicker(w http.ResponseWriter, r *http.Reque
 	h.render(w, r, "reports/failure_modes_picker.html", data)
 }
 
-// writeSpendCSV streams a spend-report CSV: header row followed by rows,
-// shared by the supplier and part export handlers below.
+// writeSpendCSV streams a report CSV: header row followed by rows.
 func writeSpendCSV(w http.ResponseWriter, filename string, header []string, rows [][]string) {
 	w.Header().Set("Content-Type", "text/csv")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, filename))

@@ -53,9 +53,8 @@ GET /reports/on-time/export.csv
 GET /reports/cycle-time
 GET /reports/cycle-time/export.csv
 GET /reports/data-quality
-GET /reports/data-quality/export-no-attachments.csv
-GET /reports/data-quality/export-missing-supplier.csv
-GET /reports/data-quality/export-stale-rollup.csv
+GET /reports/data-quality/{key}
+GET /reports/data-quality/{key}/export
 GET /api/reports/dashboard/top-failures
 GET /api/reports/dashboard/lowest-yield
 GET /api/reports/dashboard/stale-wip

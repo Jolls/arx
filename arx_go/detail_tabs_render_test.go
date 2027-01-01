@@ -66,7 +66,7 @@ func TestReportsDetailTabs_Characterization(t *testing.T) {
 	tabs := [][2]string{
 		{"/reports", "Dashboard"}, {"/reports/spend", "Spend Analysis"}, {"/reports/yield", "Yield Summary"},
 		{"/reports/failure-modes", "Failure Modes"}, {"/reports/on-time", "On-Time Delivery"},
-		{"/reports/cycle-time", "PO Cycle Time"}, {"/reports/data-quality", "Data Quality Gaps"},
+		{"/reports/cycle-time", "PO Cycle Time"}, {"/reports/data-quality", "Data Quality"},
 	}
 	keys := []string{"dashboard", "spend", "yield", "failure-modes", "on-time", "cycle-time", "data-quality"}
 	for ai, active := range keys {

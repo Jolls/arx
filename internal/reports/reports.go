@@ -1,6 +1,6 @@
 // Package reports is the reporting domain (#190, #246, #225): typed access to the Reports
-// dashboard/report queries and the Settings -> Utilities data-integrity checks, via the
-// sqlc-generated queries in reports.sql. Everything here is read-only and spans several domains
+// dashboard/report queries and the data checks, via the sqlc-generated queries in reports.sql
+// and the *_checks.sql files. Everything here is read-only and spans several domains
 // (POs, parts, forms/records), which is why it isn't split across their packages.
 package reports
 
@@ -186,26 +186,14 @@ func (s *Service) POCycleTime(ctx context.Context, r DateRange) ([]CycleStage, e
 
 // ── Data-quality gaps ──────────────────────────────────────────────────────────
 
-// DataQualityPart is one part flagged by a data-quality gap check. The three checks return
+// DataQualityPart is one part flagged by a data-quality gap check. The part-list checks return
 // identical rows but sqlc gives each query its own row type, so one is the alias target and the
 // others convert to it.
-type DataQualityPart = dbq.ListPartsMissingDefaultSupplierRow
+type DataQualityPart = dbq.ListPartsNoAttachmentsRow
 
 // PartsNoAttachments lists active BUY/FAB/ASM/DWG parts with no attachments.
 func (s *Service) PartsNoAttachments(ctx context.Context) ([]DataQualityPart, error) {
-	rows, err := s.q.ListPartsNoAttachments(ctx)
-	return db.MapRows(rows, func(r dbq.ListPartsNoAttachmentsRow) DataQualityPart { return DataQualityPart(r) }), err
-}
-
-// PartsMissingDefaultSupplier lists active BUY/FAB parts with no default supplier.
-func (s *Service) PartsMissingDefaultSupplier(ctx context.Context) ([]DataQualityPart, error) {
-	return s.q.ListPartsMissingDefaultSupplier(ctx)
-}
-
-// PartsStaleRollup lists active parts whose cost rollup was never computed.
-func (s *Service) PartsStaleRollup(ctx context.Context) ([]DataQualityPart, error) {
-	rows, err := s.q.ListPartsStaleRollup(ctx)
-	return db.MapRows(rows, func(r dbq.ListPartsStaleRollupRow) DataQualityPart { return DataQualityPart(r) }), err
+	return s.q.ListPartsNoAttachments(ctx)
 }
 
 // FormOption is one active form on a per-form report picker.

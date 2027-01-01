@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.227] - 2027-01-01
+### Added
+- Data Quality checks for duplicate supplier links, unusable preferred suppliers, BOM parts with no cost, unusable default contacts, negative stock, lot-tracked stock without a lot, BOM loops, BOM lines with no quantity, inactive parts on BOMs and parts repeated on a BOM ([#704](https://github.com/Jolls/arx/issues/704))
+- Utilities checks for stock that doesn't match its transactions, look-alike records and PO lines linked to the wrong part ([#704](https://github.com/Jolls/arx/issues/704))
+- Adding or editing a supplier link warns when the part already has a link to that supplier ([#705](https://github.com/Jolls/arx/issues/705))
+### Changed
+- "Data Quality Gaps" is now "Data Quality": its checks are grouped, load one by one and each has a CSV export. "Part category issues" moved there from Utilities ([#704](https://github.com/Jolls/arx/issues/704))
+- Utilities is a tab of its own in Settings ([#704](https://github.com/Jolls/arx/issues/704))
+- The preferred supplier check covers every Purchased category, not only BUY and FAB ([#704](https://github.com/Jolls/arx/issues/704))
+- Saving a BOM refuses a loop, and a new or changed line without a quantity above zero ([#704](https://github.com/Jolls/arx/issues/704))
+### Fixed
+- A vendor part number that differs only in capitals, spaces or dashes no longer creates or suggests a second supplier link ([#705](https://github.com/Jolls/arx/issues/705))
+
 ## [0.8.226] - 2027-01-01
 ### Changed
 - A part's Suppliers tab lists the preferred supplier first. When a part has two links to the same supplier, the link added first is used ([#694](https://github.com/Jolls/arx/issues/694))

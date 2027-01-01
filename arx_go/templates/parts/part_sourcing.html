@@ -165,10 +165,12 @@
                 <div style="position:relative; flex:1;">
                     <input type="text" id="edit_supplier_name" name="supplier_name" class="form-control"
                            data-typeahead="supplier" data-typeahead-id="edit_supplier_id" data-typeahead-supplier-only data-require-supplier
+                           data-supplier-link-warning="edit_supplier_link_warning" data-link-id="{{.EditingLink.ID}}"
                            value="{{.EditingLink.SupplierName}}" placeholder="Required — type to search…" autocomplete="off">
                     <input type="hidden" id="edit_supplier_id" name="supplier_id" value="{{if .EditingLink.SupplierID}}{{.EditingLink.SupplierID}}{{end}}">
                 </div>
             </div>
+            <div class="alert alert-warning py-2" role="status" id="edit_supplier_link_warning" hidden></div>
             <div class="detail-row">
                 <label class="form-label">Supplier PN</label>
                 <div style="flex:1; display:flex; gap:8px;">
@@ -232,11 +234,13 @@
                     <div style="position:relative; flex:1;">
                         <input type="text" id="add_supplier_name" name="supplier_name" class="form-control"
                                data-typeahead="supplier" data-typeahead-id="add_supplier_id" data-typeahead-supplier-only data-require-supplier
+                               data-supplier-link-warning="add_supplier_link_warning"
                                value="{{if .AddDraft}}{{.AddDraft.SupplierName}}{{end}}" placeholder="Required — type to search…" autocomplete="off">
                         <input type="hidden" id="add_supplier_id" name="supplier_id"
                                value="{{if and .AddDraft .AddDraft.SupplierID}}{{.AddDraft.SupplierID}}{{end}}">
                     </div>
                 </div>
+                <div class="alert alert-warning py-2" role="status" id="add_supplier_link_warning" hidden></div>
                 <div class="detail-row">
                     <label class="form-label">Supplier PN</label>
                     <div style="flex:1; display:flex; gap:8px;">
@@ -290,6 +294,8 @@
     {{end}}
 </div>
 
+<script type="application/json" id="page-data">{"supplierLinks": {{.LinkWarningData}}}</script>
 <script src="/static/parts/require_supplier.js?v={{.AppVersion}}"></script>
+<script src="/static/parts/supplier_link_warning.js?v={{.AppVersion}}"></script>
 <script src="/static/parts/sourcing.js?v={{.AppVersion}}"></script>
 {{end}}

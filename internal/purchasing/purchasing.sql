@@ -209,7 +209,8 @@ WHERE po_id = $1
 ORDER BY changed_at DESC, id DESC;
 
 -- name: ListSuggestedLinks :many
--- Catalog lines on a PO whose vendor part number has no supplier_part row for the PO's supplier.
+-- Catalog lines on a PO whose vendor part number has no supplier_part row for the PO's supplier,
+-- ignoring capitals, spaces and dashes (a number made only of those is compared exactly).
 SELECT pol.part_id::int AS part_id, COALESCE(pol.part_number_snapshot, '') AS part_number, pol.vendor_part_number::text AS vendor_part_number
 FROM po_line pol
 JOIN purchase_order po ON pol.po_id = po.id
@@ -221,7 +222,9 @@ WHERE po.number = $1
     SELECT 1 FROM supplier_part sp
     WHERE sp.part_id = pol.part_id
       AND sp.supplier_id = po.supplier_id
-      AND sp.supplier_pn = pol.vendor_part_number
+      AND (sp.supplier_pn = pol.vendor_part_number
+        OR (lower(regexp_replace(sp.supplier_pn, '[\s-]', '', 'g')) = lower(regexp_replace(pol.vendor_part_number, '[\s-]', '', 'g'))
+            AND lower(regexp_replace(pol.vendor_part_number, '[\s-]', '', 'g')) <> ''))
   );
 
 -- name: ListSuggestedPrices :many

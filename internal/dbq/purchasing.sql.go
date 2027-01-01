@@ -1268,7 +1268,9 @@ WHERE po.number = $1
     SELECT 1 FROM supplier_part sp
     WHERE sp.part_id = pol.part_id
       AND sp.supplier_id = po.supplier_id
-      AND sp.supplier_pn = pol.vendor_part_number
+      AND (sp.supplier_pn = pol.vendor_part_number
+        OR (lower(regexp_replace(sp.supplier_pn, '[\s-]', '', 'g')) = lower(regexp_replace(pol.vendor_part_number, '[\s-]', '', 'g'))
+            AND lower(regexp_replace(pol.vendor_part_number, '[\s-]', '', 'g')) <> ''))
   )
 `
 
@@ -1278,7 +1280,8 @@ type ListSuggestedLinksRow struct {
 	VendorPartNumber string
 }
 
-// Catalog lines on a PO whose vendor part number has no supplier_part row for the PO's supplier.
+// Catalog lines on a PO whose vendor part number has no supplier_part row for the PO's supplier,
+// ignoring capitals, spaces and dashes (a number made only of those is compared exactly).
 func (q *Queries) ListSuggestedLinks(ctx context.Context, number string) ([]ListSuggestedLinksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSuggestedLinks, number)
 	if err != nil {
